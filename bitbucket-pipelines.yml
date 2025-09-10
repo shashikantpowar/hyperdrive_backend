@@ -1,34 +1,34 @@
-image: robertd/alpine-aws-cdk:latest
+# bitbucket-pipelines.yaml
+
+image: public.ecr.aws/bitbucketpipelines/python:3.12
+
 pipelines:
   custom:
-    Hyperdrive:
+    hyperdrive_deployment:
       - variables:
           - name: app
-            default: HyperdriveUat
-            allowed-values: # optionally restrict variable values
-              - HyperdriveUat
-              - HyperdriveProd
+            default: HyperdriveUatStack
+            allowed-values:
+              - HyperdriveUatStack
+              - HyperdriveProdStack
+          - name: approv_flag
+            default: never
+            allowed-values:
+              - never
+              - once
       - step:
-          name: start
+          name: Run Hyperdrive CDK Deployment
+          oidc: true
+          services:
+            - docker
+          caches:
+            - pip
           script:
-            - echo 'Starting build for hyperdrive app'
-      - parallel:
-          - step:
-              name: deployment
-              trigger: "manual"
-              oidc: true
-              services:
-                - docker
-              caches:
-                - pip
-              script:
-                - export AWS_REGION="${REGION}"
-                - export AWS_ROLE_ARN="${IAM_ROLE}"
-                - export AWS_WEB_IDENTITY_TOKEN_FILE=$(pwd)/web-identity-token
-                - echo $BITBUCKET_STEP_OIDC_TOKEN > $(pwd)/web-identity-token
-                - python3 -m venv .venv
-                - source .venv/bin/activate
-                - python3 -m pip install -r requirements.txt
-                - npm install -g aws-cdk@latest
-                - cdk --version
-                - cdk deploy $app -r "${HYPERDRIVE_ROLE}" --require-approval never
+            - echo "Starting build for $app"
+            - python3 -m venv .venv
+            - source .venv/bin/activate
+            - pip install -r requirements.txt
+            - pip install aws-cdk-lib
+            - cdk --version
+            - cdk synth $app
+            - cdk deploy $app --require-approval $approv_flag
