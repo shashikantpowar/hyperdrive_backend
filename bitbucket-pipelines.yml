@@ -27,8 +27,7 @@ pipelines:
             - echo "Starting build for $app"
             - python3 -m venv .venv
             - source .venv/bin/activate
-            - pip install -r requirements.txt
-            - pip install aws-cdk-lib
+            - python3 -m pip install -r requirements.txt
+            - npm install -g aws-cdk@latest
             - cdk --version
-            - cdk synth $app
             - cdk deploy $app --require-approval $approv_flag
