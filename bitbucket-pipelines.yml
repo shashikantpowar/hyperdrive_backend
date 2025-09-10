@@ -1,7 +1,7 @@
 image: robertd/alpine-aws-cdk:latest
 pipelines:
   custom:
-    TaskTrackPro:
+    Hyperdrive:
       - variables:
           - name: app
             default: HyperdriveUat
