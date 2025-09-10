@@ -1,11 +1,14 @@
+# hyperdrive_stack/api_models.py
 from aws_cdk import (
-    aws_apigateway as apigw
+    aws_apigateway as apigw,
+    # This is the corrected import for CDK v2
+    Construct 
 )
-from aws_cdk.core import Construct
 
 def get_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
     """Defines and returns all API Gateway request models."""
 
+    # Model for the CREATE_LOC payload
     create_loc_model = apigw.Model(
         scope,
         "CreateLocModel",
@@ -32,6 +35,7 @@ def get_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
         )
     )
 
+    # Model for the POST Request Body (v1)
     post_model_v1 = apigw.Model(
         scope, "PostModelV1",
         rest_api=rest_api,
@@ -46,6 +50,7 @@ def get_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
         )
     )
 
+    # A Second, Different Model for another POST Request Body (v2)
     post_model_v2 = apigw.Model(
         scope, "PostModelV2",
         rest_api=rest_api,
