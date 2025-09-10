@@ -1,6 +1,6 @@
 # bitbucket-pipelines.yaml
 
-image: public.ecr.aws/bitbucketpipelines/python:3.12
+image: robertd/alpine-aws-cdk:latest
 
 pipelines:
   custom:
