@@ -1,0 +1,30 @@
+{
+  "app": "python3 app.py",
+  "watch": {
+    "include": [
+      "**"
+    ],
+    "exclude": [
+      "README.md",
+      "cdk*.json",
+      "requirements*.txt",
+      "source.bat",
+      "**/__init__.py",
+      "**/__pycache__",
+      "tests"
+    ]
+  },
+  "context": {
+    "@aws-cdk/aws-apigateway:disableCloudWatchRole": true,
+    "@aws-cdk/core:checkSecretUsage": true,
+    "@aws-cdk/aws-iam:minimizePolicies": true,
+    "@aws-cdk/aws-apigateway:requestValidatorUniqueId": true,
+    "@aws-cdk/aws-lambda-nodejs:useLatestRuntimeVersion": true,
+    "@aws-cdk/aws-iam:standardizedServicePrincipals": true,
+    "@aws-cdk/core:validateSnapshotRemovalPolicy": true,
+    "vpc_id": "vpc-0e3da5190badb0bb0",
+    "security_group_id": "sg-0f5693fd61143ce60",
+    "lambda_role_arn": "arn:aws:iam::174241535978:role/HYPERDRIVE_UAT",
+    "ddr_layer_arn": "arn:aws:lambda:ap-south-1:174241535978:layer:3-11_DDR_LAYER:4"
+  }
+}
