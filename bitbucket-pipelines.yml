@@ -1,0 +1,34 @@
+image: robertd/alpine-aws-cdk:latest
+pipelines:
+  custom:
+    TaskTrackPro:
+      - variables:
+          - name: app
+            default: HyperdriveUat
+            allowed-values: # optionally restrict variable values
+              - HyperdriveUat
+              - HyperdriveProd
+      - step:
+          name: start
+          script:
+            - echo 'Starting build for hyperdrive app'
+      - parallel:
+          - step:
+              name: deployment
+              trigger: "manual"
+              oidc: true
+              services:
+                - docker
+              caches:
+                - pip
+              script:
+                - export AWS_REGION="${REGION}"
+                - export AWS_ROLE_ARN="${IAM_ROLE}"
+                - export AWS_WEB_IDENTITY_TOKEN_FILE=$(pwd)/web-identity-token
+                - echo $BITBUCKET_STEP_OIDC_TOKEN > $(pwd)/web-identity-token
+                - python3 -m venv .venv
+                - source .venv/bin/activate
+                - python3 -m pip install -r requirements.txt
+                - npm install -g aws-cdk@latest
+                - cdk --version
+                - cdk deploy $app -r "${STARDUST_ROLE}" --require-approval never
