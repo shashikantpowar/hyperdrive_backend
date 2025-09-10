@@ -24,7 +24,10 @@ pipelines:
           caches:
             - pip
           script:
-            - echo "Starting build for $app"
+            - export AWS_REGION="${REGION}"
+            - export AWS_ROLE_ARN="${IAM_ROLE}"
+            - export AWS_WEB_IDENTITY_TOKEN_FILE=$(pwd)/web-identity-token
+            - echo $BITBUCKET_STEP_OIDC_TOKEN > $(pwd)/web-identity-token
             - python3 -m venv .venv
             - source .venv/bin/activate
             - python3 -m pip install -r requirements.txt
