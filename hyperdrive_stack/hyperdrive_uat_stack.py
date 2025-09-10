@@ -31,7 +31,7 @@ class HyperdriveUatStack(Stack):
             "hyperdrive_uat",
             function_name="hyperdrive_uat",
             code=_lambda.Code.from_asset("./src/hyperdrive"),
-            runtime=_lambda.Runtime.PYTHON_3_13,
+            runtime=_lambda.Runtime.PYTHON_3_11,
             architecture=_lambda.Architecture.ARM_64,
             handler="lambda_function.main",
             description="Hyperdrive UAT Lambda",
