@@ -30,4 +30,4 @@ pipelines:
             - python3 -m pip install -r requirements.txt
             - npm install -g aws-cdk@latest
             - cdk --version
-            - cdk deploy $app --require-approval $approv_flag
+            - cdk deploy $app -r "${HYPERDRIVE_ROLE}" --require-approval never
