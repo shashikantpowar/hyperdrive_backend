@@ -1,9 +1,8 @@
 # hyperdrive_stack/api_models.py
 from aws_cdk import (
-    aws_apigateway as apigw,
-    # This is the corrected import for CDK v2
-    Construct 
+    aws_apigateway as apigw
 )
+from constructs import Construct
 
 def get_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
     """Defines and returns all API Gateway request models."""
