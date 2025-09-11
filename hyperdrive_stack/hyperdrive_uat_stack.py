@@ -9,7 +9,7 @@ from aws_cdk import (
     CfnOutput
 )
 
-from .api_models import get_models
+from .master_creation_api_models import master_creation_models
 
 class HyperdriveUatStack(Stack):
     def __init__(self, app: cdk.App, construct_id: str, **kwargs) -> None:
@@ -26,11 +26,11 @@ class HyperdriveUatStack(Stack):
         hyperdrive_uat_lambda_role = iam.Role.from_role_arn(self, "hyperdriveUatRole", role_arn=lambda_role_arn)
         ddr_layer = _lambda.LayerVersion.from_layer_version_arn(self, "ddr_layer", layer_version_arn=ddr_layer_arn)
 
-        hyperdrive_uat_lambda = _lambda.Function(
+        hyperdrive_master_creation_uat_lambda = _lambda.Function(
             self,
-            "hyperdrive_uat",
-            function_name="hyperdrive_uat",
-            code=_lambda.Code.from_asset("./src/hyperdrive"),
+            "hyperdrive_master_creation_uat",
+            function_name="hyperdrive_master_creation_uat",
+            code=_lambda.Code.from_asset("./src/hyperdrive_master_creation"),
             runtime=_lambda.Runtime.PYTHON_3_11,
             architecture=_lambda.Architecture.ARM_64,
             handler="lambda_function.main",
@@ -50,15 +50,15 @@ class HyperdriveUatStack(Stack):
             }
         )
         
-        cdk.Tags.of(hyperdrive_uat_lambda).add("Env", "Uat")
-        cdk.Tags.of(hyperdrive_uat_lambda).add("Name", "hyperdrive_uat")
-        cdk.Tags.of(hyperdrive_uat_lambda).add("Owner", "Anurag/Vikas/Rahul")
-        cdk.Tags.of(hyperdrive_uat_lambda).add("Project", "Hyperdrive")
+        cdk.Tags.of(hyperdrive_master_creation_uat_lambda).add("Env", "Uat")
+        cdk.Tags.of(hyperdrive_master_creation_uat_lambda).add("Name", "hyperdrive_master_creation_uat")
+        cdk.Tags.of(hyperdrive_master_creation_uat_lambda).add("Owner", "Anurag/Vikas/Rahul")
+        cdk.Tags.of(hyperdrive_master_creation_uat_lambda).add("Project", "Hyperdrive")
 
         hyperdrive_uat_api = apigw.RestApi(
-            self, "HyperdriveUatApi",
-            rest_api_name="HyperdriveUatService",
-            description="API Gateway for the Hyperdrive UAT Lambda",
+            self, "HyperdriveApi",
+            rest_api_name="HyperdriveService",
+            description="API Gateway for the Hyperdrive Lambdas",
             deploy_options=apigw.StageOptions(
                 stage_name="dev", metrics_enabled=True, logging_level=apigw.MethodLoggingLevel.INFO, data_trace_enabled=True
             ),
@@ -67,12 +67,12 @@ class HyperdriveUatStack(Stack):
             )
         )
         
-        self.add_api_routes(hyperdrive_uat_api, hyperdrive_uat_lambda)
+        self.add_api_routes(hyperdrive_uat_api, hyperdrive_master_creation_uat_lambda)
 
         CfnOutput(self, "ApiGatewayEndpoint", description="API Gateway Endpoint for Hyperdrive UAT/PROD Lambda", value=hyperdrive_uat_api.url)
         
         cdk.Tags.of(hyperdrive_uat_api).add("Env", "Uat")
-        cdk.Tags.of(hyperdrive_uat_api).add("Name", "hyperdrive_uat_api")
+        cdk.Tags.of(hyperdrive_uat_api).add("Name", "hyperdrive_apis")
         cdk.Tags.of(hyperdrive_uat_api).add("Owner", "Anurag/Vikas/Rahul")
         cdk.Tags.of(hyperdrive_uat_api).add("Project", "Hyperdrive")
 
@@ -85,7 +85,7 @@ class HyperdriveUatStack(Stack):
             validate_request_parameters=True
         )
 
-        models = get_models(self, rest_api)
+        models = master_creation_models(self, rest_api)
         create_loc_request_model = models["create_loc"]
         post_model_v1 = models["post_v1"]
         post_model_v2 = models["post_v2"]
