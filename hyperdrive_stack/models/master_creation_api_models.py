@@ -1,4 +1,3 @@
-# hyperdrive_stack/api_models.py
 from aws_cdk import (
     aws_apigateway as apigw
 )
@@ -7,8 +6,7 @@ from constructs import Construct
 def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
     """Defines and returns all API Gateway request models."""
 
-    # Model for the CREATE_LOC payload
-    create_loc_model = apigw.Model(
+    create_loc_request_model = apigw.Model(
         scope,
         "CreateLocModel",
         rest_api=rest_api,
@@ -34,7 +32,6 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
         )
     )
 
-    # Model for the POST Request Body (v1)
     post_model_v1 = apigw.Model(
         scope, "PostModelV1",
         rest_api=rest_api,
@@ -49,7 +46,6 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
         )
     )
 
-    # A Second, Different Model for another POST Request Body (v2)
     post_model_v2 = apigw.Model(
         scope, "PostModelV2",
         rest_api=rest_api,
@@ -65,7 +61,7 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
     )
 
     return {
-        "create_loc": create_loc_model,
+        "create_loc": create_loc_request_model,
         "post_v1": post_model_v1,
         "post_v2": post_model_v2
     }
