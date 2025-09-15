@@ -98,14 +98,19 @@ class HyperdriveUatStack(Stack):
             )
         )
         
-        # Instantiate and connect the modular API constructs
+        # Create the shared 'v1' resource once
+        api_v1_resource = hyperdrive_uat_api.root.add_resource("v1")
+
+        # Now pass this shared resource to each API construct
         MasterCreationApi(self, "MasterCreationApi",
             rest_api=hyperdrive_uat_api,
+            api_v1_resource=api_v1_resource,
             master_lambda=hyperdrive_master_creation_uat_lambda
         )
 
         TripsApi(self, "TripsApi",
             rest_api=hyperdrive_uat_api,
+            api_v1_resource=api_v1_resource,
             trips_lambda=hyperdrive_trips_uat_lambda
         )
 
