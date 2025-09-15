@@ -7,7 +7,7 @@ from constructs import Construct
 from ..models.master_creation_api_models import master_creation_models
 
 class MasterCreationApi(Construct):
-    def __init__(self, scope: Construct, id: str, *, rest_api: apigw.RestApi, master_lambda: _lambda.Function):
+    def __init__(self, scope: Construct, id: str, *, rest_api: apigw.RestApi, api_v1_resource: apigw.IResource, master_lambda: _lambda.Function):
         super().__init__(scope, id)
 
         request_validator = apigw.RequestValidator(
@@ -24,7 +24,9 @@ class MasterCreationApi(Construct):
         post_model_v2 = models["post_v2"]
 
         master_lambda_integration = apigw.LambdaIntegration(master_lambda, proxy=True)
-        version = rest_api.root.add_resource("v1")
+        
+        # Now using the passed-in v1 resource
+        version = api_v1_resource
         
         # All the master creation routes
         module1 = version.add_resource("module1")

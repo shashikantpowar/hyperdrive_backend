@@ -7,7 +7,7 @@ from constructs import Construct
 from ..models.trips_api_models import trips_api_models
 
 class TripsApi(Construct):
-    def __init__(self, scope: Construct, id: str, *, rest_api: apigw.RestApi, trips_lambda: _lambda.Function):
+    def __init__(self, scope: Construct, id: str, *, rest_api: apigw.RestApi, api_v1_resource: apigw.IResource, trips_lambda: _lambda.Function):
         super().__init__(scope, id)
 
         request_validator = apigw.RequestValidator(
@@ -19,7 +19,9 @@ class TripsApi(Construct):
         )
 
         trips_lambda_integration = apigw.LambdaIntegration(trips_lambda, proxy=True)
-        version = rest_api.root.add_resource("v1")
+        
+        # Now using the passed-in v1 resource
+        version = api_v1_resource
         
         # All the trips routes
         trips_resource = version.add_resource("trips")
