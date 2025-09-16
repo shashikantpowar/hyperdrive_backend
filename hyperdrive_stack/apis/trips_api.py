@@ -25,17 +25,10 @@ class TripsApi(Construct):
         
         # All the trips routes
         trips_resource = version.add_resource("trips")
-        trips_get_created_resource = trips_resource.add_resource("get_created")
-        trips_get_created_resource.add_method(
+        trips_resource.add_method(
             "GET",
             trips_lambda_integration,
             request_validator=request_validator,
             request_parameters={"method.request.querystring.dc": True}
         )
         
-        # Add a catch-all ANY method for any other paths under /v1/trips
-        trips_resource.add_method(
-            "ANY",
-            trips_lambda_integration,
-            request_validator=request_validator
-        )
