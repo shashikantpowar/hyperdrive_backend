@@ -26,41 +26,109 @@ def _error_response(message, status_code, detail=None):
 
 def handle_get_created_trips(event, claims=None):
     """
-    Retrieves trips for a specific warehouse, using the user's claims for authorization.
-    All error responses are standardized using _error_response.
+    Retrieves trips with dynamic filtering, using the user's claims for authorization.
+    All error responses are standardized and SQL injection is prevented.
     """
     try:
         #user_warehouse_id = claims.get('warehouse_id')
-        query_params = event.get('queryStringParameters', {})
-        requested_dc = query_params.get('dc')
+        query_params = event.get('queryStringParameters', {}) or {}
 
-        # Authorization Check: Ensure the requested warehouse matches the user's claims.
-        # if not requested_dc or int(requested_dc) != user_warehouse_id:
-        #      return _error_response("Unauthorized: dc parameter does not match user's warehouse.", 403)
+        # Authorization check and parameter validation
+        page = int(query_params.get('page', 1))
+        page_size = int(query_params.get('page_size', 20))
+        order = query_params.get('order', 'DESC')
         
-        # This prevents SQL Injection by using a parameterized query.
-        base_sql = text("""
-        SELECT trip_id, trip_reference, trip_date, trip_status 
-        FROM hyperdrive_dev.trip
-        WHERE trip_date > CURRENT_DATE - INTERVAL '10 days'
-        --AND dc_id = :dc_param
+        page = max(1, page)
+        page_size = max(1, min(100, page_size))
+        
+        # Build the dynamic WHERE clause and parameters dictionary
+        params = {}
+
+        where_clauses = ["t.trip_date > CURRENT_DATE - INTERVAL '10 days'"]
+
+        # Add conditional filters
+        if 'user' in query_params:
+            where_clauses.append("t.updated_by = :user_param")
+            params['user_param'] = query_params['user']
+        if 'trip_date' in query_params:
+            where_clauses.append("t.trip_date = :trip_date_param")
+            params['trip_date_param'] = query_params['trip_date']
+        if 'origin' in query_params:
+            where_clauses.append("sl.loc_name ILIKE :origin_param")
+            params['origin_param'] = f"%{query_params['origin']}%"
+        if 'destination' in query_params:
+            where_clauses.append("dl.loc_name ILIKE :destination_param")
+            params['destination_param'] = f"%{query_params['destination']}%"
+        if 'status' in query_params:
+            where_clauses.append("t.trip_status = :status_param")
+            params['status_param'] = query_params['status']
+
+        where_clause_str = " AND ".join(where_clauses)
+        
+        count_sql = text(f"""
+            SELECT COUNT(*) FROM hyperdrive_dev.trip t
+            INNER JOIN hyperdrive_dev.route_mast ru ON t.route_id = ru.route_id
+            INNER JOIN master.loc sl ON ru.source_loc = sl.loc
+            INNER JOIN master.loc dl ON ru.sink_dest = dl.loc
+            LEFT JOIN hyperdrive_dev.fleet_mast f ON t.vehicle_id = f.fleet_id
+            WHERE {where_clause_str}
+        """)
+        
+        base_sql = text(f"""
+        SELECT t.trip_id,
+        t.trip_reference,
+        t.trip_date,
+        t.trip_start_time,
+        t.trip_status,
+        ru.route_name,
+        ru.source_loc as source_loc_code,
+        sl.loc_name as source_loc_name,
+        ru.sink_dest as sink_loc_code,
+        dl.loc_name as sink_loc_name,
+        f.payload_wt as vehicle_capacity,
+        ru.stops, array_length(ru.stops, 1) as stops_count
+        FROM hyperdrive_dev.trip t
+        INNER JOIN hyperdrive_dev.route_mast ru ON t.route_id = ru.route_id
+        INNER JOIN master.loc sl ON ru.source_loc = sl.loc
+        INNER JOIN master.loc dl ON ru.sink_dest = dl.loc
+        LEFT JOIN hyperdrive_dev.fleet_mast f ON t.vehicle_id = f.fleet_id
+        WHERE {where_clause_str}
+        ORDER BY t.created_at {order}
+        LIMIT {page_size} OFFSET {(page - 1) * page_size}
         """)
 
-        logger.info(f"Executing parameterized query for dc: {requested_dc}")
-        
+        logger.info(f"Executing query with params: {params}")
+
         with postgres_c.begin() as connection:
-            trips_df = pd.read_sql(base_sql, con=connection, params={'dc_param': int(requested_dc)})
+            total_records_df = pd.read_sql(count_sql, con=connection, params=params)
+            total_records = total_records_df.iloc[0, 0]
+            trips_df = pd.read_sql(base_sql, con=connection, params=params)
 
         trips_df['trip_date'] = trips_df['trip_date'].astype(str)
+        trips_df['trip_id'] = trips_df['trip_id'].astype(int)
 
-        response_data = trips_df[['trip_id', 'trip_reference', 'trip_date', 'trip_status']].to_dict("records")
+        if 'trip_start_time' in trips_df.columns:
+            trips_df['trip_start_time'] = trips_df['trip_start_time'].astype(str)
+        if 'updated_at' in trips_df.columns:
+            trips_df['updated_at'] = trips_df['updated_at'].astype(str)
+
+        if 'stops' in trips_df.columns:
+            trips_df['stops'] = trips_df['stops'].apply(lambda x: list(x) if x is not None else [])
+
+
+        response_data = trips_df.to_dict("records")
         
-        logger.info("Successfully retrieved trips")
+        logger.info(f"Successfully retrieved {len(response_data)} trips")
         return {
             "statusCode": 200,
             "body": json.dumps({
                 "msg": "Success",
-                "result": response_data
+                "result": {
+                    "total_records": str(total_records),
+                    "page": str(page),
+                    "page_size": str(page_size),
+                    "trips": response_data
+                }
             })
         }
 

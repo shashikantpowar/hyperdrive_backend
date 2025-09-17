@@ -29,6 +29,15 @@ class TripsApi(Construct):
             "GET",
             trips_lambda_integration,
             request_validator=request_validator,
-            request_parameters={"method.request.querystring.dc": True}
+            request_parameters={
+                "method.request.querystring.page": False,
+                "method.request.querystring.page_size": False,
+                "method.request.querystring.order": False,
+                "method.request.querystring.user": False,
+                "method.request.querystring.trip_date": False,
+                "method.request.querystring.origin": False,
+                "method.request.querystring.destination": False,
+                "method.request.querystring.status": False
+            }
         )
         
