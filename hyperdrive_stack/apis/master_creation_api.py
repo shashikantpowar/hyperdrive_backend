@@ -5,43 +5,32 @@ from aws_cdk import (
 from constructs import Construct
 
 from ..models.master_creation_api_models import master_creation_models
+from ..utils.api_gateway_utils import create_non_proxy_integration, create_method_response
 
 class MasterCreationApi(Construct):
-    def __init__(self, scope: Construct, id: str, *, rest_api: apigw.RestApi, api_v1_resource: apigw.IResource, master_lambda: _lambda.Function):
+    def __init__(self, scope: Construct, id: str, *, rest_api: apigw.RestApi, api_v1_resource: apigw.IResource, request_validator: apigw.RequestValidator, master_lambda: _lambda.Function):
         super().__init__(scope, id)
 
-        request_validator = apigw.RequestValidator(
-            self, "MasterCreationRequestValidator",
-            rest_api=rest_api,
-            request_validator_name="master-creation-validator",
-            validate_request_body=True,
-            validate_request_parameters=True
-        )
+        master_lambda_integration = create_non_proxy_integration(self, rest_api, master_lambda)
+        method_response = create_method_response()
 
-        models = master_creation_models(self, rest_api)
-        create_loc_request_model = models["create_loc"]
-        post_model_v1 = models["post_v1"]
-        post_model_v2 = models["post_v2"]
-
-        master_lambda_integration = apigw.LambdaIntegration(master_lambda, proxy=True)
-        
-        # Now using the passed-in v1 resource
         version = api_v1_resource
         
-        # All the master creation routes
         module1 = version.add_resource("module1")
         module1_path1 = module1.add_resource("path1")
         module1_path1.add_method(
             "GET",
             master_lambda_integration,
             request_validator=request_validator,
-            request_parameters={"method.request.querystring.param1": True, "method.request.querystring.param2": True}
+            request_parameters={"method.request.querystring.param1": True, "method.request.querystring.param2": True},
+            method_responses=method_response
         )
         module1_path1.add_method(
             "POST",
             master_lambda_integration,
             request_validator=request_validator,
-            request_models={"application/json": post_model_v1}
+            request_models={"application/json": master_creation_models(self, rest_api)["post_model_v1"]},
+            method_responses=method_response
         )
         
         module2 = version.add_resource("module2")
@@ -50,13 +39,15 @@ class MasterCreationApi(Construct):
             "GET",
             master_lambda_integration,
             request_validator=request_validator,
-            request_parameters={"method.request.querystring.param1": True, "method.request.querystring.param2": True}
+            request_parameters={"method.request.querystring.param1": True, "method.request.querystring.param2": True},
+            method_responses=method_response
         )
         module2_path2.add_method(
             "POST",
             master_lambda_integration,
             request_validator=request_validator,
-            request_models={"application/json": post_model_v1}
+            request_models={"application/json": master_creation_models(self, rest_api)["post_model_v1"]},
+            method_responses=method_response
         )
 
         module3 = version.add_resource("module3")
@@ -65,7 +56,8 @@ class MasterCreationApi(Construct):
             "GET",
             master_lambda_integration,
             request_validator=request_validator,
-            request_parameters={"method.request.querystring.startDate": True, "method.request.querystring.endDate": True, "method.request.querystring.limit": False}
+            request_parameters={"method.request.querystring.startDate": True, "method.request.querystring.endDate": True, "method.request.querystring.limit": False},
+            method_responses=method_response
         )
 
         module4 = version.add_resource("module4")
@@ -74,13 +66,6 @@ class MasterCreationApi(Construct):
             "POST",
             master_lambda_integration,
             request_validator=request_validator,
-            request_models={"application/json": post_model_v2}
-        )
-
-        locations_resource = rest_api.root.add_resource("locations")
-        locations_resource.add_method(
-            "POST",
-            master_lambda_integration,
-            request_validator=request_validator,
-            request_models={"application/json": create_loc_request_model}
+            request_models={"application/json": master_creation_models(self, rest_api)["post_model_v2"]},
+            method_responses=method_response
         )
