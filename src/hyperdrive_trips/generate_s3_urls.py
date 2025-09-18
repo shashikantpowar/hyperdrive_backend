@@ -35,10 +35,10 @@ def pre_signed_url_post(payload):
 
     trip_id = payload.get("trip_id")
     photo_type = payload.get("photo_type")
-    content_type = payload.get("contentType")
+    content_type = payload.get("content_type")
 
     if not all([trip_id, photo_type, content_type]):
-        return _error_response("Missing required payload parameters: trip_id, photo_type, or contentType", 400)
+        return _error_response("Missing required payload parameters: trip_id, photo_type, or content_type", 400)
 
     try:
         # 1. FIX: Use a parameterized query to prevent SQL injection.
@@ -69,7 +69,7 @@ def pre_signed_url_post(payload):
 
     try:
         response = s3_client.generate_presigned_post(
-            Bucket=s3_client,
+            Bucket=s3_bucket,
             Key=final_key,
             Fields={"Content-Type": content_type},
             Conditions=[{"Content-Type": content_type}],

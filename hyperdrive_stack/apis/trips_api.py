@@ -37,7 +37,7 @@ class TripsApi(Construct):
                 "method.request.querystring.trip_date": False,
                 "method.request.querystring.origin": False,
                 "method.request.querystring.destination": False,
-                "method.request.querystring.status": False
+                "method.request.querystring.trip_status": False
             }
         )
 

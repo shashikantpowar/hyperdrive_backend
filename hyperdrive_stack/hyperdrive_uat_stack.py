@@ -9,8 +9,8 @@ from aws_cdk import (
     CfnOutput
 )
 
-from .apis import MasterCreationApi, TripsApi
-from .models import master_creation_api_models, trips_api_models
+from .apis import MasterCreationApi, TripsApi, LocationsApi
+from .models import master_creation_api_models, trips_api_models, locations_api_models
 from constructs import Construct
 
 class HyperdriveUatStack(Stack):
@@ -102,6 +102,7 @@ class HyperdriveUatStack(Stack):
         
         # Create the shared 'v1' resource once
         api_v1_resource = hyperdrive_uat_api.root.add_resource("v1")
+        locations_resource = api_v1_resource.add_resource("locations")
 
         # Now pass this shared resource to each API construct
         MasterCreationApi(self, "MasterCreationApi",
@@ -114,6 +115,12 @@ class HyperdriveUatStack(Stack):
             rest_api=hyperdrive_uat_api,
             api_v1_resource=api_v1_resource,
             trips_lambda=hyperdrive_trips_uat_lambda
+        )
+
+        LocationsApi(self, "LocationsApi",
+            rest_api=hyperdrive_uat_api,
+            locations_resource=locations_resource,
+            master_lambda=hyperdrive_master_creation_uat_lambda
         )
 
         CfnOutput(self, "ApiGatewayEndpoint", description="API Gateway Endpoint for Hyperdrive UAT/PROD Lambda", value=hyperdrive_uat_api.url)

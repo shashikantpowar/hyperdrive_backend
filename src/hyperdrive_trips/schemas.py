@@ -27,7 +27,7 @@ TRIPS = {
         "destination": {
             "type": "string"
         },
-        "status": {
+        "trip_status": {
             "type": "string"
         }
     },
@@ -51,4 +51,16 @@ PRE_SIGNED_URL_POST={
     }
   },
   "required": [ "photo_type", "trip_id"]
+}
+
+GET_LOCATIONS={
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "loc_type": {
+      "type": "string",
+      "enum": ["source_loc", "sink_dest"]
+    }
+  },
+  "required": [ "loc_type"]
 }

@@ -13,6 +13,7 @@ from config import *
 import schemas
 import get_trips
 import generate_s3_urls
+import location_apis
 
 
 # Setup logger
@@ -71,9 +72,19 @@ def auth_token(token):
 
 
 def get_payload(event):
-    """Parse and return the JSON payload from the event's body."""
+    """
+    Parse and return the JSON payload from the event's body,
+    handling both proxy ('body') and non-proxy ('body-json') integrations.
+    """
     try:
-        return json.loads(event.get('body', '{}'))
+        # Check for proxy integration first
+        if 'body' in event and event['body']:
+            return json.loads(event['body'])
+        # Fallback to non-proxy integration
+        elif 'body-json' in event:
+            return event['body-json']
+        else:
+            return {}
     except Exception as e:
         raise ValueError(f"Error parsing JSON body: {str(e)}")
 
@@ -100,8 +111,9 @@ def main(event, context):
         if raw_path == '/v1/trips': # rename to get_new_projects
             #return get_trips.handle_get_created_trips(event)
             try:
-                query_params = event.get('queryStringParameters', {}) or {}
+                #query_params = event.get('queryStringParameters', {}) or {}
                 #user_id = auth_res['user_info']['user_id']
+                query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
                 user_id = 'admin_user'
                 # Extract parameters with defaults
                 params = {
@@ -112,7 +124,7 @@ def main(event, context):
                     "trip_date": query_params.get("trip_date", ""),
                     "origin": query_params.get("origin", ""),
                     "destination": query_params.get("destination", ""),
-                    "status": query_params.get("status", ""),
+                    "trip_status": query_params.get("trip_status", ""),
                 }
 
                 # Validate using AWS Lambda Powertools
@@ -128,6 +140,14 @@ def main(event, context):
             payload = get_payload(event)
             validate(event=payload, schema=schemas.PRE_SIGNED_URL_POST)
             return generate_s3_urls.pre_signed_url_post(payload)
+
+        if raw_path == '/v1/locations':
+            query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
+            params = {
+                "loc_type": query_params.get("loc_type")
+            }
+            validate(event=params, schema=schemas.GET_LOCATIONS)
+            return location_apis.get_locations(event)
 
         else:
             return response(404, "Endpoint not found", "error")

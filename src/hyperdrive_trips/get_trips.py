@@ -29,7 +29,9 @@ def handle_get_created_trips(event, claims=None):
     """
     try:
         #user_warehouse_id = claims.get('warehouse_id')
-        query_params = event.get('queryStringParameters', {}) or {}
+        #query_params = event.get('queryStringParameters', {}) or {}
+
+        query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
 
         # Authorization check and parameter validation
         page = int(query_params.get('page', 1))
@@ -57,9 +59,9 @@ def handle_get_created_trips(event, claims=None):
         if 'destination' in query_params:
             where_clauses.append("dl.loc_name ILIKE :destination_param")
             params['destination_param'] = f"%{query_params['destination']}%"
-        if 'status' in query_params:
+        if 'trip_status' in query_params:
             where_clauses.append("t.trip_status = :status_param")
-            params['status_param'] = query_params['status']
+            params['status_param'] = query_params['trip_status']
 
         where_clause_str = " AND ".join(where_clauses)
         
@@ -96,6 +98,7 @@ def handle_get_created_trips(event, claims=None):
         """)
 
         logger.info(f"Executing query with params: {params}")
+        logger.info(base_sql)
 
         with postgres_c.begin() as connection:
             total_records_df = pd.read_sql(count_sql, con=connection, params=params)
