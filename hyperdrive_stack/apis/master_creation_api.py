@@ -29,7 +29,7 @@ class MasterCreationApi(Construct):
             "POST",
             master_lambda_integration,
             request_validator=request_validator,
-            request_models={"application/json": master_creation_models(self, rest_api)["post_model_v1"]},
+            request_models={"application/json": master_creation_models(self, rest_api)["post_v1"]},
             method_responses=method_response
         )
         
@@ -46,7 +46,7 @@ class MasterCreationApi(Construct):
             "POST",
             master_lambda_integration,
             request_validator=request_validator,
-            request_models={"application/json": master_creation_models(self, rest_api)["post_model_v1"]},
+            request_models={"application/json": master_creation_models(self, rest_api)["post_v1"]},
             method_responses=method_response
         )
 
@@ -66,6 +66,6 @@ class MasterCreationApi(Construct):
             "POST",
             master_lambda_integration,
             request_validator=request_validator,
-            request_models={"application/json": master_creation_models(self, rest_api)["post_model_v2"]},
+            request_models={"application/json": master_creation_models(self, rest_api)["post_v2"]},
             method_responses=method_response
         )

@@ -21,11 +21,3 @@ class LocationsApi(Construct):
             request_parameters={"method.request.querystring.loc_type": True},
             method_responses=method_response
         )
-        
-        locations_resource.add_method(
-            "POST",
-            master_lambda_integration,
-            request_validator=request_validator,
-            request_models={"application/json": master_creation_models(self, rest_api)["create_loc"]},
-            method_responses=method_response
-        )
