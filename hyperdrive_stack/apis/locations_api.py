@@ -4,7 +4,6 @@ from aws_cdk import (
 )
 from constructs import Construct
 
-from ..models.master_creation_api_models import master_creation_models
 from ..utils.api_gateway_utils import create_non_proxy_integration, create_method_response
 
 class LocationsApi(Construct):
