@@ -102,24 +102,36 @@ class HyperdriveUatStack(Stack):
         
         # Create the shared 'v1' resource once
         api_v1_resource = hyperdrive_uat_api.root.add_resource("v1")
+
+        api_request_validator = apigw.RequestValidator(
+            self, "HyperdriveRequestValidator",
+            rest_api=hyperdrive_uat_api,
+            request_validator_name="hyperdrive-uat-validator",
+            validate_request_body=True,
+            validate_request_parameters=True
+        )
+
         locations_resource = api_v1_resource.add_resource("locations")
 
         # Now pass this shared resource to each API construct
         MasterCreationApi(self, "MasterCreationApi",
             rest_api=hyperdrive_uat_api,
             api_v1_resource=api_v1_resource,
+            request_validator=api_request_validator,
             master_lambda=hyperdrive_master_creation_uat_lambda
         )
 
         TripsApi(self, "TripsApi",
             rest_api=hyperdrive_uat_api,
             api_v1_resource=api_v1_resource,
+            request_validator=api_request_validator,
             trips_lambda=hyperdrive_trips_uat_lambda
         )
 
         LocationsApi(self, "LocationsApi",
             rest_api=hyperdrive_uat_api,
             locations_resource=locations_resource,
+            request_validator=api_request_validator,
             master_lambda=hyperdrive_master_creation_uat_lambda
         )
 
