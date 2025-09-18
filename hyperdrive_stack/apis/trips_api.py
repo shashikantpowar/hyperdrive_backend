@@ -40,4 +40,19 @@ class TripsApi(Construct):
                 "method.request.querystring.status": False
             }
         )
+
+        # New: Resource for generating presigned URLs
+        presigned_url_resource = trips_resource.add_resource("presigned-url")
+        
+        # Get the new model for the presigned URL request body
+        models = trips_api_models(self, rest_api)
+        presigned_url_model = models["presigned_url"]
+
+        # POST method to generate a presigned URL
+        presigned_url_resource.add_method(
+            "POST",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            request_models={"application/json": presigned_url_model}
+        )
         

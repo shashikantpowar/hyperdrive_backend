@@ -34,3 +34,21 @@ TRIPS = {
     "required": [],
     "additionalProperties": False
 }
+
+PRE_SIGNED_URL_POST={
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "photo_type": {
+      "type": "string",
+      "enum": ["preload", "postload"]
+    },
+    "trip_id": {
+      "type": "number"
+    },
+    "content_type": {
+      "type": "string"
+    }
+  },
+  "required": [ "photo_type", "trip_id"]
+}

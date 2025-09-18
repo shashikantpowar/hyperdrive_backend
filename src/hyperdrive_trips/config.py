@@ -7,8 +7,7 @@ from urllib.parse import quote_plus
 application_name = os.environ.get("application_name")
 hyperdrive_schema = os.environ.get("SCHEMA", "hyperdrive_dev")
 hyperdrive_secret = os.environ.get("SECRET_NAME", "hyperdrive_uat")
-s3_path = os.environ.get("s3_path", "ddr_uat")
-
+s3_folder = os.environ.get("S3_FOLDER", "hyperdrive_uat")
 
 hyperdrive_secret_json = json.loads(boto3.client("secretsmanager", region_name='ap-south-1').get_secret_value(SecretId=hyperdrive_secret)['SecretString'])
 

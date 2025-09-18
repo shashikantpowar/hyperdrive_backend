@@ -76,8 +76,10 @@ class HyperdriveUatStack(Stack):
                 "SECRET_NAME": "hyperdrive_uat",
                 "SCHEMA": "hyperdrive_dev",
                 "REGION": "ap-south-1",
-                "ENV": "Uat",
                 "JWT_SECRET_KEY": "hyperdrive",
+                "S3_BUCKET": "more-hyperdrive",
+                "S3_FOLDER": "hyperdrive_uat",
+                "APP_NAME": "hyperdrive_trips_uat"
             }
         )
 

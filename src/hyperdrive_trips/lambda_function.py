@@ -12,6 +12,7 @@ from aws_lambda_powertools.utilities.validation import SchemaValidationError, va
 from config import *
 import schemas
 import get_trips
+import generate_s3_urls
 
 
 # Setup logger
@@ -32,10 +33,8 @@ def response(status_code, result, msg="success"):
     """Standard response format."""
     return {
         "statusCode": status_code,
-        "body": json.dumps({
-            "msg": msg,
-            "result": result
-        })
+        "msg": msg,
+        "result": result
     }
 
 
@@ -91,7 +90,7 @@ def main(event, context):
     # if auth_res.get('msg') != 'success':
     #     return response(401, "Session expired or invalid. Please login again.", "error")
 
-    raw_path = event.get('path')
+    raw_path = event["context"]["resource-path"]
     logger.info("Routing path: %s", raw_path)
 
     try:
@@ -125,23 +124,10 @@ def main(event, context):
             except Exception as exception:
                 return response(500, 'error', str(exception))
 
-        if raw_path == '/signedUrl':
+        if raw_path == '/v1/signedUrl':
             validate(event=payload, schema=schemas.PRE_SIGNED_URL_POST)
-            # return generate_s3_urls.pre_signed_url_post(payload)
-            if 'ddr_read' in auth_res.get('user_info', {}).get('scopes', []):
-                user_id = auth_res['user_info']['user_id']
-                return generate_s3_urls.pre_signed_url_post(payload)
-            else:
-                return response(401, 'error', 'Unauthorized access')
+            return generate_s3_urls.pre_signed_url_post(payload)
 
-        elif raw_path == '/request_aadhaar_otp_surepass':
-            validate(event=payload, schema=schemas.REQUEST_AADHAAR_OTP)
-            # return request_aadhaar_otp_surepass(payload)
-            if 'ddr_write' in auth_res.get('user_info', {}).get('scopes', []):
-                user_id = auth_res['user_info']['user_id']
-                return request_aadhaar_otp_surepass(payload)
-            else:
-                return response(401, 'error', 'Unauthorized access')
         else:
             return response(404, "Endpoint not found", "error")
 

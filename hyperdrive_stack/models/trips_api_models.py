@@ -3,11 +3,26 @@ from aws_cdk import (
 )
 from constructs import Construct
 
-# No models needed for GET requests, so this file can be empty.
-# You can add models here later for POST requests.
 def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
     """
     Defines and returns all API Gateway request models for the trips microservice.
-    Currently empty as the only defined route uses a query parameter.
     """
-    return {}
+    
+    presigned_url_model = apigw.Model(
+        scope, "PresignedUrlModel",
+        rest_api=rest_api,
+        content_type="application/json",
+        schema=apigw.JsonSchema(
+            type=apigw.JsonSchemaType.OBJECT,
+            required=["trip_id", "photo_type", "contentType"],
+            properties={
+                "trip_id": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "photo_type": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, enum=["preload", "postload"]),
+                "contentType": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING)
+            }
+        )
+    )
+
+    return {
+        "presigned_url": presigned_url_model
+    }

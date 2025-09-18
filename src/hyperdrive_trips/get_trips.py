@@ -18,11 +18,9 @@ def _error_response(message, status_code, detail=None):
     """Standardized error response format."""
     return {
         'statusCode': status_code,
-        'body': json.dumps({
-            'msg': message,
-            'result': detail
-        })
-    }
+        'msg': message,
+        'result': detail
+        }
 
 def handle_get_created_trips(event, claims=None):
     """
@@ -121,16 +119,14 @@ def handle_get_created_trips(event, claims=None):
         logger.info(f"Successfully retrieved {len(response_data)} trips")
         return {
             "statusCode": 200,
-            "body": json.dumps({
-                "msg": "Success",
-                "result": {
+            "msg": "Success",
+            "result": {
                     "total_records": str(total_records),
                     "page": str(page),
                     "page_size": str(page_size),
                     "trips": response_data
                 }
-            })
-        }
+            }
 
     except ValueError as ve:
         logger.error(f"Validation error: {str(ve)}")
