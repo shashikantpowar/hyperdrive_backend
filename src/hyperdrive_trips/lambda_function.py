@@ -124,7 +124,8 @@ def main(event, context):
             except Exception as exception:
                 return response(500, 'error', str(exception))
 
-        if raw_path == '/v1/signedUrl':
+        if raw_path == '/v1/trips/presigned_url':
+            payload = get_payload(event)
             validate(event=payload, schema=schemas.PRE_SIGNED_URL_POST)
             return generate_s3_urls.pre_signed_url_post(payload)
 

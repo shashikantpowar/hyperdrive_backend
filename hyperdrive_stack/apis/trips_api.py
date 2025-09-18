@@ -42,7 +42,7 @@ class TripsApi(Construct):
         )
 
         # New: Resource for generating presigned URLs
-        presigned_url_resource = trips_resource.add_resource("presigned-url")
+        presigned_url_resource = trips_resource.add_resource("presigned_url")
         
         # Get the new model for the presigned URL request body
         models = trips_api_models(self, rest_api)
