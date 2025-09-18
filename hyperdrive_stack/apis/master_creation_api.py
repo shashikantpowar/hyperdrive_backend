@@ -14,6 +14,9 @@ class MasterCreationApi(Construct):
         master_lambda_integration = create_non_proxy_integration(self, rest_api, master_lambda)
         method_response = create_method_response()
 
+        # Create models once and store them
+        models = master_creation_models(self, rest_api)
+
         version = api_v1_resource
         
         module1 = version.add_resource("module1")
@@ -29,7 +32,7 @@ class MasterCreationApi(Construct):
             "POST",
             master_lambda_integration,
             request_validator=request_validator,
-            request_models={"application/json": master_creation_models(self, rest_api)["post_v1"]},
+            request_models={"application/json": models["post_v1"]},  # Use cached models
             method_responses=method_response
         )
         
@@ -46,7 +49,7 @@ class MasterCreationApi(Construct):
             "POST",
             master_lambda_integration,
             request_validator=request_validator,
-            request_models={"application/json": master_creation_models(self, rest_api)["post_v1"]},
+            request_models={"application/json": models["post_v1"]},  # Use cached models
             method_responses=method_response
         )
 
@@ -66,6 +69,6 @@ class MasterCreationApi(Construct):
             "POST",
             master_lambda_integration,
             request_validator=request_validator,
-            request_models={"application/json": master_creation_models(self, rest_api)["post_v2"]},
+            request_models={"application/json": models["post_v2"]},  # Use cached models
             method_responses=method_response
         )
