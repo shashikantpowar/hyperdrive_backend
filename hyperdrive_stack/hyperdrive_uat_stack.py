@@ -132,7 +132,7 @@ class HyperdriveUatStack(Stack):
             rest_api=hyperdrive_uat_api,
             locations_resource=locations_resource,
             request_validator=api_request_validator,
-            master_lambda=hyperdrive_master_creation_uat_lambda
+            trips_lambda=hyperdrive_trips_uat_lambda
         )
 
         CfnOutput(self, "ApiGatewayEndpoint", description="API Gateway Endpoint for Hyperdrive UAT/PROD Lambda", value=hyperdrive_uat_api.url)
