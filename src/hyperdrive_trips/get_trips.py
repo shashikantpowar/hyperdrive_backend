@@ -62,39 +62,56 @@ def handle_get_created_trips(event, claims=None):
         if 'trip_status' in query_params:
             where_clauses.append("t.trip_status = :status_param")
             params['status_param'] = query_params['trip_status']
+        if 'search_key' in query_params:
+            where_clauses.append("t.trip_id::TEXT ILIKE :search_param OR ru.route_name ILIKE :search_param")
+            params['search_param'] = f"%{query_params['search_key']}%"
 
         where_clause_str = " AND ".join(where_clauses)
         
         count_sql = text(f"""
-            SELECT COUNT(*) FROM hyperdrive_dev.trip t
-            INNER JOIN hyperdrive_dev.route_mast ru ON t.route_id = ru.route_id
-            INNER JOIN master.loc sl ON ru.source_loc = sl.loc
-            INNER JOIN master.loc dl ON ru.sink_dest = dl.loc
-            LEFT JOIN hyperdrive_dev.fleet_mast f ON t.vehicle_id = f.fleet_id
+            SELECT
+                COUNT(*)
+            FROM
+                {HYPERDRIVE_SCHEMA}.trip t
+            INNER JOIN {HYPERDRIVE_SCHEMA}.route_mast ru ON (t.route_id = ru.route_id)
+            INNER JOIN master.loc sl ON (ru.source_loc = sl.loc)
+            INNER JOIN master.loc dl ON (ru.sink_dest = dl.loc)
+            LEFT JOIN {HYPERDRIVE_SCHEMA}.fleet_mast f ON (t.vehicle_id = f.fleet_id)
+            LEFT JOIN master.ad ad ON (t.trip_locked_by = ad.employeeid)
             WHERE {where_clause_str}
         """)
         
         base_sql = text(f"""
-        SELECT t.trip_id,
-        t.trip_reference,
-        t.trip_date,
-        t.trip_start_time,
-        t.trip_status,
-        ru.route_name,
-        ru.source_loc as source_loc_code,
-        sl.loc_name as source_loc_name,
-        ru.sink_dest as sink_loc_code,
-        dl.loc_name as sink_loc_name,
-        f.payload_wt as vehicle_capacity,
-        ru.stops, array_length(ru.stops, 1) as stops_count
-        FROM hyperdrive_dev.trip t
-        INNER JOIN hyperdrive_dev.route_mast ru ON t.route_id = ru.route_id
-        INNER JOIN master.loc sl ON ru.source_loc = sl.loc
-        INNER JOIN master.loc dl ON ru.sink_dest = dl.loc
-        LEFT JOIN hyperdrive_dev.fleet_mast f ON t.vehicle_id = f.fleet_id
-        WHERE {where_clause_str}
-        ORDER BY t.created_at {order}
-        LIMIT {page_size} OFFSET {(page - 1) * page_size}
+        SELECT
+            t.trip_id,
+            t.trip_reference,
+            t.trip_date,
+            t.trip_start_time,
+            t.trip_status,
+            ru.route_name,
+            ru.source_loc as source_loc_code,
+            sl.loc_name as source_loc_name,
+            ru.sink_dest as sink_loc_code,
+            dl.loc_name as sink_loc_name,
+            f.payload_wt as vehicle_capacity,
+            t.trip_locked_by,
+            ad.name as trip_locked_by_name,
+            ru.stops, array_length(ru.stops, 1) as stops_count
+        FROM
+            {HYPERDRIVE_SCHEMA}.trip t
+        INNER JOIN {HYPERDRIVE_SCHEMA}.route_mast ru ON (t.route_id = ru.route_id)
+        INNER JOIN master.loc sl ON (ru.source_loc = sl.loc)
+        INNER JOIN master.loc dl ON (ru.sink_dest = dl.loc)
+        LEFT JOIN {HYPERDRIVE_SCHEMA}.fleet_mast f ON (t.vehicle_id = f.fleet_id)
+        LEFT JOIN master.ad ad ON (t.trip_locked_by = ad.employeeid)
+        WHERE
+            {where_clause_str}
+        ORDER BY
+            t.created_at {order}
+        LIMIT
+            {page_size}
+        OFFSET
+            {(page - 1) * page_size}
         """)
 
         logger.info(f"Executing query with params: {params}")

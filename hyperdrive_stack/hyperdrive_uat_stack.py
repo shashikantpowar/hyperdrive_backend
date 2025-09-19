@@ -74,7 +74,7 @@ class HyperdriveUatStack(Stack):
             security_groups=[security_grp],
             environment={
                 "SECRET_NAME": "hyperdrive_uat",
-                "SCHEMA": "hyperdrive_dev",
+                "HYPERDRIVE_SCHEMA": "hyperdrive_dev",
                 "REGION": "ap-south-1",
                 "JWT_SECRET_KEY": "hyperdrive",
                 "S3_BUCKET": "more-hyperdrive",

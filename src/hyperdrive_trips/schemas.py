@@ -29,6 +29,9 @@ TRIPS = {
         },
         "trip_status": {
             "type": "string"
+        },
+        "search_key": {
+          "type": "string"
         }
     },
     "required": [],

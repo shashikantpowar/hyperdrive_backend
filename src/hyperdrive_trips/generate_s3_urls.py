@@ -41,12 +41,13 @@ def pre_signed_url_post(payload):
         return _error_response("Missing required payload parameters: trip_id, photo_type, or content_type", 400)
 
     try:
-        # 1. FIX: Use a parameterized query to prevent SQL injection.
-        #    Correct table and column names (`trip_id` and `trip_date`).
-        query = text("""
-            SELECT trip_date
-            FROM hyperdrive_dev.trip
-            WHERE trip_id = :trip_id
+        query = text(f"""
+            SELECT
+                trip_date
+            FROM
+                {HYPERDRIVE_SCHEMA}.trip
+            WHERE
+                trip_id = :trip_id
         """)
         
         with postgres_c.begin() as connection:
@@ -63,20 +64,17 @@ def pre_signed_url_post(payload):
         return _error_response("Failed to fetch trip_date", 500, str(e))
 
     ymd_path = trip_date.strftime("%Y/%m/%d")
-    
-    # Example: 'uat/trips/2025/09/18/pre-load/10001-f2a8b9c.jpg'
-    final_key = f'{s3_folder}/trips/{ymd_path}/{photo_type}/{trip_id}.jpg'
+    final_key = f'{S3_FOLDER}/trips/{ymd_path}/{photo_type}/{trip_id}.jpg'
 
     try:
         response = s3_client.generate_presigned_post(
-            Bucket=s3_bucket,
+            Bucket=S3_BUCKET,
             Key=final_key,
             Fields={"Content-Type": content_type},
             Conditions=[{"Content-Type": content_type}],
             ExpiresIn=1800  # 30 minutes
         )
 
-        # The response must include the S3 key for the client to use
         return {
             'statusCode': 200,
             'msg': 'Success',

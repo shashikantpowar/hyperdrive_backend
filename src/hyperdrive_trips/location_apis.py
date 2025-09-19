@@ -17,21 +17,18 @@ def _error_response(message, status_code, detail=None):
     """Standardized error response format."""
     return {
         'statusCode': status_code,
-        'body': json.dumps({
-            'msg': message,
-            'result': detail
-        })
+        'msg': message,
+        'result': detail
     }
 
 def get_locations(event, claims=None):
+    """
+    Returns the dict of source_locs and sink_destinations
+    """
     try:
 
         query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
         loc_type = query_params.get('loc_type')
-
-        # Validate the loc_type parameter
-        if loc_type not in ['source_loc', 'sink_dest']:
-            return _error_response("Invalid 'loc_type' parameter. Must be 'source_loc' or 'sink_dest'.", 400)
             
         # Dynamically select the columns and aliases based on loc_type
         if loc_type == 'source_loc':
@@ -44,7 +41,8 @@ def get_locations(event, claims=None):
         # Build a single, secure query. No f-strings used for parameters.
         base_sql = text(f"""
         SELECT DISTINCT {col_sql}
-        FROM hyperdrive_dev.route_mast ru 
+        FROM
+            {HYPERDRIVE_SCHEMA}.route_mast ru
         INNER JOIN master.loc l ON {join_condition_sql}
         """)
 
@@ -57,15 +55,7 @@ def get_locations(event, claims=None):
         response_data = locs_df.to_dict("records")
         
         logger.info(f"Successfully retrieved {len(response_data)} locations")
-        return {
-            "statusCode": 200,
-            "body": json.dumps({
-                "msg": "Success",
-                "result": {
-                    "locations": response_data
-                }
-            })
-        }
+        return { "statusCode": 200, "msg": "Success", "result": { "locations": response_data } }
 
     except ValueError as ve:
         logger.error(f"Validation error: {str(ve)}")
