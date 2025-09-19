@@ -7,15 +7,15 @@ from constructs import Construct
 from ..utils.api_gateway_utils import create_non_proxy_integration, create_method_response
 
 class LocationsApi(Construct):
-    def __init__(self, scope: Construct, id: str, *, rest_api: apigw.RestApi, locations_resource: apigw.IResource, request_validator: apigw.RequestValidator, master_lambda: _lambda.Function):
+    def __init__(self, scope: Construct, id: str, *, rest_api: apigw.RestApi, locations_resource: apigw.IResource, request_validator: apigw.RequestValidator, trips_lambda: _lambda.Function):
         super().__init__(scope, id)
 
-        master_lambda_integration = create_non_proxy_integration(self, rest_api, master_lambda)
+        locs_lambda_integration = create_non_proxy_integration(self, rest_api, trips_lambda)
         method_response = create_method_response()
         
         locations_resource.add_method(
             "GET",
-            master_lambda_integration,
+            locs_lambda_integration,
             request_validator=request_validator,
             request_parameters={"method.request.querystring.loc_type": True},
             method_responses=method_response
