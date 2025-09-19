@@ -46,3 +46,15 @@ class TripsApi(Construct):
             request_models={"application/json": presigned_url_model},
             method_responses=method_response
         )
+
+        assign_vehicle_resource = trips_resource.add_resource("assign_vehicle")
+        # models = trips_api_models(self, rest_api)
+        # presigned_url_model = models["presigned_url"]
+
+        assign_vehicle_resource.add_method(
+            "GET",
+            trips_lambda_integration,
+            # request_validator=request_validator,
+            # request_models={"application/json": presigned_url_model},
+            method_responses=method_response
+        )
