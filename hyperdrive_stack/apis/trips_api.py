@@ -58,3 +58,14 @@ class TripsApi(Construct):
             # request_models={"application/json": presigned_url_model},
             method_responses=method_response
         )
+
+        trip_route_resource = trips_resource.add_resource("trip_route")
+        trip_route_resource.add_method(
+            "GET",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            request_parameters={
+                "method.request.querystring.trip_id": True
+            },
+            method_responses=method_response
+        )
