@@ -67,3 +67,25 @@ GET_LOCATIONS={
   },
   "required": [ "loc_type"]
 }
+
+TRIP_ROUTE={
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "loc_type": {
+      "trip_id": "string"
+    }
+  },
+  "required": [ "trip_id"]
+}
+
+VEHICLE_DETAILS={
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "fleet_id": {
+      "fleet_id": "number"
+    }
+  },
+  "required": [ "fleet_id"]
+}

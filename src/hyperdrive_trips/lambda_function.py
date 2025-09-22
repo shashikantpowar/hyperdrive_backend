@@ -146,6 +146,22 @@ def main(event, context):
             #validate(event=payload, schema=schemas.PRE_SIGNED_URL_POST)
             return get_trips.get_available_vehicles()
 
+        if raw_path == '/v1/trips/vehicle_details':
+            query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
+            params = {
+            "fleet_id": int(query_params.get("fleet_id"))
+            }
+            validate(event=params, schema=schemas.VEHICLE_DETAILS)
+            return get_trips.get_vehicle_details(event)
+
+        if raw_path == '/v1/trips/trip_route':
+            query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
+            params = {
+            "trip_id": int(query_params.get("trip_id"))
+            }
+            validate(event=params, schema=schemas.TRIP_ROUTE)
+            return get_trips.get_trip_route(event)
+
         if raw_path == '/v1/locations':
             query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
             params = {

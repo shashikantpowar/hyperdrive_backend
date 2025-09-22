@@ -63,7 +63,7 @@ def handle_get_created_trips(event, claims=None):
             where_clauses.append("t.trip_status = :status_param")
             params['status_param'] = query_params['trip_status']
         if 'search_key' in query_params:
-            where_clauses.append("t.trip_id::TEXT ILIKE :search_param OR ru.route_name ILIKE :search_param")
+            where_clauses.append("t.trip_id::TEXT ILIKE :search_param OR ru.route_name ILIKE :search_param OR t.trip_reference ILIKE :search_param")
             params['search_param'] = f"%{query_params['search_key']}%"
 
         where_clause_str = " AND ".join(where_clauses)
@@ -95,8 +95,8 @@ def handle_get_created_trips(event, claims=None):
             dl.loc_name as sink_loc_name,
             f.payload_wt as vehicle_capacity,
             t.trip_locked_by,
-            ad.name as trip_locked_by_name,
-            ru.stops, array_length(ru.stops, 1) as stops_count
+            ad.name as trip_locked_by_name
+            --ru.stops, array_length(ru.stops, 1) as stops_count
         FROM
             {HYPERDRIVE_SCHEMA}.trip t
         INNER JOIN {HYPERDRIVE_SCHEMA}.route_mast ru ON (t.route_id = ru.route_id)
@@ -160,7 +160,6 @@ def handle_get_created_trips(event, claims=None):
 def get_available_vehicles():
     """
     Retrieves a list of vehicles that are not currently assigned to an active trip.
-    The query is now secure and logically correct.
     """
     try:
         # Define the list of active trip statuses
@@ -169,17 +168,7 @@ def get_available_vehicles():
         base_sql = text(f"""
         SELECT
             fm.fleet_id,
-            fm.vehicle_num,
-            fm.vehicle_type,
-            fm.length_ft,
-            fm.width_ft,
-            fm.height_ft,
-            fm.gps_provider,
-            fm.manufac_year,
-            fm.payload_vol,
-            fm.payload_wt,
-            fm.gps_device_number,
-            fm.rc_s3_file_path
+            fm.vehicle_num
         FROM
             {HYPERDRIVE_SCHEMA}.fleet_mast fm
         WHERE
@@ -215,4 +204,119 @@ def get_available_vehicles():
 
     except Exception as e:
         logger.error(f"Error retrieving available vehicles: {str(e)}")
+        return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
+
+
+def get_vehicle_details(event):
+    """
+    Retrieves the details of the vehicle.
+    """
+    try:
+
+        query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
+        fleet_id = int(query_params.get('fleet_id'))
+
+        base_sql = text(f"""
+        SELECT
+            fm.fleet_id,
+            fm.vehicle_num,
+            fm.vehicle_type,
+            fm.length_ft,
+            fm.width_ft,
+            fm.height_ft,
+            fm.gps_provider,
+            fm.manufac_year,
+            fm.payload_vol,
+            fm.payload_wt,
+            fm.gps_device_number,
+            fm.rc_s3_file_path
+        FROM
+            {HYPERDRIVE_SCHEMA}.fleet_mast fm
+        WHERE
+            fm.is_active = True
+            AND fm.fleet_id = :fleet_id
+        """) 
+
+        params = {'fleet_id': fleet_id}
+
+        logger.info(f"Executing get_vehicle_details query with params: {params}")
+
+        with postgres_c.begin() as connection:
+            vehicle_details_df = pd.read_sql(base_sql, con=connection, params=params)
+
+        # Convert the DataFrame to a list of dictionaries
+        response_data = vehicle_details_df.to_dict("records")
+
+        logger.info(f"Successfully retrieved {len(response_data)} available vehicles")
+        return {
+            "statusCode": 200,
+            "msg": "Success",
+            "result": {
+                    "vehicle_details": response_data
+                }
+            }
+
+    except Exception as e:
+        logger.error(f"Error retrieving available vehicles: {str(e)}")
+        return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
+
+
+def get_trip_route(event):
+    """
+    Retrieves route data (locations) of an active trip.
+    """
+    try:
+       
+        query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
+        
+        trip_id = int(query_params.get('trip_id'))
+
+        base_sql = text(f"""
+        SELECT 
+            t.trip_id,
+            ru.route_id,
+            ru.route_name,
+            ru.source_loc as source_loc_code,
+            sl.loc_name as source_loc_name,
+            ru.sink_dest as sink_loc_code,
+            dl.loc_name as sink_loc_name,
+            ru.est_km,
+            ru.frequency,
+            ru.toll_cost,
+            ru.effective_from,
+            ssm.sequence_id,
+            ssm.loc AS stop_code,
+            ssml.loc_name as stop_name,
+            ssm.sequence_order
+        FROM {HYPERDRIVE_SCHEMA}.trip t
+        INNER JOIN {HYPERDRIVE_SCHEMA}.route_mast ru ON t.route_id = ru.route_id
+        INNER JOIN master.loc sl ON ru.source_loc = sl.loc
+        INNER JOIN master.loc dl ON ru.sink_dest = dl.loc
+        LEFT JOIN {HYPERDRIVE_SCHEMA}.store_sequence_mast ssm ON ru.route_id = ssm.route_id
+        INNER JOIN master.loc ssml ON ssm.loc = ssml.loc
+        WHERE t.trip_id = :trip_id
+        ORDER BY ssm.sequence_order
+        """) 
+
+        params = {'trip_id': trip_id}
+
+        logger.info(f"Executing get_trip_route query for trip_id: {trip_id}")
+
+        with postgres_c.begin() as connection:
+            route_df = pd.read_sql(base_sql, con=connection, params=params)
+
+        logger.info(f"Successfully retrieved {len(route_df)} records for trip route")
+        route_df = route_df.astype(str)
+        response_data = route_df.to_dict("records")
+
+        return {
+            "statusCode": 200,
+            "msg": "Success",
+            "result": {
+                    "trip_route_data": response_data
+                }
+            }
+
+    except Exception as e:
+        logger.error(f"Error retrieving trip route: {str(e)}")
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
