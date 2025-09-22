@@ -76,17 +76,6 @@ class TripsApi(Construct):
             trips_lambda_integration,
             request_validator=request_validator,
             request_parameters={
-                "method.request.querystring.trip_id": True
-            },
-            method_responses=method_response
-        )
-
-        vehicle_details_resource = trips_resource.add_resource("vehicle_details")
-        vehicle_details_resource.add_method(
-            "GET",
-            trips_lambda_integration,
-            request_validator=request_validator,
-            request_parameters={
                 "method.request.querystring.fleet_id": True
             },
             method_responses=method_response
