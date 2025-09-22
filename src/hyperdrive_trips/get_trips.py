@@ -155,3 +155,64 @@ def handle_get_created_trips(event, claims=None):
     except Exception as e:
         logger.error(f"Error retrieving trips: {str(e)}")
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
+
+
+def get_available_vehicles():
+    """
+    Retrieves a list of vehicles that are not currently assigned to an active trip.
+    The query is now secure and logically correct.
+    """
+    try:
+        # Define the list of active trip statuses
+        active_statuses = ['Created', 'Intransit']
+
+        base_sql = text(f"""
+        SELECT
+            fm.fleet_id,
+            fm.vehicle_num,
+            fm.vehicle_type,
+            fm.length_ft,
+            fm.width_ft,
+            fm.height_ft,
+            fm.gps_provider,
+            fm.manufac_year,
+            fm.payload_vol,
+            fm.payload_wt,
+            fm.gps_device_number,
+            fm.rc_s3_file_path
+        FROM
+            {HYPERDRIVE_SCHEMA}.fleet_mast fm
+        WHERE
+            fm.is_active = True
+            AND NOT EXISTS (
+                SELECT 1
+                FROM {HYPERDRIVE_SCHEMA}.trip t
+                WHERE t.vehicle_id = fm.fleet_id
+                AND t.trip_status IN :active_statuses
+                AND t.trip_date >= CURRENT_DATE - 10
+            )
+        """) #Update the query accordingly before going to prod (trip_date condition, active_statuses, state_code condition)
+
+        # The params dictionary is correctly used here for the IN clause
+        params = {'active_statuses': tuple(active_statuses)}
+
+        logger.info(f"Executing get_available_vehicles query with params: {params}")
+
+        with postgres_c.begin() as connection:
+            available_vehicles_df = pd.read_sql(base_sql, con=connection, params=params)
+
+        # Convert the DataFrame to a list of dictionaries
+        response_data = available_vehicles_df.to_dict("records")
+
+        logger.info(f"Successfully retrieved {len(response_data)} available vehicles")
+        return {
+            "statusCode": 200,
+            "msg": "Success",
+            "result": {
+                    "available_vehicles": response_data
+                }
+            }
+
+    except Exception as e:
+        logger.error(f"Error retrieving available vehicles: {str(e)}")
+        return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")

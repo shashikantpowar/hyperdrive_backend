@@ -141,6 +141,11 @@ def main(event, context):
             validate(event=payload, schema=schemas.PRE_SIGNED_URL_POST)
             return generate_s3_urls.pre_signed_url_post(payload)
 
+        if raw_path == '/v1/trips/assign_vehicle':
+            #payload = get_payload(event)
+            #validate(event=payload, schema=schemas.PRE_SIGNED_URL_POST)
+            return get_trips.get_available_vehicles()
+
         if raw_path == '/v1/locations':
             query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
             params = {
