@@ -29,11 +29,11 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
         content_type="application/json",
         schema=apigw.JsonSchema(
             type=apigw.JsonSchemaType.OBJECT,
-            required=["trip_id", "sequence_id", "store_id", "nonopsreason"],
+            required=["tripId", "sequenceId", "storeId", "nonopsreason"],
             properties={
-                "trip_id": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
-                "sequence_id": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
-                "store_id": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "tripId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "sequenceId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "storeId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
                 "nonopsreason": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING)
             }
         )

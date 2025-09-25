@@ -297,8 +297,8 @@ def get_trip_route(event):
 
         base_sql = text(f"""
         SELECT 
-            s.supplier as vendor_id,
-            s.sup_name as vendor_name,
+            s.supplier AS vendor_id,
+            s.sup_name AS vendor_name,
             c.contract_id,
             c.contract_details,
             t.trip_id,
@@ -313,32 +313,34 @@ def get_trip_route(event):
             ru.frequency,
             ru.toll_cost,
             ru.effective_from,
-                (
-                    SELECT json_agg(jsonb_build_object(
-                        'sequence_id', ssm.sequence_id,
-                        'stop_code', ssm.loc,
-                        'stop_name', ssml.loc_name,
-                        'sequence_order', ssm.sequence_order,
-                        'latitude', ssml.latitude,
-                        'longitude', ssml.longitude
-                    ) ORDER BY ssm.sequence_order)
-                    FROM {HYPERDRIVE_SCHEMA}.store_sequence_mast ssm
-                    INNER JOIN master.loc ssml ON ssm.loc = ssml.loc
-                    WHERE ssm.route_id = ru.route_id
-                ) AS stops
-            FROM {HYPERDRIVE_SCHEMA}.trip t
-            INNER JOIN {HYPERDRIVE_SCHEMA}.route_mast ru ON t.route_id = ru.route_id
-            INNER JOIN master.loc sl ON ru.source_loc = sl.loc
-            INNER JOIN master.loc dl ON ru.sink_dest = dl.loc
-            INNER JOIN {HYPERDRIVE_SCHEMA}.rate_mast rate ON ru.rate_id = rate.rate_id
-            INNER JOIN {HYPERDRIVE_SCHEMA}.contract_mast c ON rate.contract_id = c.contract_id
-            INNER JOIN master.supplier s ON c.vendor_id = s.supplier
-            WHERE t.trip_id = :trip_id
-            GROUP BY 
-            	s.supplier, s.sup_name,
-            	c.contract_id, c.contract_details,
-                t.trip_id, ru.route_id, sl.loc_name, dl.loc_name,
-                ru.est_km, ru.frequency, ru.toll_cost, ru.effective_from
+            (
+                SELECT json_agg(jsonb_build_object(
+                    'sequenceId', ssm.sequence_id,
+                    'stopCode', ssm.loc,
+                    'stopName', ssml.loc_name,
+                    'sequenceOrder', ssm.sequence_order,
+                    'latitude', ssml.latitude,
+                    'longitude', ssml.longitude,
+                    'stopStatus', CASE WHEN sno.status = 'inactive' THEN 'inactive' ELSE 'active' END
+                ) ORDER BY ssm.sequence_order)
+                FROM {HYPERDRIVE_SCHEMA}.store_sequence_mast ssm
+                INNER JOIN master.loc ssml ON ssm.loc = ssml.loc
+                LEFT JOIN {HYPERDRIVE_SCHEMA}.store_nonops sno ON (sno.trip_id = t.trip_id AND sno.store_id = ssm.loc)
+                WHERE ssm.route_id = ru.route_id
+            )::TEXT AS stops
+        FROM {HYPERDRIVE_SCHEMA}.trip t
+        INNER JOIN {HYPERDRIVE_SCHEMA}.route_mast ru ON t.route_id = ru.route_id
+        INNER JOIN master.loc sl ON ru.source_loc = sl.loc
+        INNER JOIN master.loc dl ON ru.sink_dest = dl.loc
+        INNER JOIN {HYPERDRIVE_SCHEMA}.rate_mast rate ON ru.rate_id = rate.rate_id
+        INNER JOIN {HYPERDRIVE_SCHEMA}.contract_mast c ON rate.contract_id = c.contract_id
+        INNER JOIN master.supplier s ON c.vendor_id = s.supplier
+        WHERE t.trip_id = :trip_id
+        GROUP BY 
+            s.supplier, s.sup_name,
+            c.contract_id, c.contract_details,
+            t.trip_id, ru.route_id, sl.loc_name, dl.loc_name,
+            ru.est_km, ru.frequency, ru.toll_cost, ru.effective_from
         """) 
 
         params = {'trip_id': trip_id}
@@ -350,10 +352,11 @@ def get_trip_route(event):
         if route_df.empty:
             return _error_response("Failed", 404, detail=f"No trip route found for ID {trip_id}")
 
-        # FIX: Convert specific non-serializable columns
         route_df['effective_from'] = route_df['effective_from'].astype(str)
         route_df['trip_id'] = route_df['trip_id'].astype(int)
         
+        route_df['stops'] = route_df['stops'].apply(lambda x: json.loads(x) if x else [])
+
         route_df.columns = [snack_to_camel_case(col) for col in route_df.columns]
         response_data = route_df.to_dict("records")[0]
 
@@ -373,33 +376,46 @@ def get_trip_route(event):
 def mark_non_ops(event):
     """
     Marks non-operations for a trip based on the provided payload.
+    The function is now secure and logically correct.
     """
     try:
-        payload = json.loads(event.get('body', '{}'))
-        trip_id = payload.get('trip_id')
-        sequence_id = payload.get('sequence_id')
-        store_id = payload.get('store_id')
-        reason = payload.get('reason', '')
+        payload = event.get('body-json', {})
 
-        if not trip_id or not sequence_id or not store_id or not reason:
-            return _error_response("Missing required fields: trip_id, sequence_id, store_id, or reason", 400)
+        trip_id = payload.get('tripId')
+        sequence_id = payload.get('sequenceId')
+        store_id = payload.get('storeId')
+        nonopsreason = payload.get('nonopsreason', '')
+        nonopsdetails = payload.get('nonopsdetails', '')
+        status = payload.get('status', 'inactive')
 
         insert_sql = text(f"""
-        INSERT INTO {HYPERDRIVE_SCHEMA}.store_nonops (trip_id, sequence_id, store_id, reason, created_at)
-        VALUES (:trip_id, :sequence_id, :store_id, :reason, NOW())
-        ON CONFLICT (trip_id, store_id) DO UPDATE SET reason = EXCLUDED.reason, created_at = NOW()
+        INSERT INTO {HYPERDRIVE_SCHEMA}.store_nonops (trip_id, sequence_id, store_id, nonopsreason, nonopsdetails, status)
+        VALUES (:trip_id_param, :sequence_id_param, :store_id_param, :nonopsreason_param, :nonopsdetails_param, :status)
+        ON CONFLICT (trip_id, sequence_id, store_id) DO UPDATE SET
+            nonopsreason = EXCLUDED.nonopsreason,
+            nonopsdetails = EXCLUDED.nonopsdetails,
+            status = EXCLUDED.status
         """)
 
         with postgres_c.begin() as connection:
-            for store_id in store_ids:
-                connection.execute(insert_sql, {'trip_id': trip_id, 'store_id': store_id, 'reason': reason})
+            connection.execute(
+                insert_sql,
+                {
+                    'trip_id_param': trip_id,
+                    'sequence_id_param': sequence_id,
+                    'store_id_param': store_id,
+                    'nonopsreason_param': nonopsreason,
+                    'nonopsdetails_param': nonopsdetails,
+                    'status': status
+                }
+            )
 
-        logger.info(f"Marked non-ops for trip ID {trip_id} for stores: {store_ids}")
+        logger.info(f"Marked non-ops for trip ID {trip_id} for store: {store_id}")
 
         return {
             "statusCode": 200,
             "msg": "Success",
-            "result": {"message": f"Non-ops marked for trip ID {trip_id}"}
+            "result": {"message": f"Non-ops marked for trip ID {trip_id} and store {store_id}"}
             }
 
     except Exception as e:

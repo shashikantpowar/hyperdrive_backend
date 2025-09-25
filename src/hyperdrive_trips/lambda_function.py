@@ -170,6 +170,11 @@ def main(event, context):
             validate(event=params, schema=schemas.GET_LOCATIONS)
             return location_apis.get_locations(event)
 
+        if raw_path == '/v1/trips/mark_non_ops':
+            payload = get_payload(event)
+            validate(event=payload, schema=schemas.MARK_NON_OPS)
+            return get_trips.mark_non_ops(event)
+
         else:
             return response(404, "Endpoint not found", "error")
 
