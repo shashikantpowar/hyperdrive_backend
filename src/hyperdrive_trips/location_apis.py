@@ -4,6 +4,7 @@ import pandas as pd
 from sqlalchemy import text
 import logging
 from config import *
+from util import snack_to_camel_case
 
 # Setup logger
 logger = logging.getLogger(__name__)
@@ -52,6 +53,7 @@ def get_locations(event, claims=None):
         with postgres_c.begin() as connection:
             locs_df = pd.read_sql(base_sql, con=connection)
 
+        locs_df.columns = [snack_to_camel_case(col) for col in locs_df.columns]
         response_data = locs_df.to_dict("records")
         
         logger.info(f"Successfully retrieved {len(response_data)} locations")

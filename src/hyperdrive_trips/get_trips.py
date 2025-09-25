@@ -5,6 +5,7 @@ import pandas as pd
 from sqlalchemy import text
 import logging
 from config import *
+from util import snack_to_camel_case
 
 # Setup logger
 logger = logging.getLogger(__name__)
@@ -44,7 +45,7 @@ def handle_get_created_trips(event, claims=None):
         # Build the dynamic WHERE clause and parameters dictionary
         params = {}
 
-        where_clauses = ["t.trip_date > CURRENT_DATE - INTERVAL '10 days'"]
+        where_clauses = ["t.trip_date > CURRENT_DATE - INTERVAL '100 days'"] # Edit before going to prod
 
         # Add conditional filters
         if 'user' in query_params:
@@ -63,14 +64,13 @@ def handle_get_created_trips(event, claims=None):
             where_clauses.append("t.trip_status = :status_param")
             params['status_param'] = query_params['trip_status']
         if 'search_key' in query_params:
-            where_clauses.append("t.trip_id::TEXT ILIKE :search_param OR ru.route_name ILIKE :search_param OR t.trip_reference ILIKE :search_param")
+            where_clauses.append("(t.trip_id::TEXT ILIKE :search_param OR ru.route_name ILIKE :search_param OR t.trip_reference ILIKE :search_param)")
             params['search_param'] = f"%{query_params['search_key']}%"
 
         where_clause_str = " AND ".join(where_clauses)
         
         count_sql = text(f"""
-            SELECT
-                COUNT(*)
+            SELECT COUNT(DISTINCT t.trip_id)
             FROM
                 {HYPERDRIVE_SCHEMA}.trip t
             INNER JOIN {HYPERDRIVE_SCHEMA}.route_mast ru ON (t.route_id = ru.route_id)
@@ -78,40 +78,59 @@ def handle_get_created_trips(event, claims=None):
             INNER JOIN master.loc dl ON (ru.sink_dest = dl.loc)
             LEFT JOIN {HYPERDRIVE_SCHEMA}.fleet_mast f ON (t.vehicle_id = f.fleet_id)
             LEFT JOIN master.ad ad ON (t.trip_locked_by = ad.employeeid)
+            LEFT JOIN {HYPERDRIVE_SCHEMA}.store_sequence_mast ssm ON (ru.route_id = ssm.route_id)
+            LEFT JOIN {HYPERDRIVE_SCHEMA}.store_nonops sno ON (sno.trip_id = t.trip_id) AND (ssm.loc = sno.store_id)
             WHERE {where_clause_str}
         """)
         
         base_sql = text(f"""
-        SELECT
-            t.trip_id,
-            t.trip_reference,
-            t.trip_date,
-            t.trip_start_time,
-            t.trip_status,
-            ru.route_name,
-            ru.source_loc as source_loc_code,
-            sl.loc_name as source_loc_name,
-            ru.sink_dest as sink_loc_code,
-            dl.loc_name as sink_loc_name,
-            f.payload_wt as vehicle_capacity,
-            t.trip_locked_by,
-            ad.name as trip_locked_by_name
-            --ru.stops, array_length(ru.stops, 1) as stops_count
-        FROM
-            {HYPERDRIVE_SCHEMA}.trip t
-        INNER JOIN {HYPERDRIVE_SCHEMA}.route_mast ru ON (t.route_id = ru.route_id)
-        INNER JOIN master.loc sl ON (ru.source_loc = sl.loc)
-        INNER JOIN master.loc dl ON (ru.sink_dest = dl.loc)
-        LEFT JOIN {HYPERDRIVE_SCHEMA}.fleet_mast f ON (t.vehicle_id = f.fleet_id)
-        LEFT JOIN master.ad ad ON (t.trip_locked_by = ad.employeeid)
-        WHERE
-            {where_clause_str}
-        ORDER BY
-            t.created_at {order}
-        LIMIT
-            {page_size}
-        OFFSET
-            {(page - 1) * page_size}
+            SELECT
+                t.trip_id,
+                t.trip_reference,
+                t.trip_date,
+                t.trip_start_time,
+                t.trip_status,
+                ru.route_name,
+                ru.source_loc as source_loc_code,
+                sl.loc_name as source_loc_name,
+                ru.sink_dest as sink_loc_code,
+                dl.loc_name as sink_loc_name,
+                f.payload_wt as vehicle_capacity,
+                t.trip_locked_by,
+                ad.name as trip_locked_by_name,
+                COUNT(DISTINCT ssm.sequence_id) AS stops_count,
+                COUNT(DISTINCT sno.store_nonops_id) AS non_ops_count
+            FROM
+                {HYPERDRIVE_SCHEMA}.trip t
+            INNER JOIN {HYPERDRIVE_SCHEMA}.route_mast ru ON (t.route_id = ru.route_id)
+            INNER JOIN master.loc sl ON (ru.source_loc = sl.loc)
+            INNER JOIN master.loc dl ON (ru.sink_dest = dl.loc)
+            LEFT JOIN {HYPERDRIVE_SCHEMA}.fleet_mast f ON (t.vehicle_id = f.fleet_id)
+            LEFT JOIN master.ad ad ON (t.trip_locked_by = ad.employeeid)
+            LEFT JOIN {HYPERDRIVE_SCHEMA}.store_sequence_mast ssm ON (ru.route_id = ssm.route_id)
+            LEFT JOIN {HYPERDRIVE_SCHEMA}.store_nonops sno ON (sno.trip_id = t.trip_id)
+            WHERE
+                {where_clause_str}
+            GROUP BY
+                t.trip_id,
+                t.trip_reference,
+                t.trip_date,
+                t.trip_start_time,
+                t.trip_status,
+                ru.route_name,
+                ru.source_loc,
+                sl.loc_name,
+                ru.sink_dest,
+                dl.loc_name,
+                f.payload_wt,
+                t.trip_locked_by,
+                ad.name
+            ORDER BY
+                t.created_at {order}
+            LIMIT
+                {page_size}
+            OFFSET
+                {(page - 1) * page_size}
         """)
 
         logger.info(f"Executing query with params: {params}")
@@ -134,6 +153,7 @@ def handle_get_created_trips(event, claims=None):
             trips_df['stops'] = trips_df['stops'].apply(lambda x: list(x) if x is not None else [])
 
 
+        trips_df.columns = [snack_to_camel_case(col) for col in trips_df.columns]
         response_data = trips_df.to_dict("records")
         
         logger.info(f"Successfully retrieved {len(response_data)} trips")
@@ -167,8 +187,8 @@ def get_available_vehicles():
 
         base_sql = text(f"""
         SELECT
-            fm.fleet_id,
-            fm.vehicle_num
+            fm.fleet_id AS value,
+            fm.vehicle_num AS label
         FROM
             {HYPERDRIVE_SCHEMA}.fleet_mast fm
         WHERE
@@ -190,6 +210,8 @@ def get_available_vehicles():
         with postgres_c.begin() as connection:
             available_vehicles_df = pd.read_sql(base_sql, con=connection, params=params)
 
+        available_vehicles_df.columns = [snack_to_camel_case(col) for col in available_vehicles_df.columns]
+
         # Convert the DataFrame to a list of dictionaries
         response_data = available_vehicles_df.to_dict("records")
 
@@ -209,7 +231,7 @@ def get_available_vehicles():
 
 def get_vehicle_details(event):
     """
-    Retrieves the details of the vehicle.
+    Retrieves the details of a single vehicle.
     """
     try:
 
@@ -239,82 +261,108 @@ def get_vehicle_details(event):
 
         params = {'fleet_id': fleet_id}
 
-        logger.info(f"Executing get_vehicle_details query with params: {params}")
+        logger.info(f"Executing get_vehicle_details query for fleet_id: {fleet_id}")
 
         with postgres_c.begin() as connection:
             vehicle_details_df = pd.read_sql(base_sql, con=connection, params=params)
 
-        # Convert the DataFrame to a list of dictionaries
-        response_data = vehicle_details_df.to_dict("records")
+        # Handle the 404 case if no record is found
+        if vehicle_details_df.empty:
+            logger.warning(f"No vehicle found for fleet_id: {fleet_id}")
+            return _error_response("Vehicle not found", 404)
 
-        logger.info(f"Successfully retrieved {len(response_data)} available vehicles")
+        vehicle_details_df.columns = [snack_to_camel_case(col) for col in vehicle_details_df.columns]
+        response_data = vehicle_details_df.to_dict("records")[0]
+
+        logger.info(f"Successfully retrieved details for fleet_id: {fleet_id}")
+
         return {
             "statusCode": 200,
             "msg": "Success",
-            "result": {
-                    "vehicle_details": response_data
-                }
+            "result": response_data
             }
 
     except Exception as e:
-        logger.error(f"Error retrieving available vehicles: {str(e)}")
+        logger.error(f"Error retrieving vehicle details: {str(e)}")
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
 
 
 def get_trip_route(event):
     """
-    Retrieves route data (locations) of an active trip.
+    Retrieves route data (locations) of an active trip as a single JSON object.
     """
     try:
-       
         query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
-        
         trip_id = int(query_params.get('trip_id'))
 
         base_sql = text(f"""
         SELECT 
+            s.supplier as vendor_id,
+            s.sup_name as vendor_name,
+            c.contract_id,
+            c.contract_details,
             t.trip_id,
+            t.trip_reference,
             ru.route_id,
             ru.route_name,
-            ru.source_loc as source_loc_code,
-            sl.loc_name as source_loc_name,
-            ru.sink_dest as sink_loc_code,
-            dl.loc_name as sink_loc_name,
+            ru.source_loc AS source_loc_code,
+            sl.loc_name AS source_loc_name,
+            ru.sink_dest AS sink_loc_code,
+            dl.loc_name AS sink_loc_name,
             ru.est_km,
             ru.frequency,
             ru.toll_cost,
             ru.effective_from,
-            ssm.sequence_id,
-            ssm.loc AS stop_code,
-            ssml.loc_name as stop_name,
-            ssm.sequence_order
-        FROM {HYPERDRIVE_SCHEMA}.trip t
-        INNER JOIN {HYPERDRIVE_SCHEMA}.route_mast ru ON t.route_id = ru.route_id
-        INNER JOIN master.loc sl ON ru.source_loc = sl.loc
-        INNER JOIN master.loc dl ON ru.sink_dest = dl.loc
-        LEFT JOIN {HYPERDRIVE_SCHEMA}.store_sequence_mast ssm ON ru.route_id = ssm.route_id
-        INNER JOIN master.loc ssml ON ssm.loc = ssml.loc
-        WHERE t.trip_id = :trip_id
-        ORDER BY ssm.sequence_order
+                (
+                    SELECT json_agg(jsonb_build_object(
+                        'sequence_id', ssm.sequence_id,
+                        'stop_code', ssm.loc,
+                        'stop_name', ssml.loc_name,
+                        'sequence_order', ssm.sequence_order,
+                        'latitude', ssml.latitude,
+                        'longitude', ssml.longitude
+                    ) ORDER BY ssm.sequence_order)
+                    FROM {HYPERDRIVE_SCHEMA}.store_sequence_mast ssm
+                    INNER JOIN master.loc ssml ON ssm.loc = ssml.loc
+                    WHERE ssm.route_id = ru.route_id
+                ) AS stops
+            FROM {HYPERDRIVE_SCHEMA}.trip t
+            INNER JOIN {HYPERDRIVE_SCHEMA}.route_mast ru ON t.route_id = ru.route_id
+            INNER JOIN master.loc sl ON ru.source_loc = sl.loc
+            INNER JOIN master.loc dl ON ru.sink_dest = dl.loc
+            INNER JOIN {HYPERDRIVE_SCHEMA}.rate_mast rate ON ru.rate_id = rate.rate_id
+            INNER JOIN {HYPERDRIVE_SCHEMA}.contract_mast c ON rate.contract_id = c.contract_id
+            INNER JOIN master.supplier s ON c.vendor_id = s.supplier
+            WHERE t.trip_id = :trip_id
+            GROUP BY 
+            	s.supplier, s.sup_name,
+            	c.contract_id, c.contract_details,
+                t.trip_id, ru.route_id, sl.loc_name, dl.loc_name,
+                ru.est_km, ru.frequency, ru.toll_cost, ru.effective_from
         """) 
 
         params = {'trip_id': trip_id}
-
         logger.info(f"Executing get_trip_route query for trip_id: {trip_id}")
 
         with postgres_c.begin() as connection:
             route_df = pd.read_sql(base_sql, con=connection, params=params)
 
-        logger.info(f"Successfully retrieved {len(route_df)} records for trip route")
-        route_df = route_df.astype(str)
-        response_data = route_df.to_dict("records")
+        if route_df.empty:
+            return _error_response("Failed", 404, detail=f"No trip route found for ID {trip_id}")
+
+        # FIX: Convert specific non-serializable columns
+        route_df['effective_from'] = route_df['effective_from'].astype(str)
+        route_df['trip_id'] = route_df['trip_id'].astype(int)
+        
+        route_df.columns = [snack_to_camel_case(col) for col in route_df.columns]
+        response_data = route_df.to_dict("records")[0]
+
+        logger.info(f"Successfully retrieved route for trip ID {trip_id}")
 
         return {
             "statusCode": 200,
             "msg": "Success",
-            "result": {
-                    "trip_route_data": response_data
-                }
+            "result": response_data
             }
 
     except Exception as e:
