@@ -47,7 +47,7 @@ class TripsApi(Construct):
             method_responses=method_response
         )
 
-        assign_vehicle_resource = trips_resource.add_resource("assign_vehicle")
+        assign_vehicle_resource = trips_resource.add_resource("vehicle_list")
         # models = trips_api_models(self, rest_api)
         # presigned_url_model = models["presigned_url"]
 

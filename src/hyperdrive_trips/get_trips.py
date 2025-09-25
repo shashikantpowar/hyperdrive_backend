@@ -215,12 +215,13 @@ def get_available_vehicles():
         # Convert the DataFrame to a list of dictionaries
         response_data = available_vehicles_df.to_dict("records")
 
+
         logger.info(f"Successfully retrieved {len(response_data)} available vehicles")
         return {
             "statusCode": 200,
             "msg": "Success",
             "result": {
-                    "available_vehicles": response_data
+                    "availableVehicles": response_data
                 }
             }
 
@@ -231,48 +232,58 @@ def get_available_vehicles():
 
 def get_vehicle_details(event):
     """
-    Retrieves the details of a single vehicle.
+    Retrieves the details of a single vehicle in a specific, formatted response.
     """
     try:
-
         query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
         fleet_id = int(query_params.get('fleet_id'))
 
-        base_sql = text(f"""
+        base_sql = text("""
         SELECT
-            fm.fleet_id,
-            fm.vehicle_num,
+            fm.vehicle_num AS license_plate,
             fm.vehicle_type,
+            fm.payload_wt,
+            fm.payload_vol,
             fm.length_ft,
             fm.width_ft,
             fm.height_ft,
-            fm.gps_provider,
-            fm.manufac_year,
-            fm.payload_vol,
-            fm.payload_wt,
-            fm.gps_device_number,
+            fm.gps_provider AS gps_vendor,
+            fm.gps_device_number AS gps_device_id,
+            fm.manufac_year AS manufacturing_year,
             fm.rc_s3_file_path
         FROM
-            {HYPERDRIVE_SCHEMA}.fleet_mast fm
+            hyperdrive_dev.fleet_mast fm
         WHERE
             fm.is_active = True
             AND fm.fleet_id = :fleet_id
         """) 
 
         params = {'fleet_id': fleet_id}
-
         logger.info(f"Executing get_vehicle_details query for fleet_id: {fleet_id}")
 
         with postgres_c.begin() as connection:
             vehicle_details_df = pd.read_sql(base_sql, con=connection, params=params)
 
-        # Handle the 404 case if no record is found
         if vehicle_details_df.empty:
             logger.warning(f"No vehicle found for fleet_id: {fleet_id}")
-            return _error_response("Vehicle not found", 404)
+            return _error_response("Vehicle not found", 404, detail=f"No vehicle found with ID {fleet_id}")
 
-        vehicle_details_df.columns = [snack_to_camel_case(col) for col in vehicle_details_df.columns]
-        response_data = vehicle_details_df.to_dict("records")[0]
+        # Process the single record
+        raw_data = vehicle_details_df.to_dict("records")[0]
+
+        # --- Format the data to match the desired output ---
+        response_data = {
+            'licensePlate': raw_data['license_plate'],
+            'vehicleType': raw_data['vehicle_type'],
+            'payload': f"{raw_data['payload_wt']} metric ton",
+            'dimensions': f"{raw_data['length_ft']}ft x {raw_data['width_ft']}ft x {raw_data['height_ft']}ft",
+            'volume': f"{raw_data['payload_vol']} CFT",
+            'gpsVendor': raw_data['gps_vendor'],
+            'gpsDeviceId': raw_data['gps_device_id'],
+            'manufacturingYear': str(raw_data['manufacturing_year']),
+            'hasRC': bool(raw_data['rc_s3_file_path']),
+            'rcFilePath': raw_data['rc_s3_file_path']
+        }
 
         logger.info(f"Successfully retrieved details for fleet_id: {fleet_id}")
 
@@ -283,7 +294,7 @@ def get_vehicle_details(event):
             }
 
     except Exception as e:
-        logger.error(f"Error retrieving vehicle details: {str(e)}")
+        logger.error(f"Error retrieving vehicle details for fleet_id {fleet_id}: {str(e)}")
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
 
 
@@ -307,6 +318,7 @@ def get_trip_route(event):
             ru.route_name,
             ru.source_loc AS source_loc_code,
             sl.loc_name AS source_loc_name,
+            sl.dc_city AS dc_name,
             ru.sink_dest AS sink_loc_code,
             dl.loc_name AS sink_loc_name,
             ru.est_km,
@@ -321,7 +333,7 @@ def get_trip_route(event):
                     'sequenceOrder', ssm.sequence_order,
                     'latitude', ssml.latitude,
                     'longitude', ssml.longitude,
-                    'stopStatus', CASE WHEN sno.status = 'inactive' THEN 'inactive' ELSE 'active' END
+                    'isActive', CASE WHEN sno.is_active IS FALSE THEN FALSE ELSE TRUE END
                 ) ORDER BY ssm.sequence_order)
                 FROM {HYPERDRIVE_SCHEMA}.store_sequence_mast ssm
                 INNER JOIN master.loc ssml ON ssm.loc = ssml.loc
@@ -339,7 +351,7 @@ def get_trip_route(event):
         GROUP BY 
             s.supplier, s.sup_name,
             c.contract_id, c.contract_details,
-            t.trip_id, ru.route_id, sl.loc_name, dl.loc_name,
+            t.trip_id, ru.route_id, sl.loc_name, sl.dc_city, dl.loc_name,
             ru.est_km, ru.frequency, ru.toll_cost, ru.effective_from
         """) 
 
@@ -386,15 +398,15 @@ def mark_non_ops(event):
         store_id = payload.get('storeId')
         nonopsreason = payload.get('nonopsreason', '')
         nonopsdetails = payload.get('nonopsdetails', '')
-        status = payload.get('status', 'inactive')
+        is_active = payload.get('isActive', 'False')
 
         insert_sql = text(f"""
-        INSERT INTO {HYPERDRIVE_SCHEMA}.store_nonops (trip_id, sequence_id, store_id, nonopsreason, nonopsdetails, status)
-        VALUES (:trip_id_param, :sequence_id_param, :store_id_param, :nonopsreason_param, :nonopsdetails_param, :status)
+        INSERT INTO {HYPERDRIVE_SCHEMA}.store_nonops (trip_id, sequence_id, store_id, nonopsreason, nonopsdetails, is_active)
+        VALUES (:trip_id_param, :sequence_id_param, :store_id_param, :nonopsreason_param, :nonopsdetails_param, :is_active)
         ON CONFLICT (trip_id, sequence_id, store_id) DO UPDATE SET
             nonopsreason = EXCLUDED.nonopsreason,
             nonopsdetails = EXCLUDED.nonopsdetails,
-            status = EXCLUDED.status
+            is_active = EXCLUDED.is_active
         """)
 
         with postgres_c.begin() as connection:
@@ -406,7 +418,7 @@ def mark_non_ops(event):
                     'store_id_param': store_id,
                     'nonopsreason_param': nonopsreason,
                     'nonopsdetails_param': nonopsdetails,
-                    'status': status
+                    'is_active': is_active
                 }
             )
 

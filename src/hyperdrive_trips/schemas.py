@@ -94,7 +94,7 @@ MARK_NON_OPS={
   "$schema": "http://json-schema.org/draft-07/schema#",
   "type": "object",
   "properties": {
-    "tripiId": {
+    "tripId": {
       "type": "number"
     },
     "sequenceId": {
@@ -107,5 +107,5 @@ MARK_NON_OPS={
       "type": "string"
     }
   },
-  "required": [ "tripiId", "sequenceId", "storeId", "nonopsreason"]
+  "required": [ "tripId", "sequenceId", "storeId", "nonopsreason"]
 }
