@@ -89,3 +89,23 @@ VEHICLE_DETAILS={
   },
   "required": [ "fleet_id"]
 }
+
+MARK_NON_OPS={
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "trip_id": {
+      "type": "number"
+    },
+    "sequence_id": {
+      "type": "number"
+    },
+    "store_id": {
+      "type": "number"
+    },
+    "nonopsreason": {
+      "type": "string"
+    }
+  },
+  "required": [ "trip_id", "sequence_id", "store_id", "nonopsreason"]
+}

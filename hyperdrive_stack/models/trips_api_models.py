@@ -23,6 +23,23 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
         )
     )
 
+    mark_non_ops_model = apigw.Model(
+        scope, "MarkNonOpsModel",
+        rest_api=rest_api,
+        content_type="application/json",
+        schema=apigw.JsonSchema(
+            type=apigw.JsonSchemaType.OBJECT,
+            required=["trip_id", "sequence_id", "store_id", "nonopsreason"],
+            properties={
+                "trip_id": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "sequence_id": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "store_id": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "nonopsreason": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING)
+            }
+        )
+    )
+
     return {
-        "presigned_url": presigned_url_model
+        "presigned_url": presigned_url_model,
+        "mark_non_ops": mark_non_ops_model
     }

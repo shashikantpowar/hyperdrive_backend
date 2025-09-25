@@ -80,3 +80,15 @@ class TripsApi(Construct):
             },
             method_responses=method_response
         )
+
+        mark_non_ops_resource = trips_resource.add_resource("mark_non_ops")
+        models = trips_api_models(self, rest_api)
+        mark_non_ops_model = models["mark_non_ops"]
+
+        mark_non_ops_resource.add_method(
+            "POST",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            request_models={"application/json": mark_non_ops_model},
+            method_responses=method_response
+        )

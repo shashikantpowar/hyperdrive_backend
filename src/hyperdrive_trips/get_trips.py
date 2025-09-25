@@ -368,3 +368,40 @@ def get_trip_route(event):
     except Exception as e:
         logger.error(f"Error retrieving trip route: {str(e)}")
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
+    
+
+def mark_non_ops(event):
+    """
+    Marks non-operations for a trip based on the provided payload.
+    """
+    try:
+        payload = json.loads(event.get('body', '{}'))
+        trip_id = payload.get('trip_id')
+        sequence_id = payload.get('sequence_id')
+        store_id = payload.get('store_id')
+        reason = payload.get('reason', '')
+
+        if not trip_id or not sequence_id or not store_id or not reason:
+            return _error_response("Missing required fields: trip_id, sequence_id, store_id, or reason", 400)
+
+        insert_sql = text(f"""
+        INSERT INTO {HYPERDRIVE_SCHEMA}.store_nonops (trip_id, sequence_id, store_id, reason, created_at)
+        VALUES (:trip_id, :sequence_id, :store_id, :reason, NOW())
+        ON CONFLICT (trip_id, store_id) DO UPDATE SET reason = EXCLUDED.reason, created_at = NOW()
+        """)
+
+        with postgres_c.begin() as connection:
+            for store_id in store_ids:
+                connection.execute(insert_sql, {'trip_id': trip_id, 'store_id': store_id, 'reason': reason})
+
+        logger.info(f"Marked non-ops for trip ID {trip_id} for stores: {store_ids}")
+
+        return {
+            "statusCode": 200,
+            "msg": "Success",
+            "result": {"message": f"Non-ops marked for trip ID {trip_id}"}
+            }
+
+    except Exception as e:
+        logger.error(f"Error marking non-ops: {str(e)}")
+        return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
