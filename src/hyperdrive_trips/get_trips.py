@@ -403,8 +403,8 @@ def mark_non_ops_route(event):
         trip_id = payload.get('tripId')
         sequence_id = payload.get('sequenceId')
         store_id = payload.get('storeId')
-        nonopsreason = payload.get('nonopsreason', '')
-        nonopsdetails = payload.get('nonopsdetails', '')
+        nonopsreason = payload.get('nonopsReason', '')
+        nonopsdetails = payload.get('nonopsDetails', '')
         is_active = payload.get('isActive', 'False')
 
         insert_sql = text(f"""
@@ -525,7 +525,7 @@ def mark_non_ops_trip(event):
         payload = event.get('body-json', {}) or event.get('body', {})
 
         trip_id = payload.get('tripId')
-        is_active = payload.get('tripIsActive')
+        is_active = payload.get('isActive')
 
         with postgres_c.begin() as connection:
             trip_status_check_sql = text("""

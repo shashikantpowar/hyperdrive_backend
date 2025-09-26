@@ -90,7 +90,7 @@ VEHICLE_DETAILS={
   "required": [ "fleet_id"]
 }
 
-MARK_NON_OPS_ROUTE={
+MARK_NON_OPS={
   "$schema": "http://json-schema.org/draft-07/schema#",
   "type": "object",
   "properties": {
@@ -103,7 +103,7 @@ MARK_NON_OPS_ROUTE={
     "storeId": {
       "type": "number"
     },
-    "nonopsreason": {
+    "nonopsReason": {
       "type": "string"
     },
     "type":
@@ -111,41 +111,12 @@ MARK_NON_OPS_ROUTE={
       "type": "string",
       "enum": ["route", "trip"]
     },
-    "tripIsActive":
+    "isActive":
     {
       "type": "boolean"
     }
   },
-  "required": [ "tripId", "sequenceId", "storeId", "nonopsreason", "type"]
-}
-
-MARK_NON_OPS_TRIP={
-  "$schema": "http://json-schema.org/draft-07/schema#",
-  "type": "object",
-  "properties": {
-    "tripId": {
-      "type": "number"
-    },
-    "sequenceId": {
-      "type": "number"
-    },
-    "storeId": {
-      "type": "number"
-    },
-    "nonopsreason": {
-      "type": "string"
-    },
-    "type":
-    {
-      "type": "string",
-      "enum": ["route", "trip"]
-    },
-    "tripIsActive":
-    {
-      "type": "boolean"
-    }
-  },
-  "required": [ "tripId", "sequenceId", "storeId", "nonopsreason", "type", "tripIsActive"]
+  "required": [ "tripId", "sequenceId", "storeId", "nonopsreason", "type", "isActive"]
 }
 
 ASSIGN_VEHICLE={

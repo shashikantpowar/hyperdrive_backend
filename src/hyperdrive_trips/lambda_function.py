@@ -14,6 +14,7 @@ import schemas
 import get_trips
 import generate_s3_urls
 import location_apis
+import ad_hoc_trips
 
 
 # Setup logger
@@ -173,17 +174,36 @@ def main(event, context):
         if raw_path == '/v1/trips/mark_non_ops':
             payload = get_payload(event)
             req_type = payload.get('type')
+            validate(event=payload, schema=schemas.MARK_NON_OPS)
             if req_type == 'route':
-                validate(event=payload, schema=schemas.MARK_NON_OPS_ROUTE)
                 return get_trips.mark_non_ops_route(event)
             else:
-                validate(event=payload, schema=schemas.MARK_NON_OPS_TRIP)
                 return get_trips.mark_non_ops_trip(event)
 
         if raw_path == '/v1/trips/assign_vehicle':
             payload = get_payload(event)
             validate(event=payload, schema=schemas.ASSIGN_VEHICLE)
             return get_trips.assign_vehicle(event)
+
+        if raw_path == '/v1/ad_hoc_trips/locations':
+            #payload = get_payload(event)
+            #validate(event=payload, schema=schemas.ASSIGN_VEHICLE)
+            return ad_hoc_trips.get_locs()
+
+        if raw_path == '/v1/ad_hoc_trips/contracts':
+            #payload = get_payload(event)
+            #validate(event=payload, schema=schemas.ASSIGN_VEHICLE)
+            return ad_hoc_trips.get_contracts()
+
+        if raw_path == '/v1/ad_hoc_trips/rates':
+            #payload = get_payload(event)
+            #validate(event=payload, schema=schemas.ASSIGN_VEHICLE)
+            return ad_hoc_trips.get_rates()
+
+        if raw_path == '/v1/ad_hoc_trips/vehicles':
+            #payload = get_payload(event)
+            #validate(event=payload, schema=schemas.ASSIGN_VEHICLE)
+            return ad_hoc_trips.get_vehicles()
 
         else:
             return response(404, "Endpoint not found", "error")
