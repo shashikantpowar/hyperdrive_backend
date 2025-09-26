@@ -183,7 +183,7 @@ def get_available_vehicles():
     """
     try:
         # Define the list of active trip statuses
-        active_statuses = ['Created', 'Intransit']
+        active_statuses = ['Created', 'Intransit', 'Assigned']
 
         base_sql = text(f"""
         SELECT
@@ -198,7 +198,8 @@ def get_available_vehicles():
                 FROM {HYPERDRIVE_SCHEMA}.trip t
                 WHERE t.vehicle_id = fm.fleet_id
                 AND t.trip_status IN :active_statuses
-                AND t.trip_date >= CURRENT_DATE - 10
+                AND t.is_active IS TRUE
+                AND t.trip_date >= CURRENT_DATE - 100
             )
         """) #Update the query accordingly before going to prod (trip_date condition, active_statuses, state_code condition)
 
@@ -312,6 +313,7 @@ def get_trip_route(event):
             c.contract_details,
             t.trip_id,
             t.trip_reference,
+            t.vehicle_id,
             t.is_active,
             c.freight_method,
             ru.route_id,
@@ -354,7 +356,7 @@ def get_trip_route(event):
         WHERE t.trip_id = :trip_id
         GROUP BY 
             s.supplier, s.sup_name, c.contract_id, c.contract_details,
-            t.trip_id, t.is_active, c.freight_method, ru.route_id,
+            t.trip_id, t.vehicle_id, t.is_active, c.freight_method, ru.route_id,
             sl.loc_name, sl.latitude, sl.longitude, dl.latitude,
             dl.longitude, sl.dc_city, dl.loc_name, ru.est_km,
             ru.frequency, ru.toll_cost, ru.effective_from
@@ -390,13 +392,13 @@ def get_trip_route(event):
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
     
 
-def mark_non_ops(event):
+def mark_non_ops_route(event):
     """
-    Marks non-operations for a trip based on the provided payload.
+    Marks non-operations for a trip's route based on the provided payload.
     The function is now secure and logically correct.
     """
     try:
-        payload = event.get('body-json', {})
+        payload = event.get('body-json', {}) or event.get('body', {})
 
         trip_id = payload.get('tripId')
         sequence_id = payload.get('sequenceId')
@@ -437,4 +439,118 @@ def mark_non_ops(event):
 
     except Exception as e:
         logger.error(f"Error marking non-ops: {str(e)}")
+        return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
+
+
+def assign_vehicle(event):
+    """
+    Assigns vehicle_id to trip_id.
+    """
+    try:
+        payload = event.get('body-json', {}) or event.get('body', {})
+
+        trip_id = payload.get('tripId')
+        vehicle_id = payload.get('vehicleId')
+
+        # Define the list of active trip statuses
+        active_statuses = ['Created', 'Intransit', 'Assigned']
+
+        # 1. Check if the vehicle is available.
+        available_check_sql = text(f"""
+        SELECT 1
+        FROM {HYPERDRIVE_SCHEMA}.fleet_mast fm
+        WHERE fm.is_active = TRUE
+        AND fm.fleet_id = :vehicle_id
+        AND NOT EXISTS (
+            SELECT 1
+            FROM {HYPERDRIVE_SCHEMA}.trip t
+            WHERE t.vehicle_id = fm.fleet_id
+            AND t.is_active IS TRUE
+            AND t.trip_status IN :active_statuses
+            AND t.trip_id != :trip_id -- Allow re-assignment to the same trip
+        )
+        """)
+        
+        # 2. Check if the trip is in a valid state for vehicle assignment.
+        trip_status_check_sql = text(f"""
+        SELECT trip_status
+        FROM {HYPERDRIVE_SCHEMA}.trip t
+        WHERE trip_id = :trip_id
+        """)
+
+        params_for_checks = {
+            'vehicle_id': vehicle_id,
+            'trip_id': trip_id,
+            'active_statuses': tuple(active_statuses)
+        }
+
+        with postgres_c.begin() as connection:
+            # Check vehicle availability
+            available_df = pd.read_sql(available_check_sql, con=connection, params=params_for_checks)
+            if available_df.empty:
+                return _error_response("Vehicle is already in an active trip.", 409)
+
+            # Check if the trip is in a valid status for assignment
+            trip_df = pd.read_sql(trip_status_check_sql, con=connection, params={'trip_id': trip_id})
+            if trip_df.empty or trip_df.iloc[0, 0] not in ['Created','Assigned']:
+                return _error_response("Trip is not in a 'Created' state and cannot be assigned a vehicle.", 409)
+
+            # 3. Update the trip record.
+            update_sql = text(f"""
+            UPDATE {HYPERDRIVE_SCHEMA}.trip
+            SET vehicle_id = :vehicle_id, trip_status = 'Assigned'
+            WHERE trip_id = :trip_id
+            """)
+            
+            connection.execute(update_sql, {'trip_id': trip_id, 'vehicle_id': vehicle_id})
+
+        logger.info(f"Assigned vehicle {vehicle_id} to trip: {trip_id}")
+
+        return {
+            "statusCode": 200,
+            "msg": "Success",
+            "result": {"message": f"Assigned vehicle {vehicle_id} to trip: {trip_id}"}
+        }
+
+    except Exception as e:
+        logger.error(f"Error assigning vehicle to trip: {str(e)}")
+        return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
+
+
+def mark_non_ops_trip(event):
+    """
+    Marks non-operations for a trip based on the provided payload.
+    """
+    try:
+        payload = event.get('body-json', {}) or event.get('body', {})
+
+        trip_id = payload.get('tripId')
+        is_active = payload.get('tripIsActive')
+
+        update_sql = text("""
+        UPDATE hyperdrive_dev.trip
+        SET is_active = :is_active_param
+        WHERE trip_id = :trip_id_param
+        """)
+        
+        params = {
+            'trip_id_param': trip_id,
+            'is_active_param': is_active
+        }
+
+        logger.info(f"Marking trip {trip_id} as is_active={is_active}")
+        
+        with postgres_c.begin() as connection:
+            connection.execute(update_sql, params)
+
+        logger.info(f"Changed status for trip ID {trip_id}, marked it {is_active}")
+
+        return {
+            "statusCode": 200,
+            "msg": "Success",
+            "result": {"message": f"Status marked {is_active} for trip ID {trip_id}"}
+        }
+
+    except Exception as e:
+        logger.error(f"Error marking non-ops for trip: {str(e)}")
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")

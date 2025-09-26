@@ -172,8 +172,18 @@ def main(event, context):
 
         if raw_path == '/v1/trips/mark_non_ops':
             payload = get_payload(event)
-            validate(event=payload, schema=schemas.MARK_NON_OPS)
-            return get_trips.mark_non_ops(event)
+            req_type = payload.get('type')
+            if req_type == 'route':
+                validate(event=payload, schema=schemas.MARK_NON_OPS_ROUTE)
+                return get_trips.mark_non_ops_route(event)
+            else:
+                validate(event=payload, schema=schemas.MARK_NON_OPS_TRIP)
+                return get_trips.mark_non_ops_trip(event)
+
+        if raw_path == '/v1/trips/assign_vehicle':
+            payload = get_payload(event)
+            validate(event=payload, schema=schemas.ASSIGN_VEHICLE)
+            return get_trips.assign_vehicle(event)
 
         else:
             return response(404, "Endpoint not found", "error")
