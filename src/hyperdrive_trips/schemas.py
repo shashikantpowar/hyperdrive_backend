@@ -116,7 +116,7 @@ MARK_NON_OPS={
       "type": "boolean"
     }
   },
-  "required": [ "tripId", "sequenceId", "storeId", "nonopsreason", "type", "isActive"]
+  "required": [ "tripId", "sequenceId", "storeId", "type", "isActive"]
 }
 
 ASSIGN_VEHICLE={

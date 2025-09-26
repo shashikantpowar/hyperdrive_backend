@@ -434,7 +434,10 @@ def mark_non_ops_route(event):
         return {
             "statusCode": 200,
             "msg": "Success",
-            "result": {"message": f"Non-ops marked for trip ID {trip_id} and store {store_id}"}
+            "result": {
+                "tripId": trip_id,
+                "storeId": store_id
+            }
             }
 
     except Exception as e:
