@@ -527,24 +527,37 @@ def mark_non_ops_trip(event):
         trip_id = payload.get('tripId')
         is_active = payload.get('tripIsActive')
 
-        update_sql = text("""
-        UPDATE hyperdrive_dev.trip
-        SET is_active = :is_active_param
-        WHERE trip_id = :trip_id_param
-        """)
-        
-        params = {
-            'trip_id_param': trip_id,
-            'is_active_param': is_active
-        }
+        with postgres_c.begin() as connection:
+            trip_status_check_sql = text("""
+            SELECT trip_status
+            FROM hyperdrive_dev.trip t
+            WHERE trip_id = :trip_id
+            """)
+            
+            trip_status_df = pd.read_sql(trip_status_check_sql, con=connection, params={'trip_id': trip_id})
+            
+            if trip_status_df.empty:
+                return _error_response(f"Trip with ID {trip_id} not found.", 404)
+            
+            current_status = trip_status_df.iloc[0]['trip_status']
+            if current_status == 'Ended':
+                return _error_response("Trip has already Ended. Cannot mark inactive", 409)
+
+            update_sql = text("""
+            UPDATE hyperdrive_dev.trip
+            SET is_active = :is_active_param
+            WHERE trip_id = :trip_id_param
+            """)
+            
+            params = {
+                'trip_id_param': trip_id,
+                'is_active_param': is_active
+            }
+
+            connection.execute(update_sql, params)
 
         logger.info(f"Marking trip {trip_id} as is_active={is_active}")
         
-        with postgres_c.begin() as connection:
-            connection.execute(update_sql, params)
-
-        logger.info(f"Changed status for trip ID {trip_id}, marked it {is_active}")
-
         return {
             "statusCode": 200,
             "msg": "Success",
