@@ -7,7 +7,7 @@ from constructs import Construct
 from ..models.ad_hoc_trips_api_models import ad_hoc_trips_api_models
 from ..utils.api_gateway_utils import create_non_proxy_integration, create_method_response
 
-class TripsApi(Construct):
+class AdhocTripsApi(Construct):
     def __init__(self, scope: Construct, id: str, *, rest_api: apigw.RestApi, api_v1_resource: apigw.IResource, request_validator: apigw.RequestValidator, trips_lambda: _lambda.Function):
         super().__init__(scope, id)
 

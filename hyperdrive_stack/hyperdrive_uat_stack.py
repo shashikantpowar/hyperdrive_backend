@@ -9,7 +9,7 @@ from aws_cdk import (
     CfnOutput
 )
 
-from .apis import MasterCreationApi, TripsApi, LocationsApi
+from .apis import MasterCreationApi, TripsApi, LocationsApi, AdhocTripsApi
 from .models import master_creation_api_models, trips_api_models, locations_api_models
 from constructs import Construct
 
@@ -131,6 +131,13 @@ class HyperdriveUatStack(Stack):
         LocationsApi(self, "LocationsApi",
             rest_api=hyperdrive_uat_api,
             locations_resource=locations_resource,
+            request_validator=api_request_validator,
+            trips_lambda=hyperdrive_trips_uat_lambda
+        )
+
+        AdhocTripsApi(self, "AdhocTripsApi",
+            rest_api=hyperdrive_uat_api,
+            api_v1_resource=api_v1_resource,
             request_validator=api_request_validator,
             trips_lambda=hyperdrive_trips_uat_lambda
         )

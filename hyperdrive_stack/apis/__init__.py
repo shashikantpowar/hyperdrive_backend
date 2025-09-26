@@ -2,3 +2,4 @@
 from .master_creation_api import MasterCreationApi
 from .trips_api import TripsApi
 from .locations_api import LocationsApi
+from .ad_hoc_trips_api import AdhocTripsApi
