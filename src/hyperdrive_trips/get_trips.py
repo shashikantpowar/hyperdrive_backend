@@ -215,14 +215,12 @@ def get_available_vehicles():
         # Convert the DataFrame to a list of dictionaries
         response_data = available_vehicles_df.to_dict("records")
 
-
         logger.info(f"Successfully retrieved {len(response_data)} available vehicles")
+
         return {
             "statusCode": 200,
             "msg": "Success",
-            "result": {
-                    "availableVehicles": response_data
-                }
+            "result": response_data
             }
 
     except Exception as e:
@@ -314,13 +312,19 @@ def get_trip_route(event):
             c.contract_details,
             t.trip_id,
             t.trip_reference,
+            t.is_active,
+            c.freight_method,
             ru.route_id,
             ru.route_name,
             ru.source_loc AS source_loc_code,
             sl.loc_name AS source_loc_name,
+            sl.latitude AS source_loc_latitude,
+            sl.longitude AS source_loc_longitude,
             sl.dc_city AS dc_name,
             ru.sink_dest AS sink_loc_code,
             dl.loc_name AS sink_loc_name,
+            dl.latitude AS sink_loc_latitude,
+            dl.longitude AS sink_loc_longitude,
             ru.est_km,
             ru.frequency,
             ru.toll_cost,
@@ -349,10 +353,11 @@ def get_trip_route(event):
         INNER JOIN master.supplier s ON c.vendor_id = s.supplier
         WHERE t.trip_id = :trip_id
         GROUP BY 
-            s.supplier, s.sup_name,
-            c.contract_id, c.contract_details,
-            t.trip_id, ru.route_id, sl.loc_name, sl.dc_city, dl.loc_name,
-            ru.est_km, ru.frequency, ru.toll_cost, ru.effective_from
+            s.supplier, s.sup_name, c.contract_id, c.contract_details,
+            t.trip_id, t.is_active, c.freight_method, ru.route_id,
+            sl.loc_name, sl.latitude, sl.longitude, dl.latitude,
+            dl.longitude, sl.dc_city, dl.loc_name, ru.est_km,
+            ru.frequency, ru.toll_cost, ru.effective_from
         """) 
 
         params = {'trip_id': trip_id}

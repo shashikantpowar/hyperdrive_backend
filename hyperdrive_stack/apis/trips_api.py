@@ -17,7 +17,6 @@ class TripsApi(Construct):
         version = api_v1_resource
         
         trips_resource = version.add_resource("trips")
-        
         trips_resource.add_method(
             "GET",
             trips_lambda_integration,
@@ -38,7 +37,6 @@ class TripsApi(Construct):
         presigned_url_resource = trips_resource.add_resource("presigned_url")
         models = trips_api_models(self, rest_api)
         presigned_url_model = models["presigned_url"]
-
         presigned_url_resource.add_method(
             "POST",
             trips_lambda_integration,
@@ -47,15 +45,10 @@ class TripsApi(Construct):
             method_responses=method_response
         )
 
-        assign_vehicle_resource = trips_resource.add_resource("vehicle_list")
-        # models = trips_api_models(self, rest_api)
-        # presigned_url_model = models["presigned_url"]
-
-        assign_vehicle_resource.add_method(
+        vehicle_list_resource = trips_resource.add_resource("vehicle_list")
+        vehicle_list_resource.add_method(
             "GET",
             trips_lambda_integration,
-            # request_validator=request_validator,
-            # request_models={"application/json": presigned_url_model},
             method_responses=method_response
         )
 
@@ -83,11 +76,20 @@ class TripsApi(Construct):
 
         mark_non_ops_resource = trips_resource.add_resource("mark_non_ops")
         mark_non_ops_model = models["mark_non_ops"]
-
         mark_non_ops_resource.add_method(
             "POST",
             trips_lambda_integration,
             request_validator=request_validator,
             request_models={"application/json": mark_non_ops_model},
+            method_responses=method_response
+        )
+
+        assign_vehicle_resource = trips_resource.add_resource("assign_vehicle")
+        assign_vehicle_model = models["assign_vehicle"]
+        assign_vehicle_resource.add_method(
+            "POST",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            request_models={"application/json": assign_vehicle_model},
             method_responses=method_response
         )

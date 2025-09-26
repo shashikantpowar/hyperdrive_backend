@@ -39,7 +39,22 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
         )
     )
 
+    assign_vehicle_model = apigw.Model(
+        scope, "AssignVehicleModel",
+        rest_api=rest_api,
+        content_type="application/json",
+        schema=apigw.JsonSchema(
+            type=apigw.JsonSchemaType.OBJECT,
+            required=["tripId", "vehicleId"],
+            properties={
+                "tripId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "vehicleId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER)
+            }
+        )
+    )
+
     return {
         "presigned_url": presigned_url_model,
-        "mark_non_ops": mark_non_ops_model
+        "mark_non_ops": mark_non_ops_model,
+        "assign_vehicle": assign_vehicle_model
     }

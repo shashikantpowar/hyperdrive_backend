@@ -141,7 +141,7 @@ def main(event, context):
             validate(event=payload, schema=schemas.PRE_SIGNED_URL_POST)
             return generate_s3_urls.pre_signed_url_post(payload)
 
-        if raw_path == '/v1/trips/assign_vehicle':
+        if raw_path == '/v1/trips/vehicle_list':
             #payload = get_payload(event)
             #validate(event=payload, schema=schemas.PRE_SIGNED_URL_POST)
             return get_trips.get_available_vehicles()
