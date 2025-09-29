@@ -9,8 +9,8 @@ from aws_cdk import (
     CfnOutput
 )
 
-from .apis import MasterCreationApi, TripsApi, LocationsApi, AdhocTripsApi
-from .models import master_creation_api_models, trips_api_models, locations_api_models
+from .apis import MasterCreationApi, TripsApi, LocationsApi, AdhocTripsApi, S3MappingApi
+from .models import master_creation_api_models, trips_api_models, locations_api_models, s3_mapping_models, ad_hoc_trips_api_models
 from constructs import Construct
 
 class HyperdriveUatStack(Stack):
@@ -136,6 +136,13 @@ class HyperdriveUatStack(Stack):
         )
 
         AdhocTripsApi(self, "AdhocTripsApi",
+            rest_api=hyperdrive_uat_api,
+            api_v1_resource=api_v1_resource,
+            request_validator=api_request_validator,
+            trips_lambda=hyperdrive_trips_uat_lambda
+        )
+
+        S3MappingApi(self, "S3MappingApi",
             rest_api=hyperdrive_uat_api,
             api_v1_resource=api_v1_resource,
             request_validator=api_request_validator,
