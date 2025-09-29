@@ -347,12 +347,12 @@ def get_trip_route(event):
                 WHERE ssm.route_id = ru.route_id
             )::TEXT AS stops
         FROM {HYPERDRIVE_SCHEMA}.trip t
-        INNER JOIN {HYPERDRIVE_SCHEMA}.route_mast ru ON t.route_id = ru.route_id
-        INNER JOIN master.loc sl ON ru.source_loc = sl.loc
-        INNER JOIN master.loc dl ON ru.sink_dest = dl.loc
-        INNER JOIN {HYPERDRIVE_SCHEMA}.rate_mast rate ON ru.rate_id = rate.rate_id
-        INNER JOIN {HYPERDRIVE_SCHEMA}.contract_mast c ON rate.contract_id = c.contract_id
-        INNER JOIN master.supplier s ON c.vendor_id = s.supplier
+        LEFT JOIN {HYPERDRIVE_SCHEMA}.route_mast ru ON t.route_id = ru.route_id
+        LEFT JOIN master.loc sl ON ru.source_loc = sl.loc
+        LEFT JOIN master.loc dl ON ru.sink_dest = dl.loc
+        --LEFT JOIN {HYPERDRIVE_SCHEMA}.rate_mast rate ON ru.rate_id = rate.rate_id
+        LEFT JOIN {HYPERDRIVE_SCHEMA}.contract_mast c ON ru.contract_id = c.contract_id
+        LEFT JOIN master.supplier s ON c.vendor_id = s.supplier
         WHERE t.trip_id = :trip_id
         GROUP BY 
             s.supplier, s.sup_name, c.contract_id, c.contract_details,
@@ -436,7 +436,7 @@ def mark_non_ops_route(event):
             "msg": "Success",
             "result": {
                 "tripId": trip_id,
-                "storeId": store_id
+                "stopCode": store_id
             }
             }
 
@@ -512,7 +512,10 @@ def assign_vehicle(event):
         return {
             "statusCode": 200,
             "msg": "Success",
-            "result": {"message": f"Assigned vehicle {vehicle_id} to trip: {trip_id}"}
+            "result": {
+                "tripId": trip_id,
+                "vehicleId": vehicle_id
+            }
         }
 
     except Exception as e:

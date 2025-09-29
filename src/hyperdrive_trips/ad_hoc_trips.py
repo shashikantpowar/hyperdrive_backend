@@ -65,22 +65,65 @@ def get_locs():
 
 def get_contracts():
     """
-    Retrieves a list of active locations from the master.loc table.
+    Retrieves a list of active contracts.
     """
     try:
         loc_sql = text(f"""
         SELECT
-            l.loc AS loc_code,
-            l.loc_name AS loc_name
+            cm.contract_id,
+            cm.contract_details,
+            cm.vendor_id,
+            supp.sup_name,
+            cm.freight_method
         FROM
             {HYPERDRIVE_SCHEMA}.contract_mast cm
+        LEFT JOIN master.supplier supp ON cm.vendor_id=supp.supplier
         WHERE
-            l.close_date IS NULL 
-            AND l.inactive_date IS NULL 
-            AND l.open_date::DATE < CURRENT_DATE
+            cm.is_active IS TRUE
         """) 
 
-        logger.info("Executing location retrieval query.")
+        logger.info("Executing contracts retrieval query.")
+
+        with postgres_c.begin() as connection:
+            locs_df = pd.read_sql(loc_sql, con=connection)
+
+        locs_df.columns = [snack_to_camel_case(col) for col in locs_df.columns]
+
+        response_data = locs_df.to_dict("records")
+
+        logger.info(f"Successfully retrieved {len(response_data)} locations")
+
+        return {
+            "statusCode": 200,
+            "msg": "Success",
+            "result": response_data
+            }
+
+    except Exception as e:
+        logger.error(f"Error retrieving locations: {str(e)}")
+        return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
+
+
+def get_rates():
+    """
+    Retrieves a list of active frieght rates.
+    """
+    try:
+        loc_sql = text(f"""
+        SELECT
+            cm.contract_id,
+            cm.contract_details,
+            cm.vendor_id,
+            supp.sup_name,
+            cm.freight_method
+        FROM
+            {HYPERDRIVE_SCHEMA}.contract_mast cm
+        LEFT JOIN master.supplier supp ON cm.vendor_id=supp.supplier
+        WHERE
+            cm.is_active IS TRUE
+        """) 
+
+        logger.info("Executing contracts retrieval query.")
 
         with postgres_c.begin() as connection:
             locs_df = pd.read_sql(loc_sql, con=connection)

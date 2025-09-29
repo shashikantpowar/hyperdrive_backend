@@ -90,7 +90,7 @@ VEHICLE_DETAILS={
   "required": [ "fleet_id"]
 }
 
-MARK_NON_OPS={
+MARK_NON_OPS_ROUTE={
   "$schema": "http://json-schema.org/draft-07/schema#",
   "type": "object",
   "properties": {
@@ -119,6 +119,35 @@ MARK_NON_OPS={
   "required": [ "tripId", "sequenceId", "storeId", "type", "isActive"]
 }
 
+MARK_NON_OPS_TRIP={
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "tripId": {
+      "type": "number"
+    },
+    "sequenceId": {
+      "type": "number"
+    },
+    "storeId": {
+      "type": "number"
+    },
+    "nonopsReason": {
+      "type": "string"
+    },
+    "type":
+    {
+      "type": "string",
+      "enum": ["route", "trip"]
+    },
+    "isActive":
+    {
+      "type": "boolean"
+    }
+  },
+  "required": [ "tripId", "type", "isActive"]
+}
+
 ASSIGN_VEHICLE={
   "$schema": "http://json-schema.org/draft-07/schema#",
   "type": "object",
@@ -131,4 +160,22 @@ ASSIGN_VEHICLE={
     }
   },
   "required": [ "tripId", "vehicleId"]
+}
+
+UPDATE_S3_KEY={
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "tripId": {
+      "type": "number"
+    },
+    "s3Key": {
+      "type": "string"
+    },
+    "photoType": {
+      "type": "string",
+      "enum": ["preload", "postload"]
+    }
+  },
+  "required": [ "tripId", "s3Key", "photoType"]
 }

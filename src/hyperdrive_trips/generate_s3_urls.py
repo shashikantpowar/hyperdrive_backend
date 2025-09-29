@@ -78,12 +78,49 @@ def pre_signed_url_post(payload):
         return {
             'statusCode': 200,
             'msg': 'Success',
-            'result': {
-                'presigned_url_data': response,
-                's3_key': final_key
-            }
+            'result': response
         }
 
     except Exception as e:
         logger.exception("S3 presigned URL generation failed")
         return _error_response("Failed to generate presigned URL", 500, str(e))
+
+
+def update_s3_key(payload):
+    """
+    Updates the S3 file path for a specific photo type.
+    """
+
+    trip_id = payload.get("tripId")
+    photo_type = payload.get("photoType")
+    s3_key = payload.get("s3Key")
+
+    try:
+        # Secure parameterized query to update the correct column
+        update_sql = text(f"""
+            UPDATE {HYPERDRIVE_SCHEMA}.trip
+            SET
+                preload_s3_file_path = CASE WHEN :photo_type = 'preload' THEN :s3_key ELSE preload_s3_file_path END,
+                postload_s3_file_path = CASE WHEN :photo_type = 'postload' THEN :s3_key ELSE postload_s3_file_path END
+            WHERE
+                trip_id = :trip_id
+        """)
+
+        params = {
+            'trip_id': trip_id,
+            's3_key': s3_key,
+            'photo_type': photo_type
+        }
+        
+        with postgres_c.begin() as connection:
+            connection.execute(update_sql, params)
+        
+        return {
+            'statusCode': 200,
+            'msg': 'Success',
+            'result': params
+        }
+
+    except Exception as e:
+        logger.error(f"Failed to update photo path for trip {trip_id}: {str(e)}")
+        return _error_response("Database update failed.", 500, detail=str(e))
