@@ -72,3 +72,14 @@ class AdhocTripsApi(Construct):
             request_models={"application/json": ad_hoc_trip_create_model},
             method_responses=method_response
         )
+
+        check_loc_in_trips = ad_hoc_trips_resource.add_resource("check_loc_in_trips")
+        check_loc_in_trips.add_method(
+            "GET",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            request_parameters={
+                "method.request.querystring.locCode": True
+            },
+            method_responses=method_response
+        )

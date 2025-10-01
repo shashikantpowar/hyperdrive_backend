@@ -13,7 +13,7 @@ def ad_hoc_trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
         content_type="application/json",
         schema=apigw.JsonSchema(
             type=apigw.JsonSchemaType.OBJECT,
-            required=["tripName", "locations", "tripDate", "vehicleId"],
+            required=["tripName", "locations", "tripDate", "vehicleId", "checkActiveTripsFlag"],
             properties={
                 "tripName": apigw.JsonSchema(
                     type=apigw.JsonSchemaType.STRING,
@@ -62,6 +62,9 @@ def ad_hoc_trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
                 ),
                 "estimatedTime": apigw.JsonSchema(
                     type=apigw.JsonSchemaType.STRING
+                ),
+                "checkActiveTripsFlag": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.BOOLEAN
                 )
             }
         )

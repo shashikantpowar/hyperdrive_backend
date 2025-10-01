@@ -211,6 +211,11 @@ def main(event, context):
             #validate(event=payload, schema=schemas.ASSIGN_VEHICLE)
             return ad_hoc_trips.get_vehicles()
         
+        if raw_path == '/v1/ad_hoc_trips/check_loc_in_trips':
+            payload = get_payload(event)
+            validate(event=payload, schema=schemas.CHECK_LOC_IN_TRIPS)
+            return ad_hoc_trips.check_loc_in_trips(event)
+
         if raw_path == '/v1/ad_hoc_trips/create_ad_hoc_trip':
             payload = get_payload(event)
             validate(event=payload, schema=schemas.CREATE_AD_HOC_TRIP)

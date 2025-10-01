@@ -238,6 +238,9 @@ CREATE_AD_HOC_TRIP={
     },
     "estimatedTime": {
       "type": "string"
+    },
+    "checkActiveTripsFlag": {
+      "type": "boolean"
     }
   },
   "required": [
@@ -248,6 +251,18 @@ CREATE_AD_HOC_TRIP={
     "tripDate",
     "contractId",
     "rateId",
-    "vehicleId"
+    "vehicleId",
+    "checkActiveTripsFlag"
   ]
+}
+
+CHECK_LOC_IN_TRIPS={
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "locCode": {
+      "type": "number"
+    }
+  },
+  "required": ["locCode"]
 }
