@@ -212,8 +212,13 @@ def main(event, context):
             return ad_hoc_trips.get_vehicles()
         
         if raw_path == '/v1/ad_hoc_trips/check_loc_in_trips':
-            payload = get_payload(event)
-            validate(event=payload, schema=schemas.CHECK_LOC_IN_TRIPS)
+            # payload = get_payload(event)
+            # validate(event=payload, schema=schemas.CHECK_LOC_IN_TRIPS)
+            query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
+            params = {
+            "locCode": int(query_params.get("locCode"))
+            }
+            validate(event=params, schema=schemas.CHECK_LOC_IN_TRIPS)
             return ad_hoc_trips.check_loc_in_trips(event)
 
         if raw_path == '/v1/ad_hoc_trips/create_ad_hoc_trip':

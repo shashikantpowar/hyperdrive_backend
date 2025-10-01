@@ -158,12 +158,6 @@ def check_active_trips(event):
         payload = event.get('body-json', {}) or event.get('body', {})
         
         locations = payload.get('locations', [])
-        if not locations:
-            return _error_response("Payload must contain 'locations'.", 400)
-            
-        stop_codes_list = [loc.get('locCode') for loc in locations]
-        if not all(stop_codes_list):
-             return _error_response("All locations must have a valid 'locCode'.", 400)
 
         with postgres_c.begin() as connection:
             overlapping_count_sql = text(f"""
@@ -346,3 +340,51 @@ def handle_ad_hoc_trip_create(event, claims=None):
     except Exception as e:
         logger.error(f"Error creating ad-hoc trip: {str(e)}")
         return _error_response("Failed to create ad-hoc trip", 500, detail=str(e))
+
+
+def check_loc_in_trips(event, claims=None):
+    """
+    Checks for the number of active trips for a specific location code and returns their IDs.
+    """
+    try:
+        query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
+        loc_code = int(query_params.get('locCode'))
+
+        if not loc_code:
+            return _error_response("Missing required parameter 'locCode' in payload.", 400)
+            
+        active_statuses = ('Created', 'In Transit', 'Assigned')
+        
+        # FIX: The SQL query now selects the distinct trip_id instead of a count
+        overlapping_trips_sql = text(f"""
+            SELECT DISTINCT(t.trip_id)
+            FROM {HYPERDRIVE_SCHEMA}.trip t
+            LEFT JOIN {HYPERDRIVE_SCHEMA}.store_sequence_mast ssm ON t.route_id = ssm.route_id
+            WHERE t.trip_status IN :active_statuses
+            AND ssm.loc = :loc_code
+        """)
+        
+        params = { 'loc_code': loc_code, 'active_statuses': active_statuses }
+
+        logger.info(f"Checking for active trips at location: {loc_code}")
+
+        with postgres_c.begin() as connection:
+            overlapping_trips_df = pd.read_sql(overlapping_trips_sql, con=connection, params=params)
+            
+            # FIX: Get the list of trip IDs from the DataFrame
+            trip_ids = overlapping_trips_df['trip_id'].tolist()
+            overlapping_count = len(trip_ids)
+
+        # FIX: The return statement now includes the list of trip IDs
+        return {
+            "statusCode": 200,
+            "msg": "Success",
+            "result": {
+                    "overlappingTripsCount": overlapping_count,
+                    "overlappingTripIds": trip_ids
+                }
+            }
+
+    except Exception as e:
+        logger.error(f"Error checking for active trips: {str(e)}")
+        return _error_response("Failed to check active trips", 500, detail=f"An unexpected error occurred: {str(e)}")
