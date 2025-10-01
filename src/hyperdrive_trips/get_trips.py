@@ -15,6 +15,7 @@ formatter = logging.Formatter('%(asctime)s - %(levelname)s - %(message)s')
 handler.setFormatter(formatter)
 logger.addHandler(handler)
 
+
 def _error_response(message, status_code, detail=None):
     """Standardized error response format."""
     return {
@@ -299,7 +300,7 @@ def get_vehicle_details(event):
 
 def get_trip_route(event):
     """
-    Retrieves route data (locations) of an active trip as a single JSON object.
+    Retrieves route data and returns pre-signed download URLs for photos.
     """
     try:
         query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
@@ -315,6 +316,9 @@ def get_trip_route(event):
             t.trip_reference,
             t.vehicle_id,
             t.is_active,
+            t.trip_status,
+            t.preload_s3_file_path,
+            t.postload_s3_file_path,
             c.freight_method,
             ru.route_id,
             ru.route_name,
@@ -350,15 +354,14 @@ def get_trip_route(event):
         LEFT JOIN {HYPERDRIVE_SCHEMA}.route_mast ru ON t.route_id = ru.route_id
         LEFT JOIN master.loc sl ON ru.source_loc = sl.loc
         LEFT JOIN master.loc dl ON ru.sink_dest = dl.loc
-        --LEFT JOIN {HYPERDRIVE_SCHEMA}.rate_mast rate ON ru.rate_id = rate.rate_id
         LEFT JOIN {HYPERDRIVE_SCHEMA}.contract_mast c ON ru.contract_id = c.contract_id
         LEFT JOIN master.supplier s ON c.vendor_id = s.supplier
         WHERE t.trip_id = :trip_id
         GROUP BY 
             s.supplier, s.sup_name, c.contract_id, c.contract_details,
-            t.trip_id, t.vehicle_id, t.is_active, c.freight_method, ru.route_id,
-            sl.loc_name, sl.latitude, sl.longitude, dl.latitude,
-            dl.longitude, sl.dc_city, dl.loc_name, ru.est_km,
+            t.trip_id, t.trip_reference, t.vehicle_id, t.is_active, t.trip_status, t.preload_s3_file_path, t.postload_s3_file_path,
+            c.freight_method, ru.route_id, ru.route_name, ru.source_loc, sl.loc_name, sl.latitude, sl.longitude,
+            sl.dc_city, ru.sink_dest, dl.loc_name, dl.latitude, dl.longitude, ru.est_km,
             ru.frequency, ru.toll_cost, ru.effective_from
         """) 
 
@@ -370,7 +373,39 @@ def get_trip_route(event):
 
         if route_df.empty:
             return _error_response("Failed", 404, detail=f"No trip route found for ID {trip_id}")
+        
+        # --- Generate Pre-signed URLs ---
+        # Get the S3 keys from the DataFrame
+        preload_key = route_df['preload_s3_file_path'].iloc[0]
+        postload_key = route_df['postload_s3_file_path'].iloc[0]
+        
+        # Generate the URLs if the keys exist
+        preload_url = ""
+        if preload_key:
+            try:
+                preload_url = s3_client.generate_presigned_url(
+                    'get_object',
+                    Params={'Bucket': S3_BUCKET, 'Key': preload_key},
+                    ExpiresIn=3600 # 1 hour
+                )
+            except botocore.exceptions.ClientError as e:
+                logger.error(f"Error generating URL for preload photo: {e}")
+        
+        postload_url = ""
+        if postload_key:
+            try:
+                postload_url = s3_client.generate_presigned_url(
+                    'get_object',
+                    Params={'Bucket': S3_BUCKET, 'Key': postload_key},
+                    ExpiresIn=3600
+                )
+            except botocore.exceptions.ClientError as e:
+                logger.error(f"Error generating URL for postload photo: {e}")
 
+        # Add the URLs to the DataFrame
+        route_df['preload_s3_download_url'] = preload_url
+        route_df['postload_s3_download_url'] = postload_url
+        
         route_df['effective_from'] = route_df['effective_from'].astype(str)
         route_df['trip_id'] = route_df['trip_id'].astype(int)
         
@@ -378,7 +413,7 @@ def get_trip_route(event):
 
         route_df.columns = [snack_to_camel_case(col) for col in route_df.columns]
         response_data = route_df.to_dict("records")[0]
-
+        
         logger.info(f"Successfully retrieved route for trip ID {trip_id}")
 
         return {
@@ -567,7 +602,10 @@ def mark_non_ops_trip(event):
         return {
             "statusCode": 200,
             "msg": "Success",
-            "result": {"message": f"Status marked {is_active} for trip ID {trip_id}"}
+            "result": {
+                "tripId": trip_id,
+                "isActive": is_active
+            }
         }
 
     except Exception as e:

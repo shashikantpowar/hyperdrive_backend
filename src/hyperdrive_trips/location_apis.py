@@ -34,17 +34,20 @@ def get_locations(event, claims=None):
         # Dynamically select the columns and aliases based on loc_type
         if loc_type == 'source_loc':
             col_sql = "ru.source_loc as loc_code, l.loc_name as loc_name"
-            join_condition_sql = "ru.source_loc = l.loc"
+            ru_join_condition_sql = "ru.route_id = t.route_id"
+            loc_join_condition_sql = "ru.source_loc = l.loc"
         else:
             col_sql = "ru.sink_dest as loc_code, l.loc_name as loc_name"
-            join_condition_sql = "ru.sink_dest = l.loc"
+            ru_join_condition_sql = "ru.route_id = t.route_id"
+            loc_join_condition_sql = "ru.sink_dest = l.loc"
 
         # Build a single, secure query. No f-strings used for parameters.
         base_sql = text(f"""
         SELECT DISTINCT {col_sql}
         FROM
-            {HYPERDRIVE_SCHEMA}.route_mast ru
-        INNER JOIN master.loc l ON {join_condition_sql}
+            {HYPERDRIVE_SCHEMA}.trip t
+        INNER JOIN {HYPERDRIVE_SCHEMA}.route_mast ru ON {ru_join_condition_sql}
+        INNER JOIN master.loc l ON {loc_join_condition_sql}
         """)
 
         logger.info(f"Executing dynamic location query for loc_type: {loc_type}")

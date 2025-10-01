@@ -210,6 +210,11 @@ def main(event, context):
             #payload = get_payload(event)
             #validate(event=payload, schema=schemas.ASSIGN_VEHICLE)
             return ad_hoc_trips.get_vehicles()
+        
+        if raw_path == '/v1/ad_hoc_trips/create_ad_hoc_trip':
+            payload = get_payload(event)
+            validate(event=payload, schema=schemas.CREATE_AD_HOC_TRIP)
+            return ad_hoc_trips.handle_ad_hoc_trip_create(event)
 
         else:
             return response(404, "Endpoint not found", "error")

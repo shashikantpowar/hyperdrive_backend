@@ -179,3 +179,71 @@ UPDATE_S3_KEY={
   },
   "required": [ "tripId", "s3Key", "photoType"]
 }
+
+CREATE_AD_HOC_TRIP={
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "title": "Trip Creation Schema",
+  "description": "Schema for validating trip creation data.",
+  "properties": {
+    "tripName": {
+      "type": "string",
+      "minLength": 1
+    },
+    "locations": {
+      "type": "array",
+      "minItems": 2,
+      "description": "Must have at least a source and a destination.",
+      "items": {
+        "type": "object",
+        "required": [
+          "loc",
+          "sequenceOrder"
+        ],
+        "properties": {
+          "loc": {
+            "type": "integer"
+          },
+          "sequenceOrder": {
+            "type": "integer"
+          }
+        }
+      }
+    },
+    "estimatedKm": {
+      "type": "number"
+    },
+    "estimatedCost": {
+      "type": "number"
+    },
+    "tollCost": {
+      "type": "number"
+    },
+    "tripDate": {
+      "type": "string",
+      "format": "date"
+    },
+    "contractId": {
+      "type": "integer"
+    },
+    "rateId": {
+      "type": "integer"
+    },
+    "vehicleId": {
+      "type": "integer"
+    },
+    "estimatedTime": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "tripName",
+    "locations",
+    "estimatedKm",
+    "estimatedCost",
+    "tripDate",
+    "contractId",
+    "rateId",
+    "vehicleId"
+  ]
+}

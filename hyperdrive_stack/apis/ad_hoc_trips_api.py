@@ -61,3 +61,14 @@ class AdhocTripsApi(Construct):
             },
             method_responses=method_response
         )
+
+        create_ad_hoc_trip = ad_hoc_trips_resource.add_resource("create_ad_hoc_trip")
+        models = ad_hoc_trips_api_models(self, rest_api)
+        ad_hoc_trip_create_model = models["ad_hoc_trip_create"]
+        create_ad_hoc_trip.add_method(
+            "POST",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            request_models={"application/json": ad_hoc_trip_create_model},
+            method_responses=method_response
+        )
