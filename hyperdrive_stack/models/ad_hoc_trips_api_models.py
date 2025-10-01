@@ -15,27 +15,51 @@ def ad_hoc_trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
             type=apigw.JsonSchemaType.OBJECT,
             required=["tripName", "locations", "tripDate", "vehicleId"],
             properties={
-                "tripName": {"type": "string", "minLength": 1},
-                "locations": {
-                    "type": "array",
-                    "minItems": 2, # Must have at least a source and a destination
-                    "items": {
-                        "type": "object",
-                        "required": ["loc", "sequenceOrder"],
-                        "properties": {
-                            "loc": {"type": "integer"},
-                            "sequenceOrder": {"type": "integer"}
+                "tripName": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.STRING,
+                    min_length=1
+                ),
+                "locations": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.ARRAY,
+                    min_items=2,  # Must have at least a source and a destination
+                    items=apigw.JsonSchema(
+                        type=apigw.JsonSchemaType.OBJECT,
+                        required=["loc", "sequenceOrder"],
+                        properties={
+                            "loc": apigw.JsonSchema(
+                                type=apigw.JsonSchemaType.INTEGER
+                            ),
+                            "sequenceOrder": apigw.JsonSchema(
+                                type=apigw.JsonSchemaType.INTEGER
+                            )
                         }
-                    }
-                },
-                "estimatedKm": {"type": "number"},
-                "estimatedCost": {"type": "number"},
-                "tollCost": {"type": "number"},
-                "tripDate": {"type": "string", "format": "date"},
-                "contractId": {"type": "integer"},
-                "rateId": {"type": "integer"},
-                "vehicleId": {"type": "integer"},
-                "estimatedTime": {"type": "string"}
+                    )
+                ),
+                "estimatedKm": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.NUMBER
+                ),
+                "estimatedCost": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.NUMBER
+                ),
+                "tollCost": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.NUMBER
+                ),
+                "tripDate": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.STRING,
+                    format="date"
+                ),
+                "contractId": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.INTEGER
+                ),
+                "rateId": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.INTEGER
+                ),
+                "vehicleId": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.INTEGER
+                ),
+                "estimatedTime": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.STRING
+                )
             }
         )
     )
