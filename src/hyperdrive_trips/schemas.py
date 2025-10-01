@@ -197,12 +197,16 @@ CREATE_AD_HOC_TRIP={
       "items": {
         "type": "object",
         "required": [
-          "loc",
+          "locCode",
+          "locName",
           "sequenceOrder"
         ],
         "properties": {
-          "loc": {
+          "locCode": {
             "type": "integer"
+          },
+          "locName": {
+            "type": "string"
           },
           "sequenceOrder": {
             "type": "integer"

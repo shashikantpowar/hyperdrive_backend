@@ -24,10 +24,13 @@ def ad_hoc_trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
                     min_items=2,  # Must have at least a source and a destination
                     items=apigw.JsonSchema(
                         type=apigw.JsonSchemaType.OBJECT,
-                        required=["loc", "sequenceOrder"],
+                        required=["locCode", "sequenceOrder"],
                         properties={
-                            "loc": apigw.JsonSchema(
+                            "locCode": apigw.JsonSchema(
                                 type=apigw.JsonSchemaType.INTEGER
+                            ),
+                            "locName": apigw.JsonSchema(
+                                type=apigw.JsonSchemaType.STRING
                             ),
                             "sequenceOrder": apigw.JsonSchema(
                                 type=apigw.JsonSchemaType.INTEGER

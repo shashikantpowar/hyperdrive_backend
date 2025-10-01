@@ -150,56 +150,139 @@ def get_rates():
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
     
 
-def handle_ad_hoc_trip_create(event):
+def handle_ad_hoc_trip_create(event, claims=None):
     try:
-        # 1. Validate the payload using the new schema
+        #payload = get_payload(event)
         payload = event.get('body-json', {}) or event.get('body', {})
 
-        trip_date = payload['tripDate']
-        locations = payload['locations']
-        # The first location is the source, the last is the destination
+        # 1. First, validate the payload against the schema
+        # validate(event=payload, schema=schemas.AD_HOC_TRIP_CREATE)
+        
+        # Unpack the payload
+        trip_name = payload.get('tripName')
+        locations = payload.get('locations')
+        estimated_km = payload.get('estimatedKm')
+        estimated_cost = payload.get('estimatedCost')
+        toll_cost = payload.get('tollCost')
+        trip_date = payload.get('tripDate')
+        contract_id = payload.get('contractId')
+        rate_id = payload.get('rateId')
+        vehicle_id = payload.get('vehicleId')
+        estimated_time = payload.get('estimatedTime')
+        
         source_loc_id = locations[0]['loc']
         destination_loc_id = locations[-1]['loc']
-
-        # 2. Perform the overlapping trips check
-        # This is a complex query to find any active trips that share the same source/destination
-        overlapping_sql = text("""
-            SELECT COUNT(*) FROM hyperdrive_dev.trip t
-            INNER JOIN hyperdrive_dev.route_mast ru ON t.route_id = ru.route_id
-            WHERE t.trip_status IN ('Created', 'In Transit', 'Assigned')
-            AND t.trip_date = :trip_date
-            AND (ru.source_loc = :source_loc_id OR ru.sink_dest = :destination_loc_id)
-        """)
         
-        params = {
-            'trip_date': trip_date,
-            'source_loc_id': source_loc_id,
-            'destination_loc_id': destination_loc_id
-        }
-
+        # ALL database operations are now in a single, atomic transaction
         with postgres_c.begin() as connection:
+            # 2. Perform the overlapping trips check
+            overlapping_sql = text("""
+                SELECT COUNT(*) FROM hyperdrive_dev.trip t
+                INNER JOIN hyperdrive_dev.route_mast ru ON t.route_id = ru.route_id
+                WHERE t.trip_status IN ('Created', 'In Transit', 'Assigned')
+                AND t.trip_date = :trip_date
+                AND (ru.source_loc = :source_loc_id OR ru.sink_dest = :destination_loc_id)
+            """)
+            
+            params = {
+                'trip_date': trip_date,
+                'source_loc_id': source_loc_id,
+                'destination_loc_id': destination_loc_id
+            }
+
             overlapping_trips_df = pd.read_sql(overlapping_sql, con=connection, params=params)
-            overlapping_count = overlapping_trips_df.iloc[0, 0]
+            overlapping_count = int(overlapping_trips_df.iloc[0, 0])
 
-            if overlapping_count > 0:
-                # Return an error with a specific message about the overlap
-                # The front-end can use this to show the warning popup
-                return _error_response(
-                    f"{overlapping_count} active trips getting overlapped! Do you still want to continue?",
-                    409,
-                    {"overlapCount": overlapping_count}
-                )
+            # if overlapping_count > 0:
+            #     return _error_response(
+            #         f"{overlapping_count} active trips getting overlapped! Do you still want to continue?",
+            #         409,
+            #         {"overlapCount": overlapping_count}
+            #     )
+            
+            # --- 3. Perform the Inserts ---
+            route_mast_data = [{
+                "route_name": f"Ad-Hoc - {source_loc_id} to {destination_loc_id}",
+                "source_loc": source_loc_id,
+                "sink_dest": destination_loc_id,
+                "toll_cost": toll_cost,
+                "est_km": estimated_km,
+                "est_cost": estimated_cost,
+                "contract_id": contract_id,
+                "is_adhoc": True
+            }]
+            route_df = pd.DataFrame(route_mast_data)
+            route_df.to_sql('route_mast', if_exists='append', schema=HYPERDRIVE_SCHEMA, con=connection, index=False)
 
-            # 3. If no overlap, or if the client forces the creation,
-            #    insert the new trip data into the database
+            route_id_sql = text(f"""
+                SELECT route_id FROM {HYPERDRIVE_SCHEMA}.route_mast
+                WHERE source_loc = :source_loc AND sink_dest = :sink_dest
+                ORDER BY created_at DESC LIMIT 1
+            """)
+            route_id_df = pd.read_sql(route_id_sql, con=connection, params={'source_loc': source_loc_id, 'sink_dest': destination_loc_id})
+            new_route_id = int(route_id_df.iloc[0]['route_id'])
             
-            # This would involve two steps:
-            # a) Insert a new route into `route_mast` table
-            # b) Insert a new trip into `trip` table
-            # c) Insert all stops into `store_sequence_mast` table
+            store_sequence_mast_data = [
+                {'route_id': new_route_id, 'loc': loc['loc'], 'sequence_order': i + 1}
+                for i, loc in enumerate(locations)
+            ]
+            store_sequence_df = pd.DataFrame(store_sequence_mast_data)
+            store_sequence_df.to_sql('store_sequence_mast', if_exists='append', schema=HYPERDRIVE_SCHEMA, con=connection, index=False)
+
+            trip_data = [{
+                'trip_reference': trip_name,
+                'route_id': new_route_id,
+                'vehicle_id': vehicle_id,
+                'rate_id': rate_id,
+                'trip_date': trip_date,
+                'is_adhoc': True,
+                'trip_status': 'Created'
+            }]
+            trip_df = pd.DataFrame(trip_data)
+            trip_df.to_sql('trip', if_exists='append', schema=HYPERDRIVE_SCHEMA, con=connection, index=False)
             
-            # For this example, we'll just return a success message
-            return simple_response(200, "Ad-hoc trip created successfully", {"tripName": payload['tripName']})
+            # --- 4. Retrieve and Return All Data in a Single Response ---
+            new_trip_id_sql = text(f"""
+                SELECT trip_id FROM {HYPERDRIVE_SCHEMA}.trip
+                WHERE trip_reference = :trip_reference
+                ORDER BY created_at DESC LIMIT 1
+            """)
+            new_trip_id_df = pd.read_sql(new_trip_id_sql, con=connection, params={'trip_reference': trip_name})
+            #new_trip_id = new_trip_id_df.iloc[0]['trip_id']
+
+            new_trip_id = int(new_trip_id_df.iloc[0]['trip_id'])
+            
+            # # Use a comprehensive query to fetch all the new data
+            # final_select_sql = text(f"""
+            #     SELECT 
+            #         t.*,
+            #         ru.route_name,
+            #         json_agg(jsonb_build_object(
+            #             'loc_id', ssm.loc,
+            #             'sequence_order', ssm.sequence_order
+            #         )) as stops_data
+            #     FROM {HYPERDRIVE_SCHEMA}.trip t
+            #     INNER JOIN {HYPERDRIVE_SCHEMA}.route_mast ru ON t.route_id = ru.route_id
+            #     LEFT JOIN {HYPERDRIVE_SCHEMA}.store_sequence_mast ssm ON ru.route_id = ssm.route_id
+            #     WHERE t.trip_id = :new_trip_id
+            #     GROUP BY t.trip_id, ru.route_name
+            # """)
+            
+            # final_df = pd.read_sql(final_select_sql, con=connection, params={'new_trip_id': new_trip_id})
+            
+            # # Convert non-serializable columns and format keys
+            # final_df.columns = [snack_to_camel_case(col) for col in final_df.columns]
+            # final_df['tripDate'] = final_df['tripDate'].astype(str)
+            # final_df['createdAt'] = final_df['createdAt'].astype(str)
+            # #final_df['stopsData'] = final_df['stopsData'].apply(lambda x: json.loads(x) if x else [])
+
+            # final_response_data = final_df.to_dict("records")[0]
+            
+            return {
+                "statusCode": 200,
+                "msg": "Success",
+                "result": new_trip_id
+            }
 
     except Exception as e:
         logger.error(f"Error creating ad-hoc trip: {str(e)}")
