@@ -178,55 +178,76 @@ def handle_get_created_trips(event, claims=None):
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
 
 
-def get_available_vehicles():
+def get_available_vehicles(event):
     """
-    Retrieves a list of vehicles that are not currently assigned to an active trip.
+    Retrieves a list of all available vehicles and the vehicle
+    currently assigned to a given trip, if any.
     """
     try:
-        # Define the list of active trip statuses
-        active_statuses = ['Created', 'Intransit', 'Assigned']
+        query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
+        trip_id = int(query_params.get('tripId'))
 
-        base_sql = text(f"""
-        SELECT
-            fm.fleet_id AS value,
-            fm.vehicle_num AS label
-        FROM
-            {HYPERDRIVE_SCHEMA}.fleet_mast fm
-        WHERE
-            fm.is_active = True
-            AND NOT EXISTS (
-                SELECT 1
-                FROM {HYPERDRIVE_SCHEMA}.trip t
-                WHERE t.vehicle_id = fm.fleet_id
-                AND t.trip_status IN :active_statuses
-                AND t.is_active IS TRUE
-                AND t.trip_date >= CURRENT_DATE - 100
-            )
-        """) #Update the query accordingly before going to prod (trip_date condition, active_statuses, state_code condition)
+        active_statuses = ('Created', 'Intransit', 'Assigned')
 
-        # The params dictionary is correctly used here for the IN clause
-        params = {'active_statuses': tuple(active_statuses)}
+        # --- 1. Query for all available vehicles ---
+        available_vehicles_sql = text(f"""
+            SELECT
+                fm.fleet_id AS value,
+                fm.vehicle_num AS label
+            FROM
+                {HYPERDRIVE_SCHEMA}.fleet_mast fm
+            WHERE
+                fm.is_active = True
+                AND NOT EXISTS (
+                    SELECT 1
+                    FROM {HYPERDRIVE_SCHEMA}.trip t
+                    WHERE t.vehicle_id = fm.fleet_id
+                    AND t.trip_status IN :active_statuses
+                    AND t.is_active IS TRUE
+                    AND t.trip_date >= CURRENT_DATE - 100
+                )
+        """)
+        available_vehicles_params = {'active_statuses': tuple(active_statuses)}
 
-        logger.info(f"Executing get_available_vehicles query with params: {params}")
+        # --- 2. Query for the vehicle assigned to the specific trip ---
+        trip_assigned_vehicle_sql = text(f"""
+            SELECT
+                fm.fleet_id AS value,
+                fm.vehicle_num AS label
+            FROM
+                {HYPERDRIVE_SCHEMA}.trip t
+            INNER JOIN {HYPERDRIVE_SCHEMA}.fleet_mast fm ON t.vehicle_id = fm.fleet_id
+            WHERE
+                t.trip_id = :trip_id
+        """)
+        trip_assigned_vehicle_params = {'trip_id': trip_id}
+
+        logger.info(f"Executing vehicle queries for trip: {trip_id}")
 
         with postgres_c.begin() as connection:
-            available_vehicles_df = pd.read_sql(base_sql, con=connection, params=params)
+            available_vehicles_df = pd.read_sql(available_vehicles_sql, con=connection, params=available_vehicles_params)
+            trip_assigned_vehicle_df = pd.read_sql(trip_assigned_vehicle_sql, con=connection, params=trip_assigned_vehicle_params)
 
         available_vehicles_df.columns = [snack_to_camel_case(col) for col in available_vehicles_df.columns]
+        trip_assigned_vehicle_df.columns = [snack_to_camel_case(col) for col in trip_assigned_vehicle_df.columns]
 
-        # Convert the DataFrame to a list of dictionaries
-        response_data = available_vehicles_df.to_dict("records")
+        available_vehicles_data = available_vehicles_df.to_dict("records")
+        trip_assigned_vehicle_data = trip_assigned_vehicle_df.to_dict("records")
 
-        logger.info(f"Successfully retrieved {len(response_data)} available vehicles")
+        logger.info(f"Successfully retrieved available vehicles and assigned vehicle for trip {trip_id}")
 
         return {
             "statusCode": 200,
             "msg": "Success",
-            "result": response_data
+            "result":
+                {
+                    "availableVehicles": available_vehicles_data,
+                    "tripAssignedVehicle": trip_assigned_vehicle_data
+                }
             }
 
     except Exception as e:
-        logger.error(f"Error retrieving available vehicles: {str(e)}")
+        logger.error(f"Error retrieving vehicles for trip assignment: {str(e)}")
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
 
 
@@ -252,7 +273,7 @@ def get_vehicle_details(event):
             fm.manufac_year AS manufacturing_year,
             fm.rc_s3_file_path
         FROM
-            hyperdrive_dev.fleet_mast fm
+            {HYPERDRIVE_SCHEMA}.fleet_mast fm
         WHERE
             fm.is_active = True
             AND fm.fleet_id = :fleet_id
@@ -571,7 +592,7 @@ def mark_non_ops_trip(event):
         with postgres_c.begin() as connection:
             trip_status_check_sql = text("""
             SELECT trip_status
-            FROM hyperdrive_dev.trip t
+            FROM {HYPERDRIVE_SCHEMA}.trip t
             WHERE trip_id = :trip_id
             """)
             
@@ -585,7 +606,7 @@ def mark_non_ops_trip(event):
                 return _error_response("Trip has already Ended. Cannot mark inactive", 409)
 
             update_sql = text("""
-            UPDATE hyperdrive_dev.trip
+            UPDATE {HYPERDRIVE_SCHEMA}.trip
             SET is_active = :is_active_param
             WHERE trip_id = :trip_id_param
             """)

@@ -266,3 +266,14 @@ CHECK_LOC_IN_TRIPS={
   },
   "required": ["locCode"]
 }
+
+GET_AVAILABLE_VEHICLES={
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "tripId": {
+      "type": "number"
+    }
+  },
+  "required": ["tripId"]
+}

@@ -144,8 +144,8 @@ def main(event, context):
 
         if raw_path == '/v1/trips/vehicle_list':
             #payload = get_payload(event)
-            #validate(event=payload, schema=schemas.PRE_SIGNED_URL_POST)
-            return get_trips.get_available_vehicles()
+            validate(event=payload, schema=schemas.GET_AVAILABLE_VEHICLES)
+            return get_trips.get_available_vehicles(event)
 
         if raw_path == '/v1/trips/vehicle_details':
             query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})

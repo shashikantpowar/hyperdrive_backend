@@ -49,6 +49,9 @@ class TripsApi(Construct):
         vehicle_list_resource.add_method(
             "GET",
             trips_lambda_integration,
+            request_parameters={
+                "method.request.querystring.tripId": True
+            },
             method_responses=method_response
         )
 
