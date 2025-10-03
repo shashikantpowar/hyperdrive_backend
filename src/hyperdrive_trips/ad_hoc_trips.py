@@ -2,7 +2,7 @@ import boto3
 import json 
 from datetime import datetime
 import pandas as pd
-from sqlalchemy import text
+from sqlalchemy import text, insert, MetaData
 import logging
 from config import *
 from util import snack_to_camel_case
@@ -14,6 +14,16 @@ handler = logging.StreamHandler()
 formatter = logging.Formatter('%(asctime)s - %(levelname)s - %(message)s')
 handler.setFormatter(formatter)
 logger.addHandler(handler)
+
+# --- Correct SQLAlchemy Setup ---
+# 1. Initialize the metadata object
+metadata = MetaData()
+# 2. Reflect the tables from your database into the metadata object
+# Assumes 'postgres_c' is a valid SQLAlchemy engine
+metadata.reflect(bind=postgres_c, schema=HYPERDRIVE_SCHEMA)
+
+# You can add this line for debugging to see which tables were found
+# logger.info(f"Reflected tables: {list(metadata.tables.keys())}")
 
 def _error_response(message, status_code, detail=None):
     """Standardized error response format."""
@@ -158,6 +168,7 @@ def check_active_trips(event):
         payload = event.get('body-json', {}) or event.get('body', {})
         
         locations = payload.get('locations', [])
+        stop_codes_list = [loc.get('locCode') for loc in locations]
 
         with postgres_c.begin() as connection:
             overlapping_count_sql = text(f"""
@@ -324,19 +335,247 @@ def create_adhoc_trip(event, claims=None):
         return _error_response("Failed to create ad-hoc trip", 500, detail=str(e))
 
 
+def create_adhoc_trip_mark_non_ops_trip(event, claims=None):
+    """
+    Creates an ad-hoc trip and marks a list of other trips as non-ops,
+    all in a single, atomic transaction.
+    """
+    try:
+        payload = event.get('body-json', {}) or event.get('body', {})
+        
+        # --- 1. Get and validate payload ---
+        trip_name = payload.get('tripName')
+        locations = payload.get('locations')
+        estimated_km = payload.get('estimatedKm')
+        estimated_cost = payload.get('estimatedCost')
+        toll_cost = payload.get('tollCost')
+        trip_date = payload.get('tripDate')
+        contract_id = payload.get('contractId')
+        rate_id = payload.get('rateId')
+        vehicle_id = payload.get('vehicleId')
+        
+        create_adhoc_deactivate_trips_list = payload.get('createAdhocDeactivateTripsList', [])
+
+        # if not all([trip_name, locations, trip_date, vehicle_id]):
+        #     return _error_response("Missing required parameters.", 400)
+
+        source_loc_name = locations[0]['locName']
+        destination_loc_name = locations[-1]['locName']
+        source_loc_id = locations[0]['locCode']
+        destination_loc_id = locations[-1]['locCode']
+        
+        with postgres_c.begin() as connection:
+            # --- 2. Insert the new route (using secure SQLAlchemy insert) ---
+            route_insert_stmt = insert(
+                metadata.tables[f'{HYPERDRIVE_SCHEMA}.route_mast']
+            ).values(
+                route_name=f"Ad-Hoc - {source_loc_name} to {destination_loc_name}",
+                source_loc=source_loc_id,
+                sink_dest=destination_loc_id,
+                toll_cost=toll_cost,
+                est_km=estimated_km,
+                est_cost=estimated_cost,
+                contract_id=contract_id,
+                is_adhoc=True
+            ).returning(metadata.tables[f'{HYPERDRIVE_SCHEMA}.route_mast'].c.route_id)
+            
+            result = connection.execute(route_insert_stmt).scalar()
+            new_route_id = int(result)
+
+            # --- 3. Insert all stops ---
+            store_sequence_records = [
+                {'route_id': new_route_id, 'loc': loc['locCode'], 'sequence_order': i + 1}
+                for i, loc in enumerate(locations)
+            ]
+            connection.execute(
+                insert(metadata.tables[f'{HYPERDRIVE_SCHEMA}.store_sequence_mast']),
+                store_sequence_records
+            )
+
+            # --- 4. Insert the new trip ---
+            trip_insert_stmt = insert(
+                metadata.tables[f'{HYPERDRIVE_SCHEMA}.trip']
+            ).values(
+                trip_reference=trip_name,
+                route_id=new_route_id,
+                vehicle_id=vehicle_id,
+                rate_id=rate_id,
+                trip_date=trip_date,
+                is_adhoc=True,
+                trip_status='Created'
+            ).returning(metadata.tables[f'{HYPERDRIVE_SCHEMA}.trip'].c.trip_id)
+
+            result = connection.execute(trip_insert_stmt).scalar()
+            new_trip_id = int(result)
+            
+            # --- 5. Deactivate the overlapping trips ---
+            if create_adhoc_deactivate_trips_list:
+                deactivate_trips_sql = text(f"""
+                    UPDATE {HYPERDRIVE_SCHEMA}.trip
+                    SET is_active = False, trip_status = 'Cancelled'
+                    WHERE trip_id IN :trip_ids
+                    AND is_active IS TRUE
+                """)
+                connection.execute(deactivate_trips_sql, {'trip_ids': tuple(create_adhoc_deactivate_trips_list)})
+            
+            # --- 6. Fetch the newly created record for the response ---
+            final_select_sql = text(f"""
+                SELECT
+                    t.trip_id,
+                    t.trip_reference,
+                    t.trip_date,
+                    t.trip_status
+                FROM {HYPERDRIVE_SCHEMA}.trip t
+                WHERE t.trip_id = :trip_id
+            """)
+            final_df = pd.read_sql(final_select_sql, con=connection, params={'trip_id': new_trip_id})
+            
+            final_df.columns = [snack_to_camel_case(col) for col in final_df.columns]
+            final_df['tripDate'] = final_df['tripDate'].astype(str)
+            final_response_data = final_df.to_dict("records")[0]
+            
+            return {
+                "statusCode": 200,
+                "msg": "Success",
+                "result": final_response_data
+            }
+
+    except Exception as e:
+        logger.error(f"Error creating ad-hoc trip: {str(e)}")
+        return _error_response("Failed to create ad-hoc trip", 500, detail=str(e))
+
+
+def create_adhoc_trip_mark_non_ops_stores(event, claims=None):
+    """
+    Creates an ad-hoc trip and marks a list of overlapping stops in other trips as non-ops,
+    all in a single, atomic transaction.
+    """
+    try:
+        payload = event.get('body-json', {}) or event.get('body', {})
+        
+        # --- 1. Get and validate payload ---
+        trip_name = payload.get('tripName')
+        locations = payload.get('locations')
+        stops_to_mark_non_ops = payload.get('stopsToMarkNonOps')
+        estimated_km = payload.get('estimatedKm')
+        estimated_cost = payload.get('estimatedCost')
+        toll_cost = payload.get('tollCost')
+        trip_date = payload.get('tripDate')
+        contract_id = payload.get('contractId')
+        rate_id = payload.get('rateId')
+        vehicle_id = payload.get('vehicleId')
+        
+        create_adhoc_deactivate_trips_list = payload.get('createAdhocDeactivateTripsList', [])
+
+        # if not all([trip_name, locations, trip_date, vehicle_id]):
+        #     return _error_response("Missing required parameters.", 400)
+
+        source_loc_name = locations[0]['locName']
+        destination_loc_name = locations[-1]['locName']
+        source_loc_id = locations[0]['locCode']
+        destination_loc_id = locations[-1]['locCode']
+        
+        with postgres_c.begin() as connection:
+            # --- 2. Insert the new route (using secure SQLAlchemy insert) ---
+            route_insert_stmt = insert(
+                metadata.tables[f'{HYPERDRIVE_SCHEMA}.route_mast']
+            ).values(
+                route_name=f"Ad-Hoc - {source_loc_name} to {destination_loc_name}",
+                source_loc=source_loc_id,
+                sink_dest=destination_loc_id,
+                toll_cost=toll_cost,
+                est_km=estimated_km,
+                est_cost=estimated_cost,
+                contract_id=contract_id,
+                is_adhoc=True
+            ).returning(metadata.tables[f'{HYPERDRIVE_SCHEMA}.route_mast'].c.route_id)
+            
+            result = connection.execute(route_insert_stmt).scalar()
+            new_route_id = int(result)
+
+            # --- 3. Insert all stops ---
+            store_sequence_records = [
+                {'route_id': new_route_id, 'loc': loc['locCode'], 'sequence_order': i + 1}
+                for i, loc in enumerate(locations)
+            ]
+            connection.execute(
+                insert(metadata.tables[f'{HYPERDRIVE_SCHEMA}.store_sequence_mast']),
+                store_sequence_records
+            )
+
+            # --- 4. Insert the new trip ---
+            trip_insert_stmt = insert(
+                metadata.tables[f'{HYPERDRIVE_SCHEMA}.trip']
+            ).values(
+                trip_reference=trip_name,
+                route_id=new_route_id,
+                vehicle_id=vehicle_id,
+                rate_id=rate_id,
+                trip_date=trip_date,
+                is_adhoc=True,
+                trip_status='Created'
+            ).returning(metadata.tables[f'{HYPERDRIVE_SCHEMA}.trip'].c.trip_id)
+
+            result = connection.execute(trip_insert_stmt).scalar()
+            new_trip_id = int(result)
+            
+            # --- 5. Deactivate the overlapping stops in given trips ---
+            store_non_ops_records = [
+                {'trip_id': loc['tripId'], 'sequence_id': loc['sequenceId'], 'store_id': loc['storeId']}
+                for i, loc in enumerate(stops_to_mark_non_ops)
+            ]
+            connection.execute(
+                insert(metadata.tables[f'{HYPERDRIVE_SCHEMA}.store_nonops']),
+                store_non_ops_records
+            )
+            
+            # --- 6. Fetch the newly created record for the response ---
+            final_select_sql = text(f"""
+                SELECT
+                    t.trip_id,
+                    t.trip_reference,
+                    t.trip_date,
+                    t.trip_status
+                FROM {HYPERDRIVE_SCHEMA}.trip t
+                WHERE t.trip_id = :trip_id
+            """)
+            final_df = pd.read_sql(final_select_sql, con=connection, params={'trip_id': new_trip_id})
+            
+            final_df.columns = [snack_to_camel_case(col) for col in final_df.columns]
+            final_df['tripDate'] = final_df['tripDate'].astype(str)
+            final_response_data = final_df.to_dict("records")[0]
+            
+            return {
+                "statusCode": 200,
+                "msg": "Success",
+                "result": final_response_data
+            }
+
+    except Exception as e:
+        logger.error(f"Error creating ad-hoc trip: {str(e)}")
+        return _error_response("Failed to create ad-hoc trip", 500, detail=str(e))
+
+
 def handle_ad_hoc_trip_create(event, claims=None):
     try:
-        #payload = get_payload(event)
         payload = event.get('body-json', {}) or event.get('body', {})
+        force_create = payload.get('forceCreate')
 
-        check_active_trips_flag = payload.get('checkActiveTripsFlag')
-
-        if check_active_trips_flag:
-            return check_active_trips(event)
+        overlapping_info = check_active_trips(event)
+        if overlapping_info["result"]["overlappingTripsCount"] > 0 and not force_create:
+            return {
+                "statusCode": 409,
+                "msg": "Conflict",
+                "result": overlapping_info
+            }
         else:
-            return create_adhoc_trip(event)
-
-
+            create_adhoc_deactivate_trips = payload.get('createAdhocDeactivateTrips')
+            if create_adhoc_deactivate_trips and force_create:
+                return create_adhoc_trip_mark_non_ops_trip(event)
+            elif not create_adhoc_deactivate_trips and force_create:
+                return create_adhoc_trip_mark_non_ops_stores(event)
+            else:
+                return create_adhoc_trip(event)
     except Exception as e:
         logger.error(f"Error creating ad-hoc trip: {str(e)}")
         return _error_response("Failed to create ad-hoc trip", 500, detail=str(e))

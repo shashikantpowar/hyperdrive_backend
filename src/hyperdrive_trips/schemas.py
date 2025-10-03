@@ -239,8 +239,42 @@ CREATE_AD_HOC_TRIP={
     "estimatedTime": {
       "type": "string"
     },
-    "checkActiveTripsFlag": {
+    "createAdhocDeactivateTrips":
+    {
       "type": "boolean"
+    },
+    "forceCreate":
+    {
+      "type": "boolean"
+    },
+    "createAdhocDeactivateTripsList":
+    {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      }
+    },
+    "stopsToMarkNonOps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "tripId",
+          "sequenceId",
+          "storeId"
+        ],
+        "properties": {
+          "tripId": {
+            "type": "integer"
+          },
+          "sequenceId": {
+            "type": "integer"
+          },
+          "storeId": {
+            "type": "integer"
+          }
+        }
+      }
     }
   },
   "required": [
@@ -252,7 +286,8 @@ CREATE_AD_HOC_TRIP={
     "contractId",
     "rateId",
     "vehicleId",
-    "checkActiveTripsFlag"
+    "createAdhocDeactivateTrips",
+    "forceCreate"
   ]
 }
 
