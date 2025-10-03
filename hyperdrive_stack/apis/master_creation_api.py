@@ -19,56 +19,12 @@ class MasterCreationApi(Construct):
 
         version = api_v1_resource
         
-        module1 = version.add_resource("module1")
-        module1_path1 = module1.add_resource("path1")
-        module1_path1.add_method(
-            "GET",
-            master_lambda_integration,
-            request_validator=request_validator,
-            request_parameters={"method.request.querystring.param1": True, "method.request.querystring.param2": True},
-            method_responses=method_response
-        )
-        module1_path1.add_method(
+        contract = version.add_resource("contract")
+        contract_create = contract.add_resource("create")
+        contract_create.add_method(
             "POST",
             master_lambda_integration,
             request_validator=request_validator,
-            request_models={"application/json": models["post_v1"]},  # Use cached models
-            method_responses=method_response
-        )
-        
-        module2 = version.add_resource("module2")
-        module2_path2 = module2.add_resource("path2")
-        module2_path2.add_method(
-            "GET",
-            master_lambda_integration,
-            request_validator=request_validator,
-            request_parameters={"method.request.querystring.param1": True, "method.request.querystring.param2": True},
-            method_responses=method_response
-        )
-        module2_path2.add_method(
-            "POST",
-            master_lambda_integration,
-            request_validator=request_validator,
-            request_models={"application/json": models["post_v1"]},  # Use cached models
-            method_responses=method_response
-        )
-
-        module3 = version.add_resource("module3")
-        module3_pathA = module3.add_resource("pathA")
-        module3_pathA.add_method(
-            "GET",
-            master_lambda_integration,
-            request_validator=request_validator,
-            request_parameters={"method.request.querystring.startDate": True, "method.request.querystring.endDate": True, "method.request.querystring.limit": False},
-            method_responses=method_response
-        )
-
-        module4 = version.add_resource("module4")
-        module4_pathB = module4.add_resource("pathB")
-        module4_pathB.add_method(
-            "POST",
-            master_lambda_integration,
-            request_validator=request_validator,
-            request_models={"application/json": models["post_v2"]},  # Use cached models
+            request_models={"application/json": models["post_v1"]},
             method_responses=method_response
         )
