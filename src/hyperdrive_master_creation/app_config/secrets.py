@@ -1,0 +1,63 @@
+import base64
+import boto3
+import json
+import logging
+import os
+from botocore.exceptions import ClientError
+from pathlib import Path
+
+def create_sso_session():
+    boto3.setup_default_session(profile_name='Tech_L1@SSOAccess-174241535978')
+    sts = boto3.client('sts')
+    try:
+        assumed_role = sts.assume_role(
+            RoleArn='arn:aws:iam::174241535978:role/OMNI_UAT_V2',
+            RoleSessionName='omni-access'
+        )
+        new_session = boto3.Session(aws_access_key_id=assumed_role['Credentials']['AccessKeyId'],
+                      aws_secret_access_key=assumed_role['Credentials']['SecretAccessKey'],
+                      aws_session_token=assumed_role['Credentials']['SessionToken'])        
+    except ClientError as e:
+        print("\nError assuming role:")
+        print(json.dumps(e.response['Error'], indent=2))
+        new_session = None
+    return new_session
+
+
+class Settings():
+    # Environment variables
+    SECRET_NAME = os.environ.get("SECRET_NAME", "hyperdrive_uat")
+    SCHEMA = os.environ.get("SCHEMA", "hyperdrive_dev")
+    AWS_REGION = os.environ.get("REGION", "ap-south-1")
+    LOG_LEVEL = int(os.environ.get("LOG_LEVEL", "20"))
+    ENV = os.environ.get("ENV", "local")
+
+    logger = logging.getLogger(__name__)
+    logger.setLevel(LOG_LEVEL)
+
+    # Secret variables.
+    if ENV != "local":
+        session = boto3.session.Session()
+    else:
+        session = create_sso_session()
+    
+    secret_client = session.client(
+        service_name="secretsmanager", region_name=AWS_REGION
+    )
+    secret = secret_client.get_secret_value(SecretId=SECRET_NAME)
+    if "SecretString" in secret:
+        credentials_str = secret["SecretString"]
+    else:
+        credentials_str = base64.b64decode(secret["SecretBinary"])
+    credentials = json.loads(credentials_str)
+    print("🐍 File: app_config/secrets.py | Line: 53 | Settings ~ credentials",credentials)
+
+    DB_USER = credentials["DB_USER"]
+    DB_PASS = credentials["DB_PASS"]
+    DB_HOST = credentials["DB_HOST"]
+    DB_PORT = credentials["DB_PORT"]
+    DB_NAME = credentials["DB_NAME"]
+    MASTER_SCHEMA = "master"
+    OPEN_AI_KEY = credentials["OPENAI_API_KEY"]
+
+secrets = Settings()
