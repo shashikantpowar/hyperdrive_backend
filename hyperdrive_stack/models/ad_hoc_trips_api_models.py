@@ -13,7 +13,7 @@ def ad_hoc_trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
         content_type="application/json",
         schema=apigw.JsonSchema(
             type=apigw.JsonSchemaType.OBJECT,
-            required=["tripName", "locations", "tripDate", "vehicleId", "checkActiveTripsFlag"],
+            required=["tripName", "locations", "tripDate", "vehicleId", "createAdhocDeactivateTrips", "forceCreate", "stopsToMarkNonOps", "createAdhocDeactivateTripsList"],
             properties={
                 "tripName": apigw.JsonSchema(
                     type=apigw.JsonSchemaType.STRING,
@@ -63,8 +63,35 @@ def ad_hoc_trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
                 "estimatedTime": apigw.JsonSchema(
                     type=apigw.JsonSchemaType.STRING
                 ),
-                "checkActiveTripsFlag": apigw.JsonSchema(
+                "createAdhocDeactivateTrips": apigw.JsonSchema(
                     type=apigw.JsonSchemaType.BOOLEAN
+                ),
+                "forceCreate": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.BOOLEAN
+                ),
+                "createAdhocDeactivateTripsList": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.ARRAY,
+                    items=apigw.JsonSchema(
+                        type=apigw.JsonSchemaType.INTEGER
+                    )
+                ),
+                "stopsToMarkNonOps": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.ARRAY,
+                    items=apigw.JsonSchema(
+                        type=apigw.JsonSchemaType.OBJECT,
+                        required=["tripId", "sequenceId", "storeId"],
+                        properties={
+                            "tripId": apigw.JsonSchema(
+                                type=apigw.JsonSchemaType.INTEGER
+                            ),
+                            "sequenceId": apigw.JsonSchema(
+                                type=apigw.JsonSchemaType.INTEGER
+                            ),
+                            "storeId": apigw.JsonSchema(
+                                type=apigw.JsonSchemaType.INTEGER
+                            )
+                        }
+                    )
                 )
             }
         )
