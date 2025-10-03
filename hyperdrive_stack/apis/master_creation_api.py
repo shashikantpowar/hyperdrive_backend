@@ -25,6 +25,6 @@ class MasterCreationApi(Construct):
             "POST",
             master_lambda_integration,
             request_validator=request_validator,
-            request_models={"application/json": models["post_v1"]},
+            request_models={"application/json": models["contract_create_model"]},
             method_responses=method_response
         )
