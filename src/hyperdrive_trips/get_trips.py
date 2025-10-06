@@ -829,7 +829,10 @@ def get_trip_vehicle_details(event):
             'gpsDeviceId': raw_data['gps_device_id'],
             'manufacturingYear': str(raw_data['manufacturing_year']),
             'hasRC': bool(raw_data['rc_s3_file_path']),
-            'rcFilePath': raw_data['rc_s3_file_path']
+            'rcFilePath': raw_data['rc_s3_file_path'],
+            'eWayBill': raw_data['e_way_bill'],
+            'taxInvoice': raw_data['tax_invoice'],
+            'deliveryChallan': raw_data['delivery_challan']
         }
 
         logger.info(f"Successfully retrieved details for trip_id: {trip_id}")
