@@ -364,7 +364,7 @@ def get_trip_route(event):
             dl.latitude AS sink_loc_latitude,
             dl.longitude AS sink_loc_longitude,
             ru.est_km,
-            ru.frequency,
+            COALESCE(ru.frequency, 'ONCE') AS frequency,
             ru.toll_cost,
             ru.effective_from,
             (
