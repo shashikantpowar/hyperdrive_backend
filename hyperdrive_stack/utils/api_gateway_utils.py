@@ -67,7 +67,8 @@ def create_non_proxy_integration(scope: Construct, rest_api: apigw.RestApi, lamb
     "resource-id" : "$context.resourceId",
     "resource-path" : "$context.resourcePath"
     }
-}'''
+}''',
+            "multipart/form-data": "$input.body"
         },
     )
 
