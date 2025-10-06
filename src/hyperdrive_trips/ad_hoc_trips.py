@@ -3,6 +3,7 @@ import json
 from datetime import datetime
 import pandas as pd
 from sqlalchemy import text, insert, MetaData
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 import logging
 from config import *
 from util import snack_to_camel_case
@@ -524,10 +525,15 @@ def create_adhoc_trip_mark_non_ops_stores(event, claims=None):
                 {'trip_id': loc['tripId'], 'sequence_id': loc['sequenceId'], 'store_id': loc['storeId']}
                 for i, loc in enumerate(stops_to_mark_non_ops)
             ]
-            connection.execute(
-                insert(metadata.tables[f'{HYPERDRIVE_SCHEMA}.store_nonops']),
-                store_non_ops_records
+
+            store_nonops_table = metadata.tables[f'{HYPERDRIVE_SCHEMA}.store_nonops']
+
+            upsert_stmt = pg_insert(store_nonops_table).values(store_non_ops_records)
+            upsert_stmt = upsert_stmt.on_conflict_do_nothing(
+                index_elements=['trip_id', 'sequence_id', 'store_id']
             )
+
+            connection.execute(upsert_stmt)
             
             # --- 6. Fetch the newly created record for the response ---
             final_select_sql = text(f"""

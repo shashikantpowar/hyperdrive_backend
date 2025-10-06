@@ -259,7 +259,7 @@ def get_vehicle_details(event):
         query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
         fleet_id = int(query_params.get('fleet_id'))
 
-        base_sql = text("""
+        base_sql = text(f"""
         SELECT
             fm.vehicle_num AS license_plate,
             fm.vehicle_type,
@@ -590,7 +590,7 @@ def mark_non_ops_trip(event):
         is_active = payload.get('isActive')
 
         with postgres_c.begin() as connection:
-            trip_status_check_sql = text("""
+            trip_status_check_sql = text(f"""
             SELECT trip_status
             FROM {HYPERDRIVE_SCHEMA}.trip t
             WHERE trip_id = :trip_id
@@ -605,7 +605,7 @@ def mark_non_ops_trip(event):
             if current_status == 'Ended':
                 return _error_response("Trip has already Ended. Cannot mark inactive", 409)
 
-            update_sql = text("""
+            update_sql = text(f"""
             UPDATE {HYPERDRIVE_SCHEMA}.trip
             SET is_active = :is_active_param
             WHERE trip_id = :trip_id_param
