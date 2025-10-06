@@ -246,7 +246,7 @@ def main(event, context):
             params = {
             "tripId": int(query_params.get("tripId"))
             }
-            validate(event=params, schema=schemas.VEHICLE_DETAILS)
+            validate(event=params, schema=schemas.GET_AVAILABLE_VEHICLES)
             return get_trips.get_trip_vehicle_details(event)
 
         else:
