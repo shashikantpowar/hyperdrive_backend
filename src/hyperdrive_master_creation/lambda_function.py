@@ -2,7 +2,6 @@ import importlib
 import json
 import logging
 import os
-from aws_lambda_powertools.utilities.validation import SchemaValidationError
 from app_config.secrets import secrets
 from utils.constants import TOKEN_EXPIRED,INVALID_TOKEN,SOMETHING_WENT_WRONG
 from utils.helper import camel_to_snake_case, validate_schema, error_response
@@ -22,7 +21,6 @@ def main(event, context=None):
     """
     logger.info(event)
     try:
-
         headers = event.get('headers', {})
         token = headers.get('authorization') or headers.get('Authorization', '')
 
@@ -32,19 +30,14 @@ def main(event, context=None):
 
         payload = json.loads(event.get("body", "{}"))
         params = event.get("queryStringParameters", {})
-        data = validate_schema(payload or params, f"{fun_name}_INPUT")
 
         module_name = HANDLER_MAP.get(fun_name)
         module = importlib.import_module(module_name)
 
-        response = getattr(module, fun_name)(payload=data, token_data=None, params=data)
+        response = getattr(module, fun_name)(payload=payload, token_data=None, params=params)
         logger.info(response)
 
         return response
-
-    except SchemaValidationError as err:
-        logger.exception(err)
-        return error_response(str(err))
     except Exception as err:
         logger.exception(err)
         return error_response(SOMETHING_WENT_WRONG)
