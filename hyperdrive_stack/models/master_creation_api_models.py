@@ -17,9 +17,8 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
                 "vendorId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
                 "freightMethod": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, enum=["FR", "PKM", "MGPKM"]),
                 "contractDetails": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
-                "effectiveFrom": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING,format="date-time"),
-                "effectiveTo": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING,format="date-time"),
-                "attachment": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING,format="binary")                
+                "effectiveFrom": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING,format="date"),
+                "effectiveTo": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING,format="date")
             }
         )
     )
