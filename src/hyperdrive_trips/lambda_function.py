@@ -154,6 +154,22 @@ def main(event, context):
             }
             validate(event=params, schema=schemas.VEHICLE_DETAILS)
             return get_trips.get_vehicle_details(event)
+        
+        if raw_path == '/v1/trips/rate_details':
+            query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
+            params = {
+            "rateId": int(query_params.get("rateId"))
+            }
+            validate(event=params, schema=schemas.RATE_DETAILS)
+            return get_trips.get_rate_details(event)
+        
+        if raw_path == '/v1/trips/route_details':
+            query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
+            params = {
+            "routeId": int(query_params.get("routeId"))
+            }
+            validate(event=params, schema=schemas.ROUTE_DETAILS)
+            return get_trips.get_route_details(event)
 
         if raw_path == '/v1/trips/trip_route':
             query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})

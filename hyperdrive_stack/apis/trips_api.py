@@ -96,3 +96,25 @@ class TripsApi(Construct):
             request_models={"application/json": assign_vehicle_model},
             method_responses=method_response
         )
+
+        route_details_resource = trips_resource.add_resource("route_details")
+        route_details_resource.add_method(
+            "GET",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            request_parameters={
+                "method.request.querystring.routeId": True
+            },
+            method_responses=method_response
+        )
+
+        rate_details_resource = trips_resource.add_resource("rate_details")
+        rate_details_resource.add_method(
+            "GET",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            request_parameters={
+                "method.request.querystring.rateId": True
+            },
+            method_responses=method_response
+        )
