@@ -632,3 +632,105 @@ def mark_non_ops_trip(event):
     except Exception as e:
         logger.error(f"Error marking non-ops for trip: {str(e)}")
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
+    
+def get_route_details(event):
+    """
+    Retrieves the details of a route in a specific, formatted response.
+    """
+    try:
+        query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
+        route_id = int(query_params.get('routeId'))
+
+        base_sql = text(f"""
+        SELECT
+			rm.route_id,
+			rm.route_name,
+			l.dc_city,
+			rm.source_loc,
+			rm.est_km,
+			rm.toll_cost,
+			rm.frequency,
+			rm.effective_from
+        FROM
+            {HYPERDRIVE_SCHEMA}.route_mast rm
+        LEFT JOIN master.loc l on rm.source_loc = l.loc
+        WHERE
+            rm.is_active = True
+            AND rm.route_id = :route_id
+        """)
+
+        params = {'route_id': route_id}
+        logger.info(f"Executing get_vehicle_details query for route_id: {route_id}")
+
+        with postgres_c.begin() as connection:
+            vehicle_details_df = pd.read_sql(base_sql, con=connection, params=params)
+
+        if vehicle_details_df.empty:
+            logger.warning(f"No vehicle found for route_id: {route_id}")
+            return _error_response("Vehicle not found", 404, detail=f"No vehicle found with ID {route_id}")
+
+        # Process the single record
+        response_data = vehicle_details_df.to_dict("records")[0]
+
+        logger.info(f"Successfully retrieved details for route_id: {route_id}")
+
+        return {
+            "statusCode": 200,
+            "msg": "Success",
+            "result": response_data
+            }
+
+    except Exception as e:
+        logger.error(f"Error retrieving vehicle details for route_id {route_id}: {str(e)}")
+        return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
+    
+
+def get_rate_details(event):
+    """
+    Retrieves the details of a rate in a specific, formatted response.
+    """
+    try:
+        query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
+        rate_id = int(query_params.get('rateId'))
+
+        base_sql = text(f"""
+        SELECT
+			r.rate_id,
+			r.per_km_rate,
+			r.vehicle_type_primary,
+			r.vehicle_type_alternate,
+			r.mg_amount,
+			r.min_guarantee_km,
+			r.trip_rate,
+			r.effective_from,
+			r.effective_to,
+			r.waiting_charge_per_hour
+		FROM
+            {HYPERDRIVE_SCHEMA}.rate_mast r
+            AND r.rate_id = :rate_id
+        """)
+
+        params = {'rate_id': rate_id}
+        logger.info(f"Executing get_rate_details query for rate_id: {rate_id}")
+
+        with postgres_c.begin() as connection:
+            rate_details_df = pd.read_sql(base_sql, con=connection, params=params)
+
+        if rate_details_df.empty:
+            logger.warning(f"No rate found for rate_id: {rate_id}")
+            return _error_response("Rate not found", 404, detail=f"No rate found with ID {rate_id}")
+
+        # Process the single record
+        response_data = rate_details_df.to_dict("records")[0]
+
+        logger.info(f"Successfully retrieved details for rate_id: {rate_id}")
+
+        return {
+            "statusCode": 200,
+            "msg": "Success",
+            "result": response_data
+            }
+
+    except Exception as e:
+        logger.error(f"Error retrieving rate details for rate_id {rate_id}: {str(e)}")
+        return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")

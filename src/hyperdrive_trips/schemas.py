@@ -90,6 +90,28 @@ VEHICLE_DETAILS={
   "required": [ "fleet_id"]
 }
 
+RATE_DETAILS={
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "rateId": {
+      "type": "number"
+    }
+  },
+  "required": [ "rateId"]
+}
+
+ROUTE_DETAILS={
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "routeId": {
+      "type": "number"
+    }
+  },
+  "required": [ "routeId"]
+}
+
 MARK_NON_OPS_ROUTE={
   "$schema": "http://json-schema.org/draft-07/schema#",
   "type": "object",
