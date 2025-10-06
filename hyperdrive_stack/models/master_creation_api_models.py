@@ -5,11 +5,11 @@ from constructs import Construct
 
 def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
     """Defines and returns all API Gateway request models."""
-        
+
     contract_create_model = apigw.Model(
         scope, "ContractCreateModel",
         rest_api=rest_api,
-        content_type="application/json",
+        content_type="appplication/json",
         schema=apigw.JsonSchema(
             type=apigw.JsonSchemaType.OBJECT,
             required=["vendorId", "freightMethod", "effectiveFrom", "effectiveTo" ],
