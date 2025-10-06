@@ -24,7 +24,5 @@ class MasterCreationApi(Construct):
         contract_create.add_method(
             "POST",
             master_lambda_integration,
-            request_validator=request_validator,
-            request_models={"multipart/form-data": models["contract_create_model"]},
             method_responses=method_response
         )
