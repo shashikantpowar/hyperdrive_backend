@@ -37,15 +37,15 @@ def _error_response(message, status_code, detail=None):
 
 def get_locs():
     """
-    Retrieves a list of active locations from the master.locCode table.
+    Retrieves a list of active locations from the master.loc table.
     """
     try:
         loc_sql = text("""
         SELECT
-            l.locCode AS loc_code,
+            l.loc AS loc_code,
             l.loc_name AS loc_name
         FROM
-            master.locCode l
+            master.loc l
         WHERE
             l.close_date IS NULL 
             AND l.inactive_date IS NULL 
@@ -115,11 +115,23 @@ def get_contracts():
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
 
 
-def get_rates():
+def get_rates(event):
     """
     Retrieves a list of active freight rates.
+    The function now handles an optional contract_id filter.
     """
+    query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
+    contract_id = query_params.get('contractId')
     try:
+        where_clauses = ["cm.is_active IS TRUE"]
+        params = {}
+
+        if contract_id:
+            where_clauses.append("cm.contract_id = :contract_id")
+            params['contract_id'] = int(contract_id)
+
+        where_clause_str = " AND ".join(where_clauses)
+
         rate_sql = text(f"""
         SELECT
             rm.rate_id,
@@ -136,16 +148,15 @@ def get_rates():
         INNER JOIN {HYPERDRIVE_SCHEMA}.contract_mast cm ON cm.contract_id=rm.contract_id
         LEFT JOIN master.supplier supp ON cm.vendor_id=supp.supplier
         WHERE
-            cm.is_active IS TRUE
-        """) 
+            {where_clause_str}
+        """)
 
-        logger.info("Executing rates retrieval query.")
+        logger.info(f"Executing rates retrieval query with params: {params}")
 
         with postgres_c.begin() as connection:
-            rates_df = pd.read_sql(rate_sql, con=connection)
+            rates_df = pd.read_sql(rate_sql, con=connection, params=params)
 
         rates_df.columns = [snack_to_camel_case(col) for col in rates_df.columns]
-
         response_data = rates_df.to_dict("records")
 
         logger.info(f"Successfully retrieved {len(response_data)} rates")
@@ -159,6 +170,7 @@ def get_rates():
     except Exception as e:
         logger.error(f"Error retrieving rates: {str(e)}")
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
+
     
 def check_active_trips(event):
     """

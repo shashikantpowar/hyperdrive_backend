@@ -219,8 +219,7 @@ def main(event, context):
 
         if raw_path == '/v1/ad_hoc_trips/rates':
             #payload = get_payload(event)
-            #validate(event=payload, schema=schemas.ASSIGN_VEHICLE)
-            return ad_hoc_trips.get_rates()
+            return ad_hoc_trips.get_rates(event)
 
         if raw_path == '/v1/ad_hoc_trips/vehicles':
             #payload = get_payload(event)
