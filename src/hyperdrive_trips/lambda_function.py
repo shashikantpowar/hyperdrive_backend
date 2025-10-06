@@ -144,7 +144,7 @@ def main(event, context):
 
         if raw_path == '/v1/trips/vehicle_list':
             #payload = get_payload(event)
-            validate(event=payload, schema=schemas.GET_AVAILABLE_VEHICLES)
+            #validate(event=payload, schema=schemas.GET_AVAILABLE_VEHICLES)
             return get_trips.get_available_vehicles(event)
 
         if raw_path == '/v1/trips/vehicle_details':
