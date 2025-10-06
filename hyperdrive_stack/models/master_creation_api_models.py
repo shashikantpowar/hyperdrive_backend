@@ -9,7 +9,7 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
     contract_create_model = apigw.Model(
         scope, "ContractCreateModel",
         rest_api=rest_api,
-        content_type="multipart/form-data",
+        content_type="application/json",
         schema=apigw.JsonSchema(
             type=apigw.JsonSchemaType.OBJECT,
             required=["vendorId", "freightMethod", "effectiveFrom", "effectiveTo" ],
