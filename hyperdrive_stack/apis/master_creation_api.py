@@ -21,12 +21,26 @@ class MasterCreationApi(Construct):
         
         contract = version.add_resource("contract")
         contract_create = contract.add_resource("create")
+
         contract_create.add_method(
             "POST",
             master_lambda_integration,
-            method_responses=method_response,
-            request_models={
-                "application/json": models["contract_create_model"]
-            },
-            request_validator=request_validator            
-        )
+            method_responses=create_method_response(),
+            # IMPORTANT: no request_models here
+            request_validator=apigw.RequestValidator(
+                self, "HyperdriveNoBodyValidator",
+                rest_api=rest_api,
+                request_validator_name="hyperdrive-no-body-validator",
+                validate_request_body=False,
+                validate_request_parameters=True
+            ),
+        )        
+        # contract_create.add_method(
+        #     "POST",
+        #     master_lambda_integration,
+        #     method_responses=method_response,
+        #     request_models={
+        #         "application/json": models["contract_create_model"]
+        #     },
+        #     request_validator=request_validator            
+        # )
