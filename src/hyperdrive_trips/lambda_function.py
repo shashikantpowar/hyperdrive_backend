@@ -240,6 +240,14 @@ def main(event, context):
             payload = get_payload(event)
             validate(event=payload, schema=schemas.CREATE_AD_HOC_TRIP)
             return ad_hoc_trips.handle_ad_hoc_trip_create(event)
+        
+        if raw_path == '/v1/trips/get_trip_vehicle_details':
+            query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
+            params = {
+            "tripId": int(query_params.get("tripId"))
+            }
+            validate(event=params, schema=schemas.VEHICLE_DETAILS)
+            return get_trips.get_trip_vehicle_details(event)
 
         else:
             return response(404, "Endpoint not found", "error")

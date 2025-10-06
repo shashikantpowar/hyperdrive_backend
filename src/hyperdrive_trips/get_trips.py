@@ -769,3 +769,77 @@ def get_rate_details(event):
     except Exception as e:
         logger.error(f"Error retrieving rate details for rate_id {locals().get('rate_id')}: {str(e)}")
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
+
+
+def get_trip_vehicle_details(event):
+    """
+    Retrieves the details of a single vehicle assigned to a trip in a specific, formatted response.
+    """
+    try:
+        query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
+        trip_id = int(query_params.get('tripId'))
+
+        base_sql = text(f"""
+        SELECT
+            fm.vehicle_num AS license_plate,
+            fm.vehicle_type,
+            fm.payload_wt,
+            fm.payload_vol,
+            fm.length_ft,
+            fm.width_ft,
+            fm.height_ft,
+            fm.gps_provider AS gps_vendor,
+            fm.gps_device_number AS gps_device_id,
+            fm.manufac_year AS manufacturing_year,
+            fm.rc_s3_file_path,
+            t.e_way_bill,
+            t.tax_invoice,
+            t.delivery_challan
+        FROM
+            {HYPERDRIVE_SCHEMA}.fleet_mast fm
+        LEFT JOIN {HYPERDRIVE_SCHEMA}.trip t ON fm.fleet_id = t.vehicle_id
+        WHERE
+            fm.is_active = True
+            AND t.trip_id = :trip_id
+            AND t.is_active IS TRUE
+            --AND t.created_at > CURRENT_DATE - 2 
+        """) 
+
+        params = {'trip_id': trip_id}
+        logger.info(f"Executing get_trip_vehicle_details query for trip_id: {trip_id}")
+
+        with postgres_c.begin() as connection:
+            vehicle_details_df = pd.read_sql(base_sql, con=connection, params=params)
+
+        if vehicle_details_df.empty:
+            logger.warning(f"No vehicle found for trip_id: {trip_id}")
+            return _error_response("Vehicle not found", 404, detail=f"No vehicle found for trip_id: {trip_id}")
+
+        # Process the single record
+        raw_data = vehicle_details_df.to_dict("records")[0]
+
+        # --- Format the data to match the desired output ---
+        response_data = {
+            'licensePlate': raw_data['license_plate'],
+            'vehicleType': raw_data['vehicle_type'],
+            'payload': f"{raw_data['payload_wt']} metric ton",
+            'dimensions': f"{raw_data['length_ft']}ft x {raw_data['width_ft']}ft x {raw_data['height_ft']}ft",
+            'volume': f"{raw_data['payload_vol']} CFT",
+            'gpsVendor': raw_data['gps_vendor'],
+            'gpsDeviceId': raw_data['gps_device_id'],
+            'manufacturingYear': str(raw_data['manufacturing_year']),
+            'hasRC': bool(raw_data['rc_s3_file_path']),
+            'rcFilePath': raw_data['rc_s3_file_path']
+        }
+
+        logger.info(f"Successfully retrieved details for trip_id: {trip_id}")
+
+        return {
+            "statusCode": 200,
+            "msg": "Success",
+            "result": response_data
+            }
+
+    except Exception as e:
+        logger.error(f"Error retrieving vehicle details for trip_id {trip_id}: {str(e)}")
+        return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
