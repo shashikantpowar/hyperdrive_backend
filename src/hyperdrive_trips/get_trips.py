@@ -180,27 +180,30 @@ def handle_get_created_trips(event, claims=None):
 
 def get_available_vehicles(event):
     """
-    Retrieves a list of all available vehicles and the vehicle
-    currently assigned to a given trip, if any.
+    Retrieves a list of all available vehicles. If a tripId is provided,
+    it also retrieves the vehicle assigned to that trip.
     """
     try:
         query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
-        trip_id = int(query_params.get('tripId'))
+        
+        # --- Make trip_id optional ---
+        trip_id_str = query_params.get('tripId')
+        trip_id = int(trip_id_str) if trip_id_str else None
 
         active_statuses = ('Created', 'Intransit', 'Assigned')
-
+        
         # --- 1. Query for all available vehicles ---
-        available_vehicles_sql = text(f"""
+        available_vehicles_sql = text("""
             SELECT
                 fm.fleet_id AS value,
                 fm.vehicle_num AS label
             FROM
-                {HYPERDRIVE_SCHEMA}.fleet_mast fm
+                hyperdrive_dev.fleet_mast fm
             WHERE
                 fm.is_active = True
                 AND NOT EXISTS (
                     SELECT 1
-                    FROM {HYPERDRIVE_SCHEMA}.trip t
+                    FROM hyperdrive_dev.trip t
                     WHERE t.vehicle_id = fm.fleet_id
                     AND t.trip_status IN :active_statuses
                     AND t.is_active IS TRUE
@@ -209,41 +212,49 @@ def get_available_vehicles(event):
         """)
         available_vehicles_params = {'active_statuses': tuple(active_statuses)}
 
-        # --- 2. Query for the vehicle assigned to the specific trip ---
-        trip_assigned_vehicle_sql = text(f"""
-            SELECT
-                fm.fleet_id AS value,
-                fm.vehicle_num AS label
-            FROM
-                {HYPERDRIVE_SCHEMA}.trip t
-            INNER JOIN {HYPERDRIVE_SCHEMA}.fleet_mast fm ON t.vehicle_id = fm.fleet_id
-            WHERE
-                t.trip_id = :trip_id
-        """)
-        trip_assigned_vehicle_params = {'trip_id': trip_id}
+        # Initialize the DataFrame for the assigned vehicle
+        trip_assigned_vehicle_df = pd.DataFrame()
 
-        logger.info(f"Executing vehicle queries for trip: {trip_id}")
+        # --- 2. Conditionally query for the assigned vehicle ---
+        if trip_id is not None:
+            trip_assigned_vehicle_sql = text("""
+                SELECT
+                    fm.fleet_id AS value,
+                    fm.vehicle_num AS label
+                FROM
+                    hyperdrive_dev.trip t
+                INNER JOIN hyperdrive_dev.fleet_mast fm ON t.vehicle_id = fm.fleet_id
+                WHERE
+                    t.trip_id = :trip_id
+            """)
+            trip_assigned_vehicle_params = {'trip_id': trip_id}
+            
+            logger.info(f"Executing vehicle queries for trip: {trip_id}")
 
         with postgres_c.begin() as connection:
             available_vehicles_df = pd.read_sql(available_vehicles_sql, con=connection, params=available_vehicles_params)
-            trip_assigned_vehicle_df = pd.read_sql(trip_assigned_vehicle_sql, con=connection, params=trip_assigned_vehicle_params)
+            
+            if trip_id is not None:
+                trip_assigned_vehicle_df = pd.read_sql(trip_assigned_vehicle_sql, con=connection, params=trip_assigned_vehicle_params)
 
-        available_vehicles_df.columns = [snack_to_camel_case(col) for col in available_vehicles_df.columns]
-        trip_assigned_vehicle_df.columns = [snack_to_camel_case(col) for col in trip_assigned_vehicle_df.columns]
+        # --- Add an 'is_assigned' flag to both DataFrames ---
+        available_vehicles_df['is_assigned'] = False
+        if not trip_assigned_vehicle_df.empty:
+            trip_assigned_vehicle_df['is_assigned'] = True
 
-        available_vehicles_data = available_vehicles_df.to_dict("records")
-        trip_assigned_vehicle_data = trip_assigned_vehicle_df.to_dict("records")
+        # --- Merge the two DataFrames into one ---
+        all_vehicles_df = pd.concat([available_vehicles_df, trip_assigned_vehicle_df], ignore_index=True)
 
-        logger.info(f"Successfully retrieved available vehicles and assigned vehicle for trip {trip_id}")
+        # --- Format and return the combined result ---
+        all_vehicles_df.columns = [snack_to_camel_case(col) for col in all_vehicles_df.columns]
+        response_data = all_vehicles_df.to_dict("records")
+
+        logger.info(f"Successfully retrieved a combined list of {len(response_data)} vehicles")
 
         return {
             "statusCode": 200,
             "msg": "Success",
-            "result":
-                {
-                    "availableVehicles": available_vehicles_data,
-                    "tripAssignedVehicle": trip_assigned_vehicle_data
-                }
+            "result": response_data
             }
 
     except Exception as e:
@@ -639,51 +650,62 @@ def get_route_details(event):
     """
     try:
         query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
-        route_id = int(query_params.get('routeId'))
+        route_id_param = query_params.get('routeId')
+
+        if not route_id_param:
+            return _error_response("Missing required parameter: routeId", 400)
+
+        route_id = int(route_id_param)
 
         base_sql = text(f"""
         SELECT
-			rm.route_id,
-			rm.route_name,
-			l.dc_city,
-			rm.source_loc,
-			rm.est_km,
-			rm.toll_cost,
-			rm.frequency,
-			rm.effective_from
+            rm.route_id,
+            rm.route_name,
+            l.dc_city,
+            rm.source_loc,
+            rm.est_km,
+            rm.toll_cost,
+            rm.frequency,
+            rm.effective_from
         FROM
             {HYPERDRIVE_SCHEMA}.route_mast rm
-        LEFT JOIN master.loc l on rm.source_loc = l.loc
+        LEFT JOIN master.loc l ON rm.source_loc = l.loc
         WHERE
             rm.is_active = True
             AND rm.route_id = :route_id
         """)
 
         params = {'route_id': route_id}
-        logger.info(f"Executing get_vehicle_details query for route_id: {route_id}")
+        logger.info(f"Executing get_route_details query for route_id: {route_id}")
 
-        with postgres_c.begin() as connection:
-            vehicle_details_df = pd.read_sql(base_sql, con=connection, params=params)
+        with postgres_c.connect() as connection:
+            route_details_df = pd.read_sql(base_sql, con=connection, params=params)
 
-        if vehicle_details_df.empty:
-            logger.warning(f"No vehicle found for route_id: {route_id}")
-            return _error_response("Vehicle not found", 404, detail=f"No vehicle found with ID {route_id}")
+        if route_details_df.empty:
+            logger.warning(f"No route found for route_id: {route_id}")
+            return _error_response("Route not found", 404, detail=f"No route found with ID {route_id}")
 
-        # Process the single record
-        response_data = vehicle_details_df.to_dict("records")[0]
+        # Clean up date formatting
+        if 'effective_from' in route_details_df.columns:
+            route_details_df['effective_from'] = (
+                pd.to_datetime(route_details_df['effective_from'], errors='coerce')
+                .dt.strftime('%Y-%m-%d')
+                .fillna('')
+            )
 
+        response_data = route_details_df.to_dict("records")[0]
         logger.info(f"Successfully retrieved details for route_id: {route_id}")
 
         return {
             "statusCode": 200,
             "msg": "Success",
             "result": response_data
-            }
+        }
 
     except Exception as e:
-        logger.error(f"Error retrieving vehicle details for route_id {route_id}: {str(e)}")
+        logger.error(f"Error retrieving route details for route_id {locals().get('route_id')}: {str(e)}")
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
-    
+
 
 def get_rate_details(event):
     """
@@ -691,46 +713,59 @@ def get_rate_details(event):
     """
     try:
         query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
-        rate_id = int(query_params.get('rateId'))
+        rate_id_param = query_params.get('rateId')
+
+        if not rate_id_param:
+            return _error_response("Missing required parameter: rateId", 400)
+
+        rate_id = int(rate_id_param)
 
         base_sql = text(f"""
         SELECT
-			r.rate_id,
-			r.per_km_rate,
-			r.vehicle_type_primary,
-			r.vehicle_type_alternate,
-			r.mg_amount,
-			r.min_guarantee_km,
-			r.trip_rate,
-			r.effective_from,
-			r.effective_to,
-			r.waiting_charge_per_hour
-		FROM
+            r.rate_id,
+            r.per_km_rate,
+            r.vehicle_type_primary,
+            r.vehicle_type_alternate,
+            r.mg_amount,
+            r.min_guarantee_km,
+            r.trip_rate,
+            r.effective_from,
+            r.effective_to,
+            r.waiting_charge_per_hour
+        FROM
             {HYPERDRIVE_SCHEMA}.rate_mast r
-            AND r.rate_id = :rate_id
+        WHERE
+            r.rate_id = :rate_id
         """)
 
         params = {'rate_id': rate_id}
         logger.info(f"Executing get_rate_details query for rate_id: {rate_id}")
 
-        with postgres_c.begin() as connection:
+        with postgres_c.connect() as connection:
             rate_details_df = pd.read_sql(base_sql, con=connection, params=params)
 
         if rate_details_df.empty:
             logger.warning(f"No rate found for rate_id: {rate_id}")
             return _error_response("Rate not found", 404, detail=f"No rate found with ID {rate_id}")
 
-        # Process the single record
-        response_data = rate_details_df.to_dict("records")[0]
+        # Clean up date formatting
+        for col in ['effective_from', 'effective_to']:
+            if col in rate_details_df.columns:
+                rate_details_df[col] = (
+                    pd.to_datetime(rate_details_df[col], errors='coerce')
+                    .dt.strftime('%Y-%m-%d')
+                    .fillna('')
+                )
 
+        response_data = rate_details_df.to_dict("records")[0]
         logger.info(f"Successfully retrieved details for rate_id: {rate_id}")
 
         return {
             "statusCode": 200,
             "msg": "Success",
             "result": response_data
-            }
+        }
 
     except Exception as e:
-        logger.error(f"Error retrieving rate details for rate_id {rate_id}: {str(e)}")
+        logger.error(f"Error retrieving rate details for rate_id {locals().get('rate_id')}: {str(e)}")
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
