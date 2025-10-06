@@ -19,8 +19,8 @@ class MasterCreationApi(Construct):
 
         version = api_v1_resource
         
-        contract = version.add_resource("contract")
-        contract_create = contract.add_resource("create")
+        master = version.add_resource("master")
+        contract_create = master.add_resource("contractCreate")
         contract_create.add_method(
             "POST",
             master_lambda_integration,
