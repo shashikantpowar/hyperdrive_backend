@@ -5,9 +5,6 @@ from constructs import Construct
 
 def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
     """Defines and returns all API Gateway request models."""
-
-    if "multipart/form-data" not in rest_api.binary_media_types:
-        rest_api.add_binary_media_type("multipart/form-data")
         
     contract_create_model = apigw.Model(
         scope, "ContractCreateModel",
