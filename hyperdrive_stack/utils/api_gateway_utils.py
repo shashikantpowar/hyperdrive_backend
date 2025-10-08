@@ -52,21 +52,23 @@ $util.parseJson($err.substring(9))    ## strip 'NotFound: '
 """
                 },
             ),
+            # 409 Conflict
             apigw.IntegrationResponse(
                 status_code="409",
                 selection_pattern="^Conflict:.*",
                 response_parameters={
-                    'method.response.header.Access-Control-Allow-Origin': "'*'",
-                    'method.response.header.Access-Control-Allow-Headers': "'Content-Type,X-Api-Key,Authorization'",
-                    'method.response.header.Access-Control-Allow-Methods': "'OPTIONS,POST,GET,PUT,PATCH,DELETE'",
+                    "method.response.header.Access-Control-Allow-Origin": "'*'",
+                    "method.response.header.Access-Control-Allow-Headers": "'Content-Type,X-Api-Key,Authorization'",
+                    "method.response.header.Access-Control-Allow-Methods": "'OPTIONS,POST,GET,PUT,PATCH,DELETE'",
                 },
                 response_templates={
                     "application/json": """
-#set($err = $input.path('$.errorMessage'))
-$util.parseJson($err.substring(10))   ## strip 'Conflict: '
-"""
+            #set($err = $input.path('$.errorMessage'))
+            $util.parseJson($err.replaceFirst('^Conflict:\\s*', ''))
+            """
                 },
             ),
+
             apigw.IntegrationResponse(
                 status_code="500",
                 selection_pattern="^InternalError:.*|^Exception:.*|^Error:.*",
