@@ -18,7 +18,7 @@ def query_suppliers(session, *, vendor_id=None, limit=10, offset=0, search=""):
         where.append("supplier = :vendor_id")
         params["vendor_id"] = vendor_id
     if search:
-        where.append(f"sup_name ilike %{search}%")
+        where.append(f"sup_name ilike '%{search}%' ")
     
     where_sql = " AND ".join(where)
 
