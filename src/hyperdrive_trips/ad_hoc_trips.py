@@ -7,6 +7,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 import logging
 from config import *
 from util import snack_to_camel_case
+import math
 
 # Setup logger
 logger = logging.getLogger(__name__)
@@ -118,10 +119,11 @@ def get_contracts():
 def get_rates(event):
     """
     Retrieves a list of active freight rates.
-    The function now handles an optional contract_id filter.
+    Handles optional contract_id filter and converts NaN/inf to None for JSON safety.
     """
     query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
     contract_id = query_params.get('contractId')
+
     try:
         where_clauses = ["cm.is_active IS TRUE"]
         params = {}
@@ -145,8 +147,8 @@ def get_rates(event):
             rm.mg_amount
         FROM
             {HYPERDRIVE_SCHEMA}.rate_mast rm
-        INNER JOIN {HYPERDRIVE_SCHEMA}.contract_mast cm ON cm.contract_id=rm.contract_id
-        LEFT JOIN master.supplier supp ON cm.vendor_id=supp.supplier
+        INNER JOIN {HYPERDRIVE_SCHEMA}.contract_mast cm ON cm.contract_id = rm.contract_id
+        LEFT JOIN master.supplier supp ON cm.vendor_id = supp.supplier
         WHERE
             {where_clause_str}
         """)
@@ -156,8 +158,23 @@ def get_rates(event):
         with postgres_c.begin() as connection:
             rates_df = pd.read_sql(rate_sql, con=connection, params=params)
 
+        # Convert column names to camelCase
         rates_df.columns = [snack_to_camel_case(col) for col in rates_df.columns]
-        response_data = rates_df.to_dict("records")
+
+        # Convert to list of dicts
+        records = rates_df.to_dict(orient="records")
+
+        # Clean up NaN, NaT, inf values recursively
+        def clean_value(v):
+            if isinstance(v, float) and (math.isnan(v) or math.isinf(v)):
+                return None
+            elif isinstance(v, dict):
+                return {k: clean_value(x) for k, x in v.items()}
+            elif isinstance(v, list):
+                return [clean_value(x) for x in v]
+            return v
+
+        response_data = [clean_value(r) for r in records]
 
         logger.info(f"Successfully retrieved {len(response_data)} rates")
 
@@ -188,7 +205,7 @@ def check_active_trips(event):
                 SELECT COUNT(DISTINCT(t.trip_id))
                 FROM {HYPERDRIVE_SCHEMA}.trip t
                 LEFT JOIN {HYPERDRIVE_SCHEMA}.store_sequence_mast ssm ON t.route_id = ssm.route_id
-                WHERE t.trip_status IN ('Created', 'In Transit', 'Assigned')
+                WHERE t.trip_status IN ('Created', 'InTransit', 'Assigned')
                 AND ssm.loc IN :stop_codes
                 --AND t.created_at::DATE > CURRENT_DATE-2 
             """) # adjust the date condition before going to prod
@@ -230,7 +247,7 @@ def check_active_trips(event):
                 LEFT JOIN master.loc dl ON ru.sink_dest = dl.loc
                 LEFT JOIN {HYPERDRIVE_SCHEMA}.store_sequence_mast ssm ON ru.route_id = ssm.route_id
                 LEFT JOIN master.loc ssml ON ssm.loc = ssml.loc
-                WHERE t.trip_status IN ('Created', 'In Transit', 'Assigned')
+                WHERE t.trip_status IN ('Created', 'InTransit', 'Assigned')
                 AND ssm.loc IN :stop_codes
                 --AND t.created_at::DATE > CURRENT_DATE-2
                 GROUP BY 
@@ -610,7 +627,7 @@ def check_loc_in_trips(event, claims=None):
         if not loc_code:
             return _error_response("Missing required parameter 'locCode' in payload.", 400)
             
-        active_statuses = ('Created', 'In Transit', 'Assigned')
+        active_statuses = ('Created', 'InTransit', 'Assigned')
         
         # FIX: The SQL query now selects the distinct trip_id instead of a count
         overlapping_trips_sql = text(f"""

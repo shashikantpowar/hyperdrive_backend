@@ -129,3 +129,14 @@ class TripsApi(Construct):
             },
             method_responses=method_response
         )
+
+        trip_progress_details = trips_resource.add_resource("trip_progress_details")
+        trip_progress_details.add_method(
+            "GET",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            request_parameters={
+                "method.request.querystring.tripId": True
+            },
+            method_responses=method_response
+        )
