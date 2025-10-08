@@ -18,7 +18,8 @@ def query_suppliers(session, *, vendor_id=None, limit=10, offset=0, search=""):
         where.append("supplier = :vendor_id")
         params["vendor_id"] = vendor_id
     if search:
-        where.append(f"sup_name ilike %{search}%")
+        where.append("sup_name ILIKE :search")
+        params["search"] = f"%{search}%" 
     
     where_sql = " AND ".join(where)
 
@@ -93,10 +94,14 @@ def contract_create(**kwargs):
 
     if effective_from_date <= current_date <= effective_to_date:
         payload["is_active"] = True
-    elif effective_from_date > current_date:
-        payload["is_active"] = False
     else:
-        payload["is_active"] = True
+        payload["is_active"] = False
+    # elif effective_from_date > current_date:
+    #     payload["is_active"] = False
+    # elif effective_to_date < current_date:
+    #     payload["is_active"] = False
+    # else:
+    #     payload["is_active"] = False
         
     with session_scope() as s:
         vendor_rows, _ = query_suppliers(s, vendor_id=vendor_id, limit=1, offset=0)
