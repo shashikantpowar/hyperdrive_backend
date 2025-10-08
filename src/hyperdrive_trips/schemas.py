@@ -345,3 +345,20 @@ TRIP_PROGRESS_DETAILS={
   },
   "required": ["tripId"]
 }
+
+PROPOSE_UPDATED_DISTANCE={
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "tripId": {
+      "type": "number"
+    },
+    "updatedKm": {
+      "type": "string"
+    },
+    "reason": {
+      "type": "string"
+    }
+  },
+  "required": [ "tripId", "updatedKm", "reason"]
+}

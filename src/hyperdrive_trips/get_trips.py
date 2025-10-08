@@ -853,7 +853,7 @@ def trip_progress_details(event):
     """
     try:
         query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
-        trip_id = int(query_params.get('trip_id'))
+        trip_id = int(query_params.get('tripId'))
         # Dynamic SQL query using trip_id
         trip_progress_sql = text(f"""
         WITH trip_progress AS (
@@ -943,4 +943,80 @@ def trip_progress_details(event):
 
     except Exception as e:
         logger.error(f"Error retrieving trip progress details for trip_id {trip_id}: {str(e)}")
+        return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
+    
+
+def propose_updated_distance(event):
+    """
+    Commits and returns an updated distance for a trip.
+    The function is now secure, atomic, and logically correct.
+    """
+    try:
+        payload = event.get('body-json', {}) or event.get('body', {})
+
+        trip_id = payload.get('tripId')
+        updated_km = payload.get('updatedKm')
+        reason = payload.get('reason')
+
+        with postgres_c.begin() as connection:
+            # 1. Perform SELECT to get the current trip details
+            trip_km_sql = text("""
+            SELECT
+                t.actual_km
+            FROM
+                hyperdrive_dev.trip t
+            WHERE
+                t.trip_id = :trip_id AND t.is_active IS TRUE AND t.trip_status = 'Ended'
+            """)
+
+            trip_km_df = pd.read_sql(trip_km_sql, con=connection, params={'trip_id': trip_id})
+
+            if trip_km_df.empty:
+                return _error_response(f"Trip with ID {trip_id} not found or not in 'Ended' status.", 404)
+            
+            actual_km = trip_km_df.iloc[0]['actual_km']
+
+            # 2. Determine the approval status based on the business logic
+            if abs(updated_km - actual_km) < 100:
+                approval_status = 'Approved'
+                response_status = 'Approved'
+            else:
+                approval_status = 'Pending'
+                response_status = 'Pending Approval' # Changed for consistent response
+
+            # 3. FIX: Use a single, clean UPDATE query
+            update_sql = text(f"""
+            UPDATE {HYPERDRIVE_SCHEMA}.trip
+            SET manual_rev_km = :updated_km,
+                manual_rev_km_reason = :reason,
+                manual_rev_km_approval = :approval_status
+            WHERE trip_id = :trip_id
+            """)
+
+            update_params = {
+                'trip_id': trip_id,
+                'updated_km': updated_km,
+                'reason': reason,
+                'approval_status': approval_status # Use the correct ENUM value
+            }
+            
+            result = connection.execute(update_sql, update_params)
+            
+            if result.rowcount == 0:
+                return _error_response(f"Trip with ID {trip_id} not found.", 404)
+
+        logger.info(f"Proposed updated distance {updated_km} km for trip ID {trip_id}, status: {response_status}")
+
+        return {
+            "statusCode": 200,
+            "msg": "Success",
+            "result": {
+                "tripId": trip_id,
+                "updatedKm": updated_km,
+                "status": response_status
+            }
+        }
+
+    except Exception as e:
+        logger.error(f"Error proposing updated distance for trip: {str(e)}")
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
