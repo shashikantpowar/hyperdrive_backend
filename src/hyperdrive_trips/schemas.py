@@ -334,3 +334,14 @@ GET_AVAILABLE_VEHICLES={
   },
   "required": ["tripId"]
 }
+
+TRIP_PROGRESS_DETAILS={
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "tripId": {
+      "type": "number"
+    }
+  },
+  "required": ["tripId"]
+}

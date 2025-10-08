@@ -249,6 +249,14 @@ def main(event, context):
             validate(event=params, schema=schemas.GET_AVAILABLE_VEHICLES)
             return get_trips.get_trip_vehicle_details(event)
 
+        if raw_path == '/v1/trips/trip_progress_details':
+            query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
+            params = {
+            "tripId": int(query_params.get("tripId"))
+            }
+            validate(event=params, schema=schemas.TRIP_PROGRESS_DETAILS)
+            return get_trips.trip_progress_details(event)
+
         else:
             return response(404, "Endpoint not found", "error")
 
