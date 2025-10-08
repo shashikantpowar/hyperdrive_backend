@@ -1,6 +1,116 @@
+from .service import ContractService
+from app_config.session import session_scope
+from datetime import datetime
+from utils.helper import error_response, success_response, snake_to_camel_case
+from sqlalchemy import text
+from app_config.secrets import secrets
 
 
+def query_suppliers(session, *, vendor_id=None, limit=10, offset=0, search=""):
+    """
+    Pure data function — no HTTP formatting.
+    Returns (rows, total) for suppliers that are FMS vendors.
+    """
+    where = ["is_fms_vendor = TRUE"]
+    params = {"limit": int(limit), "offset": int(offset)}
 
-def create(**kwargs):
-    print(kwargs)
-    pass
+    if vendor_id is not None:
+        where.append("supplier = :vendor_id")
+        params["vendor_id"] = vendor_id
+    if search:
+        where.append(f"sup_name ilike %{search}%")
+    
+    where_sql = " AND ".join(where)
+
+    suppliers_sql = text(f"""
+        SELECT supplier, sup_name
+        FROM {secrets.MASTER_SCHEMA}.supplier
+        WHERE {where_sql}
+        ORDER BY supplier
+        LIMIT :limit OFFSET :offset
+    """)
+
+    count_sql = text(f"""
+        SELECT COUNT(*)::bigint AS c
+        FROM {secrets.MASTER_SCHEMA}.supplier
+        WHERE {where_sql}
+    """)
+
+    rows = session.execute(suppliers_sql, params).mappings().all()
+    total = session.execute(count_sql, params).scalar() or 0
+    return rows, total
+
+
+def supplier_list(**kwargs):
+    params = (kwargs.get("params") or {})
+    vendor_id = params.get("vendor_id")
+    limit = params.get("limit", 10)
+    offset = params.get("offset", 0)
+    search = params.get("search", "")
+
+    with session_scope() as s:
+        rows, total = query_suppliers(s, vendor_id=vendor_id,limit=limit, offset=offset, search=search)
+
+        supplier_list_payload = [{
+            "supplier": r["supplier"],
+            "supName":  r["sup_name"],
+        } for r in rows]
+
+        return success_response(
+            status_code=200,
+            result=[{"supplierList": supplier_list_payload, "count": int(total)}]
+        )
+
+def contract_create(**kwargs):
+    """
+    Expected body (JSON):
+    {
+      "vendorId": 111,
+      "freightMethod": "FR" | "PKM" | "MGPKM",
+      "effectiveFrom": "2025-09-01"
+      "effectiveTo":   "2025-12-31"
+      "contractDetails": "...", 
+    }
+    """
+    body = kwargs.get("payload")
+    print("🐍 File: contract/handler.py | Line: 18 | contract_create ~ body",body)
+    vendor_id = body.get("vendor_id")
+    freight_method = (body.get("freight_method") or "").upper()
+
+    payload = {
+        "vendor_id": vendor_id,
+        "freight_method": freight_method,
+        "contract_details": body.get("contract_details"),
+        "effective_from": body.get("effective_from"),
+        "effective_to": body.get("effective_to"),
+    }
+
+    current_date = datetime.now().date()
+    effective_from_date = datetime.strptime(payload["effective_from"], "%Y-%m-%d").date()
+    effective_to_date = datetime.strptime(payload["effective_to"], "%Y-%m-%d").date()
+
+    current_date = datetime.now().date()
+
+    if effective_from_date <= current_date <= effective_to_date:
+        payload["is_active"] = True
+    elif effective_from_date > current_date:
+        payload["is_active"] = False
+    else:
+        payload["is_active"] = True
+        
+    with session_scope() as s:
+        vendor_rows, _ = query_suppliers(s, vendor_id=vendor_id, limit=1, offset=0)
+        if not vendor_rows:
+            return success_response(status_code=404, msg="Vendor not found or not an FMS vendor")
+
+        svc = ContractService(s, 421523)
+        res, status_code = svc.create(payload)
+        if status_code == 409:
+            msg = "Active contract already exists for this vendor and freight method."
+        elif status_code == 200:
+            msg = "Successfully Created"
+        else:
+            msg = ""
+            
+        return success_response(status_code=status_code,msg=msg,result=res)
+
