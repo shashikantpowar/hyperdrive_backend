@@ -4,7 +4,7 @@ from datetime import datetime
 from utils.helper import error_response, success_response, snake_to_camel_case
 from sqlalchemy import text
 from app_config.secrets import secrets
-
+import json
 
 def query_suppliers(session, *, vendor_id=None, limit=10, offset=0, search=""):
     """
@@ -111,7 +111,18 @@ def contract_create(**kwargs):
         svc = ContractService(s, 421523)
         res, status_code = svc.create(payload)
         if status_code == 409:
-            msg = "Active contract already exists for this vendor and freight method."
+            conflict_payload = {
+                "code": "CONFLICT",
+                "message": "Active contract already exists for this vendor and freight method.",
+                "data": {
+                    "vendorId": vendor_id,
+                    "freightMethod": freight_method,
+                    "existingContractId": res.get("existing_contract_id") if isinstance(res, dict) else None
+                }
+            }
+            # selection_pattern will match on CONFLICT
+            raise Exception(json.dumps(conflict_payload))            
+            # msg = "Active contract already exists for this vendor and freight method."
         elif status_code == 200:
             msg = "Successfully Created"
         else:
