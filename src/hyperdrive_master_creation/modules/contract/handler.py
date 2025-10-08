@@ -94,10 +94,14 @@ def contract_create(**kwargs):
 
     if effective_from_date <= current_date <= effective_to_date:
         payload["is_active"] = True
-    elif effective_from_date > current_date:
-        payload["is_active"] = False
     else:
-        payload["is_active"] = True
+        payload["is_active"] = False
+    # elif effective_from_date > current_date:
+    #     payload["is_active"] = False
+    # elif effective_to_date < current_date:
+    #     payload["is_active"] = False
+    # else:
+    #     payload["is_active"] = False
         
     with session_scope() as s:
         vendor_rows, _ = query_suppliers(s, vendor_id=vendor_id, limit=1, offset=0)

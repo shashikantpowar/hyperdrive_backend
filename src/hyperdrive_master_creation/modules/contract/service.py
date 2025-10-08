@@ -18,6 +18,7 @@ class ContractService:
 
     def create(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         payload["updated_by"] = str(self.owner_user_id)
+        print("🐍 File: contract/service.py | Line: 21 | create ~ payload",payload)
 
         sql = text(f"""
             INSERT INTO {secrets.SCHEMA}.contract_mast
