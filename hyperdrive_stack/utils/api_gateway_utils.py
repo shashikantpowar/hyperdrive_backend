@@ -50,7 +50,7 @@ def create_non_proxy_integration(scope: Construct, rest_api: apigw.RestApi, lamb
             # 🚫 409 Conflict
             apigw.IntegrationResponse(
                 status_code="409",
-                selection_pattern="^Conflict:.*",
+                selection_pattern=".*CONFLICT.*",
                 response_parameters={
                     'method.response.header.Access-Control-Allow-Origin': "'*'",
                     'method.response.header.Access-Control-Allow-Headers': "'Content-Type,X-Api-Key,Authorization'",
@@ -118,15 +118,30 @@ def create_non_proxy_integration(scope: Construct, rest_api: apigw.RestApi, lamb
         },
     )
 
+
 def create_method_response():
-    """Creates a standard MethodResponse with CORS headers."""
+    """Creates MethodResponses with CORS headers for all statuses we map."""
+    cors = {
+        "method.response.header.Access-Control-Allow-Origin": True,
+        "method.response.header.Access-Control-Allow-Headers": True,
+        "method.response.header.Access-Control-Allow-Methods": True,
+    }
     return [
-        apigw.MethodResponse(
-            status_code="200",
-            response_parameters={
-                'method.response.header.Access-Control-Allow-Origin': True,
-                'method.response.header.Access-Control-Allow-Headers': True,
-                'method.response.header.Access-Control-Allow-Methods': True
-            }
-        )
+        apigw.MethodResponse(status_code="200", response_parameters=cors),
+        apigw.MethodResponse(status_code="400", response_parameters=cors),
+        apigw.MethodResponse(status_code="404", response_parameters=cors),
+        apigw.MethodResponse(status_code="409", response_parameters=cors),
+        apigw.MethodResponse(status_code="500", response_parameters=cors),
     ]
+# def create_method_response():
+#     """Creates a standard MethodResponse with CORS headers."""
+#     return [
+#         apigw.MethodResponse(
+#             status_code="200",
+#             response_parameters={
+#                 'method.response.header.Access-Control-Allow-Origin': True,
+#                 'method.response.header.Access-Control-Allow-Headers': True,
+#                 'method.response.header.Access-Control-Allow-Methods': True
+#             }
+#         )
+#     ]
