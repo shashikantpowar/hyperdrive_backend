@@ -1,7 +1,7 @@
 from .service import ContractService
 from app_config.session import session_scope
 from datetime import datetime
-from utils.helper import error_response, success_response, snake_to_camel_case
+from utils.helper import error_response, success_response, snake_to_camel_case, raise_error_response
 from sqlalchemy import text
 from app_config.secrets import secrets
 import json
@@ -111,22 +111,20 @@ def contract_create(**kwargs):
         svc = ContractService(s, 421523)
         res, status_code = svc.create(payload)
         if status_code == 409:
-            conflict_payload = {
-                "code": "CONFLICT",
-                "message": "Active contract already exists for this vendor and freight method.",
-                "data": {
+            # 409, with your format
+            raise_error_response(
+                "Active contract already exists for this vendor and freight method.",
+                status_code=409,
+                result={
                     "vendorId": vendor_id,
                     "freightMethod": freight_method,
                     "existingContractId": res.get("existing_contract_id") if isinstance(res, dict) else None
                 }
-            }
-            # selection_pattern will match on CONFLICT
-            raise Exception(json.dumps(conflict_payload))            
-            # msg = "Active contract already exists for this vendor and freight method."
-        elif status_code == 200:
-            msg = "Successfully Created"
-        else:
-            msg = ""
-            
-        return success_response(status_code=status_code,msg=msg,result=res)
+            )
+
+        if status_code != 200:
+            # choose 400/500 as appropriate; 500 shown here
+            raise_error_response("Failed to create contract", status_code=500, result={"details": res})
+
+        return success_response(status_code=200, msg="Successfully Created", result=res)
 

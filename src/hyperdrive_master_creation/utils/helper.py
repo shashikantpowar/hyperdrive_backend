@@ -3,6 +3,7 @@
 import schemas
 from utils.constants import SUCCESS, STATUS_CODE, BODY, RESULT, MSG
 from aws_lambda_powertools.utilities.validation import validate
+import json
 
 def camel_to_snake_case(text: str):
     """
@@ -51,3 +52,24 @@ def validate_schema(body: dict, input_schema):
         }
     except AttributeError:
         pass
+
+
+
+
+STATUS_PREFIX = {
+    400: "BadRequest",
+    404: "NotFound",
+    409: "Conflict",
+    500: "InternalError",
+}
+
+class ApiError(Exception):
+    def __init__(self, status_code: int, body: dict):
+        self.status_code = int(status_code)
+        self.body = body or {}
+        self.prefix = STATUS_PREFIX.get(self.status_code, "InternalError")
+        super().__init__(json.dumps(self.body))
+
+def raise_error_response(msg: str, *, status_code: int = 400, result: dict | None = None):
+    body = {"msg": msg, "result": (result or {})}
+    raise ApiError(status_code, body)
