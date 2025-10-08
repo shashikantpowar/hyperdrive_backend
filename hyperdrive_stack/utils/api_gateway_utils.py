@@ -63,8 +63,8 @@ $util.parseJson($err.substring(9))    ## strip 'NotFound: '
                 },
                 response_templates={
                     "application/json": """
-            #set($err = $input.path('$.errorMessage'))
-            $util.parseJson($err.replaceFirst('^Conflict:\\s*', ''))
+            #set($raw = $input.path('$.errorMessage'))
+            $util.parseJson($raw.replaceFirst('^Conflict:\\s*', ''))
             """
                 },
             ),

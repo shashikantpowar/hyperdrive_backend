@@ -112,15 +112,15 @@ def contract_create(**kwargs):
         res, status_code = svc.create(payload)
         if status_code == 409:
             # 409, with your format
-            raise_error_response(
-                "Active contract already exists for this vendor and freight method.",
-                status_code=409,
-                result={
+            body = {
+                "msg": "Active contract already exists for this vendor and freight method.",
+                "result": {
                     "vendorId": vendor_id,
                     "freightMethod": freight_method,
                     "existingContractId": res.get("existing_contract_id") if isinstance(res, dict) else None
                 }
-            )
+            }
+            raise Exception(f"Conflict: {json.dumps(body)}")  
 
         if status_code != 200:
             # choose 400/500 as appropriate; 500 shown here
