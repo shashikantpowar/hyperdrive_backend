@@ -130,8 +130,8 @@ class TripsApi(Construct):
             method_responses=method_response
         )
 
-        get_trip_in_transit_details = trips_resource.add_resource("get_trip_in_transit_details")
-        get_trip_in_transit_details.add_method(
+        trip_progress_details = trips_resource.add_resource("trip_progress_details")
+        trip_progress_details.add_method(
             "GET",
             trips_lambda_integration,
             request_validator=request_validator,
