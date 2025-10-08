@@ -57,7 +57,7 @@ class Settings():
     DB_HOST = credentials["DB_HOST"]
     DB_PORT = credentials["DB_PORT"]
     DB_NAME = credentials["DB_NAME"]
-    MASTER_SCHEMA = "master"
+    MASTER_SCHEMA = "master_dev"
     OPEN_AI_KEY = credentials["OPENAI_API_KEY"]
 
 secrets = Settings()

@@ -23,6 +23,53 @@ def create_non_proxy_integration(scope: Construct, rest_api: apigw.RestApi, lamb
                 },
                 response_templates={"application/json": ""},
             ),
+            # 🔴 400 Bad Request: Lambda raises an error starting with "BadRequest:"
+            apigw.IntegrationResponse(
+                status_code="400",
+                selection_pattern="^BadRequest:.*",
+                response_parameters={
+                    'method.response.header.Access-Control-Allow-Origin': "'*'",
+                    'method.response.header.Access-Control-Allow-Headers': "'Content-Type,X-Api-Key,Authorization'",
+                    'method.response.header.Access-Control-Allow-Methods': "'OPTIONS,POST,GET,PUT,PATCH,DELETE'",
+                },
+                response_templates={"application/json": ""},
+            ),
+
+            # 🔎 404 Not Found
+            apigw.IntegrationResponse(
+                status_code="404",
+                selection_pattern="^NotFound:.*",
+                response_parameters={
+                    'method.response.header.Access-Control-Allow-Origin': "'*'",
+                    'method.response.header.Access-Control-Allow-Headers': "'Content-Type,X-Api-Key,Authorization'",
+                    'method.response.header.Access-Control-Allow-Methods': "'OPTIONS,POST,GET,PUT,PATCH,DELETE'",
+                },
+                response_templates={"application/json": ""},
+            ),
+
+            # 🚫 409 Conflict
+            apigw.IntegrationResponse(
+                status_code="409",
+                selection_pattern="^Conflict:.*",
+                response_parameters={
+                    'method.response.header.Access-Control-Allow-Origin': "'*'",
+                    'method.response.header.Access-Control-Allow-Headers': "'Content-Type,X-Api-Key,Authorization'",
+                    'method.response.header.Access-Control-Allow-Methods': "'OPTIONS,POST,GET,PUT,PATCH,DELETE'",
+                },
+                response_templates={"application/json": ""},
+            ),
+
+            # 💥 500 Internal Error (catch-all)
+            apigw.IntegrationResponse(
+                status_code="500",
+                selection_pattern="^InternalError:.*|^Exception:.*|^Error:.*",
+                response_parameters={
+                    'method.response.header.Access-Control-Allow-Origin': "'*'",
+                    'method.response.header.Access-Control-Allow-Headers': "'Content-Type,X-Api-Key,Authorization'",
+                    'method.response.header.Access-Control-Allow-Methods': "'OPTIONS,POST,GET,PUT,PATCH,DELETE'",
+                },
+                response_templates={"application/json": ""},
+            ),            
         ],
         request_templates={
             "application/json": '''
