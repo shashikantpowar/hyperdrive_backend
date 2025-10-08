@@ -354,7 +354,7 @@ PROPOSE_UPDATED_DISTANCE={
       "type": "number"
     },
     "updatedKm": {
-      "type": "string"
+      "type": "number"
     },
     "reason": {
       "type": "string"

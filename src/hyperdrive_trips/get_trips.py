@@ -523,7 +523,7 @@ def assign_vehicle(event):
         vehicle_id = payload.get('vehicleId')
 
         # Define the list of active trip statuses
-        active_statuses = ['Created', 'Intransit', 'Assigned']
+        active_statuses = ['Created', 'InTransit', 'Assigned']
 
         # 1. Check if the vehicle is available.
         available_check_sql = text(f"""
@@ -791,10 +791,7 @@ def get_trip_vehicle_details(event):
             fm.gps_provider AS gps_vendor,
             fm.gps_device_number AS gps_device_id,
             fm.manufac_year AS manufacturing_year,
-            fm.rc_s3_file_path,
-            t.e_way_bill,
-            t.tax_invoice,
-            t.delivery_challan
+            fm.rc_s3_file_path
         FROM
             {HYPERDRIVE_SCHEMA}.fleet_mast fm
         LEFT JOIN {HYPERDRIVE_SCHEMA}.trip t ON fm.fleet_id = t.vehicle_id
@@ -829,10 +826,7 @@ def get_trip_vehicle_details(event):
             'gpsDeviceId': raw_data['gps_device_id'],
             'manufacturingYear': str(raw_data['manufacturing_year']),
             'hasRC': bool(raw_data['rc_s3_file_path']),
-            'rcFilePath': raw_data['rc_s3_file_path'],
-            'eWayBill': raw_data['e_way_bill'],
-            'taxInvoice': raw_data['tax_invoice'],
-            'deliveryChallan': raw_data['delivery_challan']
+            'rcFilePath': raw_data['rc_s3_file_path']
         }
 
         logger.info(f"Successfully retrieved details for trip_id: {trip_id}")
