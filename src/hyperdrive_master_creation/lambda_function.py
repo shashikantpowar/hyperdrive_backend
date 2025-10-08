@@ -52,9 +52,25 @@ def main(event, context=None):
 
     except Exception as err:
         logger.exception(err)
-        body = {"msg": SOMETHING_WENT_WRONG, "result": {"details": str(err)[:500]}}
-        raise Exception(f"InternalError: {json.dumps(body)}")
+        msg = str(err) or ""
+
+        # ✅ If the handler already raised with a known prefix, let API GW map it
+        if msg.startswith(("Conflict:", "BadRequest:", "NotFound:", "InternalError:")):
+            raise
+
+        # ❗Otherwise wrap as a 500 with your standard body
+        wrapped = {"msg": "Technical Issue. Please contact IT support.",  # or SOMETHING_WENT_WRONG
+                "result": {"details": msg[:500]}}
+        raise Exception(f"InternalError: {json.dumps(wrapped)}")    
+    # except ApiError as ae:
+    #     print(f"{ae.prefix}: {json.dumps(ae.body)}")
+    #     raise Exception(f"{ae.prefix}: {json.dumps(ae.body)}")
+
+    # except Exception as err:
+    #     logger.exception(err)
+    #     body = {"msg": SOMETHING_WENT_WRONG, "result": {"details": str(err)[:500]}}
+    #     raise Exception(f"InternalError: {json.dumps(body)}")
     
 
-# a = main({'body-json': {'vendorId': 4020072, 'freightMethod': 'FR', 'effectiveFrom': '2025-09-02', 'effectiveTo': '2025-10-10'}, 'params': {'path': {}, 'querystring': {}, 'header': {'Accept': '*/*', 'Accept-Encoding': 'gzip, deflate, br', 'Cache-Control': 'no-cache', 'CloudFront-Forwarded-Proto': 'https', 'CloudFront-Is-Desktop-Viewer': 'true', 'CloudFront-Is-Mobile-Viewer': 'false', 'CloudFront-Is-SmartTV-Viewer': 'false', 'CloudFront-Is-Tablet-Viewer': 'false', 'CloudFront-Viewer-ASN': '10029', 'CloudFront-Viewer-Country': 'IN', 'Content-Type': 'application/json', 'Host': 'd9a4qpxns5.execute-api.ap-south-1.amazonaws.com', 'Postman-Token': '6f4e12ac-31ef-43f1-91cc-ef20584dc49a', 'User-Agent': 'PostmanRuntime/7.48.0', 'Via': '1.1 430b905be220acad607f370219d1315e.cloudfront.net (CloudFront)', 'X-Amz-Cf-Id': 'bWl21j4Ko0MeeZG82E42xK5Q0z17JISkSYfG9hL6kmGhw9_UoYMnhA==', 'X-Amzn-Trace-Id': 'Root=1-68e6033d-6a81c1df22ec3554177ff08b', 'X-Forwarded-For': '203.92.48.130, 18.68.57.69', 'X-Forwarded-Port': '443', 'X-Forwarded-Proto': 'https'}}, 'stage-variables': {}, 'context': {'account-id': '', 'api-id': 'd9a4qpxns5', 'api-key': '', 'authorizer-principal-id': '', 'caller': '', 'cognito-authentication-provider': '', 'cognito-authentication-type': '', 'cognito-identity-id': '', 'cognito-identity-pool-id': '', 'http-method': 'POST', 'stage': 'dev', 'source-ip': '203.92.48.130', 'user': '', 'user-agent': 'PostmanRuntime/7.48.0', 'user-arn': '', 'request-id': 'b05f8f37-c387-4c42-a740-6154c67b30c5', 'resource-id': '9lis35', 'resource-path': '/v1/master/contractCreate'}})
+# a = main({'body-json': {'vendorId': 4020072, 'freightMethod': 'FR', 'effectiveFrom': '2025-09-02', 'effectiveTo': '2025-10-10'}, 'params': {'path': {}, 'querystring': {}, 'header': {'Accept': '*/*', 'Accept-Encoding': 'gzip, deflate, br', 'Cache-Control': 'no-cache', 'CloudFront-Forwarded-Proto': 'https', 'CloudFront-Is-Desktop-Viewer': 'true', 'CloudFront-Is-Mobile-Viewer': 'false', 'CloudFront-Is-SmartTV-Viewer': 'false', 'CloudFront-Is-Tablet-Viewer': 'false', 'CloudFront-Viewer-ASN': '55836', 'CloudFront-Viewer-Country': 'IN', 'Content-Type': 'application/json', 'Host': 'd9a4qpxns5.execute-api.ap-south-1.amazonaws.com', 'Postman-Token': '2fcc7412-7b86-43d6-af12-42cf4882724e', 'User-Agent': 'PostmanRuntime/7.48.0', 'Via': '1.1 42d8b5806519269a38fa2b69fb2e2d36.cloudfront.net (CloudFront)', 'X-Amz-Cf-Id': '7USD-xAcqu_F-uc8YB3BvSEt9LxMIlh-0B7ENZ2h518JzqpjdyuI8A==', 'X-Amzn-Trace-Id': 'Root=1-68e6247c-20480ba76b7196fe100b7211', 'X-Forwarded-For': '137.97.217.246, 18.68.57.107', 'X-Forwarded-Port': '443', 'X-Forwarded-Proto': 'https'}}, 'stage-variables': {}, 'context': {'account-id': '', 'api-id': 'd9a4qpxns5', 'api-key': '', 'authorizer-principal-id': '', 'caller': '', 'cognito-authentication-provider': '', 'cognito-authentication-type': '', 'cognito-identity-id': '', 'cognito-identity-pool-id': '', 'http-method': 'POST', 'stage': 'dev', 'source-ip': '137.97.217.246', 'user': '', 'user-agent': 'PostmanRuntime/7.48.0', 'user-arn': '', 'request-id': '0949a8b0-22e5-46f2-b225-e8b25123f30f', 'resource-id': '9lis35', 'resource-path': '/v1/master/contractCreate'}})
 # print(a)
