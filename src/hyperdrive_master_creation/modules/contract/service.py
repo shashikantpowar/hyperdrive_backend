@@ -96,19 +96,18 @@ class ContractService:
 
         q = text(f"""
             SELECT contract_id, vendor_id, freight_method, contract_details,
-                   approval_date::varchar, effective_from, effective_to,
+                   approval_date::varchar, effective_from::varchar, effective_to::varchar,
                    is_active, created_at::varchar, updated_at::varchar, doc_id
-            FROM contract_master
+            FROM {secrets.SCHEMA}.contract_mast
             WHERE {where_sql}
             ORDER BY contract_id DESC
             LIMIT :limit OFFSET :offset
         """)
         params.update({"limit": limit, "offset": offset})
-        rows = self.db.execute(q, params).mappings().all()
 
-        c = text(f"SELECT COUNT(*) AS c FROM contract_master WHERE {where_sql}")
-        total = self.db.execute(c, params).scalar() or 0
-        contract_list = {snake_to_camel_case(k): v for k, v in rows.items()} if rows else {}
+        c = text(f"SELECT COUNT(*) AS c FROM {secrets.SCHEMA}.contract_mast WHERE {where_sql}")
+        total = self.c.execute(c, params).scalar() or 0
+        contract_list = [{snake_to_camel_case(k): v for k, v in dict(r).items()} for r in self.c.execute(q, params).mappings().all()]
         result=[{"contractList": contract_list, "count": int(total)}]
         return result , 200
 
