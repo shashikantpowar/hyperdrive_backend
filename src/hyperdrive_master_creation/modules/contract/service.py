@@ -112,46 +112,45 @@ class ContractService:
         return result , 200
 
 
-    # def update(self, contract_id: int, body: Dict[str, Any]) -> Dict[str, Any]:
-    #     # Only allow updating certain fields
-    #     fields = {
-    #         "vendor_id": body.get("vendorId"),
-    #         "freight_method": (body.get("freightMethod") or "").upper() if body.get("freightMethod") else None,
-    #         "contract_details": body.get("contractDetails"),
-    #         "approval_date": body.get("approvalDate"),
-    #         "effective_from": body.get("effectiveFrom"),
-    #         "effective_to": body.get("effectiveTo"),
-    #         "s3_file_path": body.get("s3Key") or body.get("s3FilePath"),
-    #         "updated_by": body.get("updatedBy"),
-    #     }
+    def update(self, contract_id: int, body: Dict[str, Any]) -> Dict[str, Any]:
+        fields = {
+            "vendor_id": body.get("vendorId"),
+            "freight_method": (body.get("freightMethod") or "").upper() if body.get("freightMethod") else None,
+            "contract_details": body.get("contractDetails"),
+            "effective_from": body.get("effectiveFrom"),
+            "effective_to": body.get("effectiveTo"),
+            "is_active": body.get("is_active")
+        }
 
-    #     # Build dynamic SET
-    #     set_parts = []
-    #     params: Dict[str, Any] = {"id": contract_id}
-    #     for col, val in fields.items():
-    #         if val is not None:
-    #             set_parts.append(f"{col} = :{col}")
-    #             params[col] = val
-    #     if not set_parts:
-    #         # nothing to update
-    #         return self.get(contract_id)
+        # Build dynamic SET
+        set_parts = []
+        params = {"id": contract_id}
+        for col, val in fields.items():
+            if val is not None:
+                set_parts.append(f"{col} = :{col}")
+                params[col] = val
+        if not set_parts:
+            # nothing to update
+            return self.get(contract_id)
 
-    #     set_parts.append("updated_at = NOW()")
-    #     set_sql = ", ".join(set_parts)
+        set_parts.append("updated_at = NOW()")
+        set_sql = ", ".join(set_parts)
 
-    #     sql = text(f"""
-    #         UPDATE contract_master
-    #         SET {set_sql}
-    #         WHERE contract_id = :id
-    #         RETURNING contract_id, vendor_id, freight_method, contract_details,
-    #                   approval_date, effective_from, effective_to, s3_file_path,
-    #                   is_active, created_at, updated_at, updated_by
-    #     """)
-    #     row = self.db.execute(sql, params).mappings().first()
-    #     if not row:
-    #         raise ContractNotFound()
-    #     self.db.commit()
-    #     return dict(row)
+        sql = text(f"""
+            UPDATE {secrets.SCHEMA}.contract_mast
+            SET {set_sql}
+            WHERE contract_id = :id
+            RETURNING contract_id, vendor_id, freight_method, contract_details,
+                      approval_date::varchar, effective_from::varchar, effective_to::varchar,
+                      is_active, created_at::varchar, updated_at::varchar
+        """)
+        row = self.db.execute(sql, params).mappings().first()
+        if not row:
+            raise ContractNotFound()
+        self.db.commit()
+        contract_list = {snake_to_camel_case(k): v for k, v in dict(row).items()}
+        result=[{"contract": contract_list}]
+        return result , 200
 
     # def deactivate(self, contract_id: int, updated_by: Optional[str] = None) -> None:
     #     sql = text("""

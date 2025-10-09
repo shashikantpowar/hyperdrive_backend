@@ -137,3 +137,18 @@ def list_contracts(**kwargs):
             status_code=200,
             result=res
         )
+    
+def update_contract(**kwargs):
+    body = kwargs.get("payload")
+    print("🐍 File: contract/handler.py | Line: 18 | contract_create ~ body",body)
+    contract_id = body.get("contract_id")
+
+
+    with session_scope() as s:
+        svc = ContractService(s, 421523)
+        res, status_code = svc.update(contract_id,body)
+
+        return success_response(
+            status_code=200,
+            result=res
+        )

@@ -55,3 +55,13 @@ class MasterCreationApi(Construct):
             method_responses=method_response
         )
 
+        update_contract = master.add_resource("updateContract")
+        update_contract.add_method(
+            "POST",
+            master_lambda_integration,
+            request_validator=request_validator,
+            request_models={"application/json": models["update_contract_model"]},
+            method_responses=method_response
+        )
+    
+

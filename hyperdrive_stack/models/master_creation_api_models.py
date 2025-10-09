@@ -23,7 +23,26 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
         )
     )
 
+    update_contract_model = apigw.Model(
+        scope, "ContractCreateModel",
+        rest_api=rest_api,
+        content_type="application/json",
+        schema=apigw.JsonSchema(
+            type=apigw.JsonSchemaType.OBJECT,
+            required=["contractId"],
+            properties={
+                "vendorId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "freightMethod": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, enum=["FR", "PKM", "MGPKM"]),
+                "contractDetails": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "effectiveFrom": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING,format="date"),
+                "effectiveTo": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING,format="date"),
+                "isActive": apigw.JsonSchema(type=apigw.JsonSchemaType.BOOLEAN),
+            }
+        )
+    )
+
 
     return {
         "contract_create_model": contract_create_model,
+        "update_contract_model": update_contract_model
     }
