@@ -24,7 +24,7 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
     )
 
     update_contract_model = apigw.Model(
-        scope, "ContractCreateModel",
+        scope, "ContractUpdateModel",
         rest_api=rest_api,
         content_type="application/json",
         schema=apigw.JsonSchema(
