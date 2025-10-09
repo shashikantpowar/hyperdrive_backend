@@ -73,7 +73,7 @@ class ContractService:
         row = self.c.execute(sql, {"id": contract_id}).mappings().first()
         if not row:
             raise ContractNotFound()
-        contract_list = {snake_to_camel_case(k): v for k, v in dict(row).items()}
+        contract_list = [{snake_to_camel_case(k): v for k, v in dict(row).items()}]
         return contract_list, 200
 
     def list(
@@ -115,11 +115,11 @@ class ContractService:
 
     def update(self, contract_id: int, body: Dict[str, Any]) -> Dict[str, Any]:
         fields = {
-            "vendor_id": body.get("vendorId"),
-            "freight_method": (body.get("freightMethod") or "").upper() if body.get("freightMethod") else None,
-            "contract_details": body.get("contractDetails"),
-            "effective_from": body.get("effectiveFrom"),
-            "effective_to": body.get("effectiveTo"),
+            "vendor_id": body.get("vendor_id"),
+            "freight_method": (body.get("freight_method") or "").upper() if body.get("freight_method") else None,
+            "contract_details": body.get("contract_details"),
+            "effective_from": body.get("effective_from"),
+            "effective_to": body.get("effective_to"),
             "is_active": body.get("is_active")
         }
 
@@ -150,17 +150,4 @@ class ContractService:
             raise ContractNotFound()
         self.c.commit()
         contract_list = {snake_to_camel_case(k): v for k, v in dict(row).items()}
-        result=[{"contract": contract_list}]
-        return result, 200
-
-    # def deactivate(self, contract_id: int, updated_by: Optional[str] = None) -> None:
-    #     sql = text("""
-    #         UPDATE contract_master
-    #         SET is_active = FALSE, updated_at = NOW(), updated_by = COALESCE(:by, updated_by)
-    #         WHERE contract_id = :id AND is_active = TRUE
-    #         RETURNING contract_id
-    #     """)
-    #     row = self.db.execute(sql, {"id": contract_id, "by": updated_by}).first()
-    #     if not row:
-    #         raise ContractNotFound()
-    #     self.db.commit()
+        return contract_list, 200
