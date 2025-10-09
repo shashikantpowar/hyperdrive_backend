@@ -12,6 +12,7 @@ logger.setLevel(secrets.LOG_LEVEL)
 HANDLER_MAP = {
     "contract_create": "modules.contract.handler",
     "supplier_list": "modules.contract.handler",
+    "list_contract": "modules.contract.handler",
 }
 
 

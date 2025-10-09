@@ -7,6 +7,7 @@ from sqlalchemy.engine import Row, Connection
 from sqlalchemy.exc import IntegrityError
 from datetime import datetime
 from app_config.secrets import secrets
+from utils.helper import snake_to_camel_case
 class ContractNotFound(Exception):
     pass
 
@@ -37,7 +38,8 @@ class ContractService:
         try:
             row = self.c.execute(sql, payload).mappings().first()
             self.c.commit()
-            return dict(row) if row else {}, 200
+            contract = {snake_to_camel_case(k): v for k, v in row.items()} if row else {}
+            return contract, 200
         
         except IntegrityError as e:
             self.c.rollback()
@@ -53,8 +55,8 @@ class ContractService:
                     LIMIT 1
                 """)
                 existing_row = self.c.execute(query, payload).mappings().first()
-                print("🐍 File: contract/service.py | Line: 55 | create ~ existing_row",existing_row)
-                return dict(existing_row) if existing_row else {}, 409
+                contract = {snake_to_camel_case(k): v for k, v in existing_row.items()} if existing_row else {}
+                return contract, 409
             else:
                 raise
 
@@ -76,46 +78,40 @@ class ContractService:
     def list(
         self,
         vendor_id: Optional[int] = None,
-        is_active: Optional[bool] = None,
-        page: int = 1,
-        page_size: int = 25,
+        limit: int = 10,
+        offset: int = 0,
+        search: str = ""
     ) -> Dict[str, Any]:
-        page = max(1, int(page))
-        page_size = max(1, min(200, int(page_size)))
-        offset = (page - 1) * page_size
 
-        where = ["1=1"]
+        where = ["is_active=True"]
         params: Dict[str, Any] = {}
         if vendor_id is not None:
             where.append("vendor_id = :vendor_id")
             params["vendor_id"] = vendor_id
-        if is_active is not None:
-            where.append("is_active = :is_active")
-            params["is_active"] = bool(is_active)
+        if search:
+            where.append("sup_name ILIKE :search")
+            params["search"] = f"%{search}%" 
 
         where_sql = " AND ".join(where)
 
         q = text(f"""
             SELECT contract_id, vendor_id, freight_method, contract_details,
-                   approval_date, effective_from, effective_to,
-                   s3_file_path, is_active, created_at, updated_at, updated_by
+                   approval_date::varchar, effective_from, effective_to,
+                   is_active, created_at::varchar, updated_at::varchar, doc_id
             FROM contract_master
             WHERE {where_sql}
             ORDER BY contract_id DESC
             LIMIT :limit OFFSET :offset
         """)
-        params.update({"limit": page_size, "offset": offset})
+        params.update({"limit": limit, "offset": offset})
         rows = self.db.execute(q, params).mappings().all()
 
         c = text(f"SELECT COUNT(*) AS c FROM contract_master WHERE {where_sql}")
         total = self.db.execute(c, params).scalar() or 0
+        contract_list = {snake_to_camel_case(k): v for k, v in rows.items()} if rows else {}
+        result=[{"contractList": contract_list, "count": int(total)}]
+        return result , 200
 
-        return {
-            "items": [dict(r) for r in rows],
-            "page": page,
-            "pageSize": page_size,
-            "total": total,
-        }
 
     # def update(self, contract_id: int, body: Dict[str, Any]) -> Dict[str, Any]:
     #     # Only allow updating certain fields

@@ -42,3 +42,16 @@ class MasterCreationApi(Construct):
             method_responses=method_response
         )
 
+        contract_list = master.add_resource("listContracts")
+        contract_list.add_method(
+            "GET",
+            master_lambda_integration,
+            request_validator=request_validator,
+            request_parameters={
+                "method.request.querystring.limit": False,
+                "method.request.querystring.offset": False,
+                "method.request.querystring.search": False
+            },
+            method_responses=method_response
+        )
+
