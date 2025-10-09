@@ -61,19 +61,20 @@ class ContractService:
                 raise
 
 
-    # def get(self, contract_id: int) -> Dict[str, Any]:
-    #     sql = text("""
-    #         SELECT contract_id, vendor_id, freight_method, contract_details,
-    #                approval_date, effective_from, effective_to,
-    #                s3_file_path, is_active, created_at, updated_at, updated_by
-    #         FROM contract_master
-    #         WHERE contract_id = :id
-    #           AND is_active = TRUE
-    #     """)
-    #     row = self.db.execute(sql, {"id": contract_id}).mappings().first()
-    #     if not row:
-    #         raise ContractNotFound()
-    #     return dict(row)
+    def get(self, contract_id: int) -> Dict[str, Any]:
+        sql = text(f"""
+            SELECT contract_id, vendor_id, freight_method, contract_details,
+                   approval_date::varchar, effective_from::varchar, effective_to::varchar,
+                    is_active, created_at::varchar, updated_at::varchar
+            FROM {secrets.SCHEMA}.contract_mast
+            WHERE contract_id = :id
+              AND is_active = TRUE
+        """)
+        row = self.c.execute(sql, {"id": contract_id}).mappings().first()
+        if not row:
+            raise ContractNotFound()
+        contract_list = {snake_to_camel_case(k): v for k, v in dict(row).items()}
+        return contract_list, 200
 
     def list(
         self,
@@ -144,13 +145,13 @@ class ContractService:
                       approval_date::varchar, effective_from::varchar, effective_to::varchar,
                       is_active, created_at::varchar, updated_at::varchar
         """)
-        row = self.db.execute(sql, params).mappings().first()
+        row = self.c.execute(sql, params).mappings().first()
         if not row:
             raise ContractNotFound()
-        self.db.commit()
+        self.c.commit()
         contract_list = {snake_to_camel_case(k): v for k, v in dict(row).items()}
         result=[{"contract": contract_list}]
-        return result , 200
+        return result, 200
 
     # def deactivate(self, contract_id: int, updated_by: Optional[str] = None) -> None:
     #     sql = text("""
