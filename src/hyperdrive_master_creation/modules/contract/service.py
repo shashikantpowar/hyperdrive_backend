@@ -137,17 +137,25 @@ class ContractService:
         set_parts.append("updated_at = NOW()")
         set_sql = ", ".join(set_parts)
 
-        sql = text(f"""
-            UPDATE {secrets.SCHEMA}.contract_mast
-            SET {set_sql}
-            WHERE contract_id = :id
-            RETURNING contract_id, vendor_id, freight_method, contract_details,
-                      approval_date::varchar, effective_from::varchar, effective_to::varchar,
-                      is_active, created_at::varchar, updated_at::varchar
-        """)
-        row = self.c.execute(sql, params).mappings().first()
+        try:
+            sql = text(f"""
+                UPDATE {secrets.SCHEMA}.contract_mast
+                SET {set_sql}
+                WHERE contract_id = :id
+                RETURNING contract_id, vendor_id, freight_method, contract_details,
+                        approval_date::varchar, effective_from::varchar, effective_to::varchar,
+                        is_active, created_at::varchar, updated_at::varchar
+            """)
+            row = self.c.execute(sql, params).mappings().first()
+            self.c.commit()
+        except IntegrityError as e:
+            self.c.rollback()
+            if 'uniq_vendor_freight_active_contract' in str(e.orig):
+                return None, 409
+            else:
+                raise
         if not row:
             raise ContractNotFound()
-        self.c.commit()
+        
         contract_list = {snake_to_camel_case(k): v for k, v in dict(row).items()}
         return contract_list, 200

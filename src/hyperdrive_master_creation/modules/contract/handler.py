@@ -147,8 +147,15 @@ def update_contract(**kwargs):
     with session_scope() as s:
         svc = ContractService(s, 421523)
         res, status_code = svc.update(contract_id,body)
+        if status_code == 409:
+            msg = "Active contract already exists for this vendor and freight method."
+        elif status_code == 200:
+            msg = "Successfully Updated"
+        else:
+            msg = ""
 
         return success_response(
-            status_code=200,
-            result=res
+            status_code=status_code,
+            result=res,
+            msg=msg
         )
