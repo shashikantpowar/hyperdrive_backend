@@ -142,13 +142,21 @@ def handle_get_created_trips(event, claims=None):
             total_records = total_records_df.iloc[0, 0]
             trips_df = pd.read_sql(base_sql, con=connection, params=params)
 
-        trips_df['trip_date'] = trips_df['trip_date'].astype(str)
         trips_df['trip_id'] = trips_df['trip_id'].astype(int)
 
+        trips_df['trip_date'] = trips_df['trip_date'].apply(
+            lambda x: x.strftime('%Y-%m-%d') if pd.notna(x) else None
+        )
+
         if 'trip_start_time' in trips_df.columns:
-            trips_df['trip_start_time'] = trips_df['trip_start_time'].astype(str)
+            trips_df['trip_start_time'] = trips_df['trip_start_time'].apply(
+                lambda x: x.strftime('%Y-%m-%d %H:%M:%S') if pd.notna(x) else None
+            )
+
         if 'updated_at' in trips_df.columns:
-            trips_df['updated_at'] = trips_df['updated_at'].astype(str)
+            trips_df['updated_at'] = trips_df['updated_at'].apply(
+                lambda x: x.strftime('%Y-%m-%d %H:%M:%S') if pd.notna(x) else None
+            )
 
         if 'stops' in trips_df.columns:
             trips_df['stops'] = trips_df['stops'].apply(lambda x: list(x) if x is not None else [])
@@ -193,7 +201,7 @@ def get_available_vehicles(event):
         active_statuses = ('Created', 'InTransit', 'Assigned')
         
         # --- 1. Query for all available vehicles ---
-        available_vehicles_sql = text("""
+        available_vehicles_sql = text(f"""
             SELECT
                 fm.fleet_id AS value,
                 fm.vehicle_num AS label
@@ -217,7 +225,7 @@ def get_available_vehicles(event):
 
         # --- 2. Conditionally query for the assigned vehicle ---
         if trip_id is not None:
-            trip_assigned_vehicle_sql = text("""
+            trip_assigned_vehicle_sql = text(f"""
                 SELECT
                     fm.fleet_id AS value,
                     fm.vehicle_num AS label
