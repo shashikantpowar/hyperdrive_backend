@@ -6,6 +6,7 @@ from sqlalchemy import text
 import logging
 from config import *
 from util import snack_to_camel_case
+import math
 
 # Setup logger
 logger = logging.getLogger(__name__)
@@ -161,9 +162,22 @@ def handle_get_created_trips(event, claims=None):
         if 'stops' in trips_df.columns:
             trips_df['stops'] = trips_df['stops'].apply(lambda x: list(x) if x is not None else [])
 
-
         trips_df.columns = [snack_to_camel_case(col) for col in trips_df.columns]
-        response_data = trips_df.to_dict("records")
+
+        # Convert to list of dicts
+        records = trips_df.to_dict(orient="records")
+
+        # Clean up NaN, NaT, inf values recursively
+        def clean_value(v):
+            if isinstance(v, float) and (math.isnan(v) or math.isinf(v)):
+                return None
+            elif isinstance(v, dict):
+                return {k: clean_value(x) for k, x in v.items()}
+            elif isinstance(v, list):
+                return [clean_value(x) for x in v]
+            return v
+
+        response_data = [clean_value(r) for r in records]
         
         logger.info(f"Successfully retrieved {len(response_data)} trips")
         return {
@@ -203,22 +217,50 @@ def get_available_vehicles(event):
         # --- 1. Query for all available vehicles ---
         available_vehicles_sql = text(f"""
             SELECT
-                fm.fleet_id AS value,
-                fm.vehicle_num AS label
+            fm.fleet_id AS value,
+            fm.vehicle_num AS label
             FROM
-                {HYPERDRIVE_SCHEMA}.fleet_mast fm
+            {HYPERDRIVE_SCHEMA}.fleet_mast fm
             WHERE
-                fm.is_active = True
-                AND NOT EXISTS (
-                    SELECT 1
-                    FROM {HYPERDRIVE_SCHEMA}.trip t
-                    WHERE t.vehicle_id = fm.fleet_id
-                    AND t.trip_status IN :active_statuses
-                    AND t.is_active IS TRUE
-                    AND t.trip_date >= CURRENT_DATE - 100
-                )
+            fm.is_active = 'TRUE'
+            AND vehicle_num IN (
+                SELECT
+                ram.pri_veh_num AS veh_num
+                FROM
+                {HYPERDRIVE_SCHEMA}.trip tp
+                JOIN {HYPERDRIVE_SCHEMA}.route_mast rm ON rm.route_id = tp.route_id
+                JOIN {HYPERDRIVE_SCHEMA}.rate_mast ram ON ram.contract_id = rm.contract_id
+                WHERE
+                trip_id = :trip_id
+                AND rm.freight_method = 'MGPKM'
+                UNION ALL
+                SELECT
+                ram.sec_veh_num AS veh_num
+                FROM
+                {HYPERDRIVE_SCHEMA}.trip tp
+                JOIN {HYPERDRIVE_SCHEMA}.route_mast rm ON rm.route_id = tp.route_id
+                JOIN {HYPERDRIVE_SCHEMA}.rate_mast ram ON ram.contract_id = rm.contract_id
+                WHERE
+                trip_id = :trip_id
+                AND rm.freight_method = 'MGPKM'
+            )
+            OR (
+                vendor_id IN (
+                SELECT
+                    cm.vendor_id
+                FROM
+                    {HYPERDRIVE_SCHEMA}.trip tp
+                    JOIN {HYPERDRIVE_SCHEMA}.route_mast rm ON rm.route_id = tp.route_id
+                    JOIN {HYPERDRIVE_SCHEMA}.contract_mast cm ON cm.contract_id = rm.contract_id
+                WHERE
+                    trip_id = :trip_id
+                    AND rm.freight_method <> 'MGPKM'
+                    AND tp.trip_status IN :active_statuses
+                    AND tp.is_active IS TRUE
+                    AND tp.trip_date >= CURRENT_DATE - 100
+            ))
         """)
-        available_vehicles_params = {'active_statuses': tuple(active_statuses)}
+        available_vehicles_params = {'active_statuses': tuple(active_statuses), 'trip_id': trip_id}
 
         # Initialize the DataFrame for the assigned vehicle
         trip_assigned_vehicle_df = pd.DataFrame()
@@ -966,7 +1008,7 @@ def propose_updated_distance(event):
             SELECT
                 t.actual_km
             FROM
-                hyperdrive_dev.trip t
+                {HYPERDRIVE_SCHEMA}.trip t
             WHERE
                 t.trip_id = :trip_id AND t.is_active IS TRUE AND t.trip_status = 'Ended'
             """)
