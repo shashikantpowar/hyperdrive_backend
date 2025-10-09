@@ -119,3 +119,21 @@ def contract_create(**kwargs):
             
         return success_response(status_code=status_code,msg=msg,result=res)
 
+
+
+
+def list_contracts(**kwargs):
+    params = (kwargs.get("params") or {})
+    vendor_id = params.get("vendor_id")
+    limit = params.get("limit", 10)
+    offset = params.get("offset", 0)
+    search = params.get("search", "")
+
+    with session_scope() as s:
+        svc = ContractService(s, 421523)
+        res, status_code = svc.list(vendor_id,limit,offset,search)
+
+        return success_response(
+            status_code=200,
+            result=res
+        )
