@@ -24,7 +24,7 @@ class AdhocTripsApi(Construct):
             trips_lambda_integration,
             request_validator=request_validator,
             request_parameters={
-                "method.request.querystring.page": False
+                "method.request.querystring.freightMethod": True
             },
             method_responses=method_response
         )

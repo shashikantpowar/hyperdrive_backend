@@ -88,11 +88,14 @@ def get_locs(event):
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
 
 
-def get_contracts():
+def get_contracts(event):
     """
     Retrieves a list of active contracts.
     """
     try:
+        query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
+        freight_method = query_params.get('freightMethod')
+
         loc_sql = text(f"""
         SELECT
             cm.contract_id,
@@ -105,6 +108,7 @@ def get_contracts():
         LEFT JOIN master.supplier supp ON cm.vendor_id=supp.supplier
         WHERE
             cm.is_active IS TRUE
+        AND cm.freight_method = '{freight_method}'
         """) 
 
         logger.info("Executing contracts retrieval query.")
