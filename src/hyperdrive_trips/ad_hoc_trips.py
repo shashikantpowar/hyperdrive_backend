@@ -36,27 +36,40 @@ def _error_response(message, status_code, detail=None):
         }
 
 
-def get_locs():
+def get_locs(event):
     """
-    Retrieves a list of active locations from the master.loc table.
+    Retrieves a list of active locations with optional filtering.
     """
     try:
-        loc_sql = text("""
+        query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
+        params = {}
+        where_clauses = ["l.close_date IS NULL AND l.inactive_date IS NULL AND l.open_date::DATE < CURRENT_DATE"]
+
+        # FIX: Conditionally add WHERE clauses and parameters correctly
+        if 'locCode' in query_params:
+            where_clauses.append("l.loc::TEXT ILIKE :loc_code_param")
+            params['loc_code_param'] = f"%{query_params['locCode']}%"
+        if 'locName' in query_params:
+            where_clauses.append("l.loc_name::TEXT ILIKE :loc_name_param")
+            params['loc_name_param'] = f"%{query_params['locName']}%"
+
+        where_clause_str = " AND ".join(where_clauses)
+        
+        # FIX: The SQL query is now a clean string
+        loc_sql = text(f"""
         SELECT
             l.loc AS loc_code,
             l.loc_name AS loc_name
         FROM
             master.loc l
         WHERE
-            l.close_date IS NULL 
-            AND l.inactive_date IS NULL 
-            AND l.open_date::DATE < CURRENT_DATE
+            {where_clause_str}
         """) 
 
-        logger.info("Executing location retrieval query.")
+        logger.info(f"Executing location retrieval query with params: {params}")
 
         with postgres_c.begin() as connection:
-            locs_df = pd.read_sql(loc_sql, con=connection)
+            locs_df = pd.read_sql(loc_sql, con=connection, params=params)
 
         locs_df.columns = [snack_to_camel_case(col) for col in locs_df.columns]
 
