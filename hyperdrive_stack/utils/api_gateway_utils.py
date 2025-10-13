@@ -23,6 +23,16 @@ def create_non_proxy_integration(scope: Construct, rest_api: apigw.RestApi, lamb
                 },
                 response_templates={"application/json": ""},
             ),
+            apigw.IntegrationResponse(
+                status_code="400",
+                selection_pattern="^4.*", # Match any Lambda response starting with 4xx
+                response_parameters={
+                    'method.response.header.Access-Control-Allow-Origin': "'*'",
+                    'method.response.header.Access-Control-Allow-Headers': "'Content-Type,X-Api-Key,Authorization'",
+                    'method.response.header.Access-Control-Allow-Methods': "'OPTIONS,POST,GET,PUT,PATCH,DELETE'"
+                },
+                response_templates={"application/json": "$input.body"}
+            )
         ],
         request_templates={
             "application/json": '''
@@ -76,6 +86,14 @@ def create_method_response():
     return [
         apigw.MethodResponse(
             status_code="200",
+            response_parameters={
+                'method.response.header.Access-Control-Allow-Origin': True,
+                'method.response.header.Access-Control-Allow-Headers': True,
+                'method.response.header.Access-Control-Allow-Methods': True
+            }
+        ),
+        apigw.MethodResponse(
+            status_code="400",
             response_parameters={
                 'method.response.header.Access-Control-Allow-Origin': True,
                 'method.response.header.Access-Control-Allow-Headers': True,

@@ -570,7 +570,7 @@ def mark_non_ops_route(event):
 
 def assign_vehicle(event):
     """
-    Assigns vehicle_id to trip_id.
+    Assigns vehicle_id and a corresponding rate_id to a trip.
     """
     try:
         payload = event.get('body-json', {}) or event.get('body', {})
@@ -578,57 +578,96 @@ def assign_vehicle(event):
         trip_id = payload.get('tripId')
         vehicle_id = payload.get('vehicleId')
 
-        # Define the list of active trip statuses
-        active_statuses = ['R2D', 'InTransit', 'Assigned']
+        if not trip_id or not vehicle_id:
+            return _error_response("Required parameters 'tripId' and 'vehicleId' are missing.", 400)
 
-        # 1. Check if the vehicle is available.
-        available_check_sql = text(f"""
-        SELECT 1
-        FROM {HYPERDRIVE_SCHEMA}.fleet_mast fm
-        WHERE fm.is_active = TRUE
-        AND fm.fleet_id = :vehicle_id
-        AND NOT EXISTS (
-            SELECT 1
-            FROM {HYPERDRIVE_SCHEMA}.trip t
-            WHERE t.vehicle_id = fm.fleet_id
-            AND t.is_active IS TRUE
-            AND t.trip_status IN :active_statuses
-            AND t.trip_id != :trip_id -- Allow re-assignment to the same trip
-        )
-        """)
-        
-        # 2. Check if the trip is in a valid state for vehicle assignment.
-        trip_status_check_sql = text(f"""
-        SELECT trip_status
-        FROM {HYPERDRIVE_SCHEMA}.trip t
-        WHERE trip_id = :trip_id
-        """)
-
-        params_for_checks = {
-            'vehicle_id': vehicle_id,
-            'trip_id': trip_id,
-            'active_statuses': tuple(active_statuses)
-        }
+        active_statuses = ('R2D', 'InTransit', 'Assigned')
 
         with postgres_c.begin() as connection:
-            # Check vehicle availability
-            available_df = pd.read_sql(available_check_sql, con=connection, params=params_for_checks)
+            # 1. Check if the vehicle is available.
+            available_check_sql = text(f"""
+            SELECT 1
+            FROM {HYPERDRIVE_SCHEMA}.fleet_mast fm
+            WHERE fm.is_active IS TRUE
+            AND fm.fleet_id = :vehicle_id
+            AND NOT EXISTS (
+                SELECT 1
+                FROM {HYPERDRIVE_SCHEMA}.trip t
+                WHERE t.vehicle_id = fm.fleet_id
+                AND t.is_active IS TRUE
+                AND t.trip_status IN :active_statuses
+                AND t.trip_id != :trip_id
+            )
+            """)
+            
+            available_params = {
+                'vehicle_id': vehicle_id,
+                'trip_id': trip_id,
+                'active_statuses': active_statuses
+            }
+            available_df = pd.read_sql(available_check_sql, con=connection, params=available_params)
             if available_df.empty:
                 return _error_response("Vehicle is already in an active trip.", 409)
 
-            # Check if the trip is in a valid status for assignment
+            # 2. Check if the trip is in a valid state for assignment.
+            trip_status_check_sql = text(f"""
+            SELECT trip_status
+            FROM {HYPERDRIVE_SCHEMA}.trip t
+            WHERE trip_id = :trip_id
+            """)
             trip_df = pd.read_sql(trip_status_check_sql, con=connection, params={'trip_id': trip_id})
             if trip_df.empty or trip_df.iloc[0, 0] not in ['Created','Assigned']:
                 return _error_response("Trip is not in a 'Created' state and cannot be assigned a vehicle.", 409)
 
-            # 3. Update the trip record.
+            # 3. Fetch the rate_id. The query is now clean and correct.
+            rate_id_check_sql = text(f"""
+            SELECT
+                rtm.rate_id
+            FROM
+                {HYPERDRIVE_SCHEMA}.trip ft
+                JOIN {HYPERDRIVE_SCHEMA}.route_mast rm ON rm.route_id = ft.route_id
+                LEFT JOIN {HYPERDRIVE_SCHEMA}.contract_mast cm ON rm.contract_id = cm.contract_id
+                LEFT JOIN {HYPERDRIVE_SCHEMA}.fleet_mast fm ON fm.vendor_id = cm.vendor_id
+                LEFT JOIN {HYPERDRIVE_SCHEMA}.rate_mast rtm ON cm.contract_id = rtm.contract_id
+                AND fm.payload_wt BETWEEN rtm.payload_capacity_min AND rtm.payload_capacity_max
+                AND CURRENT_DATE BETWEEN rtm.effective_from AND rtm.effective_to
+            WHERE
+                fm.fleet_id = :vehicle_id
+                AND ft.trip_id = :trip_id
+                AND rm.freight_method <> 'MGPKM'
+            UNION ALL
+            SELECT rate_id
+            FROM
+                {HYPERDRIVE_SCHEMA}.rate_mast
+            WHERE
+                (pri_fleet_id = :vehicle_id OR sec_fleet_id = :vehicle_id)
+                AND CURRENT_DATE BETWEEN effective_from AND effective_to
+            """)
+
+            rate_id_check_params = {
+                'vehicle_id': vehicle_id,
+                'trip_id': trip_id,
+            }
+
+            rate_df = pd.read_sql(rate_id_check_sql, con=connection, params=rate_id_check_params)
+            if rate_df.empty:
+                return _error_response("rate_id could not be fetched for the given trip_id and vehicle_id", 409)
+            
+            rate_id = int(rate_df.iloc[0]['rate_id'])
+
+            # 4. Update the trip record.
             update_sql = text(f"""
             UPDATE {HYPERDRIVE_SCHEMA}.trip
-            SET vehicle_id = :vehicle_id, trip_status = 'Assigned'
+            SET vehicle_id = :vehicle_id, trip_status = 'Assigned', rate_id = :rate_id
             WHERE trip_id = :trip_id
             """)
             
-            connection.execute(update_sql, {'trip_id': trip_id, 'vehicle_id': vehicle_id})
+            update_params = {
+                'trip_id': trip_id,
+                'vehicle_id': vehicle_id,
+                'rate_id': rate_id
+            }
+            connection.execute(update_sql, update_params)
 
         logger.info(f"Assigned vehicle {vehicle_id} to trip: {trip_id}")
 
@@ -637,7 +676,8 @@ def assign_vehicle(event):
             "msg": "Success",
             "result": {
                 "tripId": trip_id,
-                "vehicleId": vehicle_id
+                "vehicleId": vehicle_id,
+                "rateId": rate_id
             }
         }
 
