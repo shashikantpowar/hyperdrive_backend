@@ -362,3 +362,17 @@ PROPOSE_UPDATED_DISTANCE={
   },
   "required": [ "tripId", "updatedKm", "reason"]
 }
+
+GET_LOCS = {
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "locCode": {
+      "type": "integer"
+    },
+    "locName": {
+      "type": "string"
+    }
+  },
+  "required": []
+}

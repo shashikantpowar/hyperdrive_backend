@@ -208,9 +208,12 @@ def main(event, context):
             return generate_s3_urls.update_s3_key(payload)
 
         if raw_path == '/v1/ad_hoc_trips/locations':
-            #payload = get_payload(event)
-            #validate(event=payload, schema=schemas.ASSIGN_VEHICLE)
-            return ad_hoc_trips.get_locs()
+            params = {
+                "locCode": query_params.get("locCode"),
+                "locName": query_params.get("locName")
+            }
+            validate(event=params, schema=schemas.GET_LOCS)
+            return ad_hoc_trips.get_locs(event)
 
         if raw_path == '/v1/ad_hoc_trips/contracts':
             #payload = get_payload(event)
