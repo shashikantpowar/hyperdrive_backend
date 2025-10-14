@@ -93,7 +93,9 @@ def contract_create(**kwargs):
     effective_to_date = datetime.strptime(payload["effective_to"], "%Y-%m-%d").date()
 
     current_date = datetime.now().date()
-
+    if effective_to_date < effective_from_date:
+        return success_response(status_code=404, msg="Effective To date cannot be greater than Effective From date")
+    
     if effective_from_date <= current_date <= effective_to_date:
         payload["is_active"] = True
     else:
