@@ -170,7 +170,7 @@ def dc_city_list(**kwargs):
     with session_scope() as s:
         
         dic_city_sql = text(f"""
-            select DISTINCT dc_city from {secrets.MASTER_SCHEMA}.loc {where_sql};
+            select DISTINCT dc_city from {secrets.MASTER_SCHEMA}.loc WHERE {where_sql};
         """)
         rows = s.execute(dic_city_sql, params).mappings().all()
         dc_city_list_payload = [{
