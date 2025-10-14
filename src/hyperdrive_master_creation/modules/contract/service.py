@@ -43,7 +43,7 @@ class ContractService:
         
         except IntegrityError as e:
             self.c.rollback()
-            if 'uniq_vendor_freight_active_contract' in str(e.orig):
+            if 'uniq_vendor_freight_dc_active_contract' in str(e.orig):
                 query = text(f"""
                     SELECT contract_id, contract_name, vendor_id, freight_method, contract_details,
                         approval_date::varchar, effective_from::varchar, effective_to::varchar,
@@ -176,7 +176,7 @@ class ContractService:
             self.c.commit()
         except IntegrityError as e:
             self.c.rollback()
-            if 'uniq_vendor_freight_active_contract' in str(e.orig):
+            if 'uniq_vendor_freight_dc_active_contract' in str(e.orig):
                 return None, 409
             else:
                 raise
