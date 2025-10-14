@@ -362,3 +362,29 @@ PROPOSE_UPDATED_DISTANCE={
   },
   "required": [ "tripId", "updatedKm", "reason"]
 }
+
+GET_LOCS = {
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "locCode": {
+      "type": "string"
+    },
+    "locName": {
+      "type": "string"
+    }
+  },
+  "required": []
+}
+
+GET_CONTRACTS = {
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "freightMethod": {
+      "type": "string",
+      "enum": ["FR", "PKM", "MGPKM"]
+    }
+  },
+  "required": ["freightMethod"]
+}

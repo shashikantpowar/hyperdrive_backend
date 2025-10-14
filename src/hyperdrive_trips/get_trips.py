@@ -6,6 +6,7 @@ from sqlalchemy import text
 import logging
 from config import *
 from util import snack_to_camel_case
+import math
 
 # Setup logger
 logger = logging.getLogger(__name__)
@@ -85,6 +86,19 @@ def handle_get_created_trips(event, claims=None):
         """)
         
         base_sql = text(f"""
+            WITH
+                cte_wt AS (
+                    SELECT
+                        trip_id,
+                        SUM(d.lpn_qty * i.net_weight) AS weight
+                    FROM
+                        {WMS_SCHEMA}."dispatch" d --add in env variable
+                        LEFT JOIN master.item i ON d.item = i.item
+                    WHERE
+                        d.create_date::date > CURRENT_DATE - 200
+                    GROUP BY
+                        1
+                )
             SELECT
                 t.trip_id,
                 t.trip_reference,
@@ -96,11 +110,11 @@ def handle_get_created_trips(event, claims=None):
                 sl.loc_name as source_loc_name,
                 ru.sink_dest as sink_loc_code,
                 dl.loc_name as sink_loc_name,
-                f.payload_wt as vehicle_capacity,
                 t.trip_locked_by,
                 ad.name as trip_locked_by_name,
                 COUNT(DISTINCT ssm.sequence_id) AS stops_count,
-                COUNT(DISTINCT sno.store_nonops_id) AS non_ops_count
+                COUNT(DISTINCT sno.store_nonops_id) AS non_ops_count,
+                cw.weight AS dispatch_wt
             FROM
                 {HYPERDRIVE_SCHEMA}.trip t
             INNER JOIN {HYPERDRIVE_SCHEMA}.route_mast ru ON (t.route_id = ru.route_id)
@@ -110,6 +124,7 @@ def handle_get_created_trips(event, claims=None):
             LEFT JOIN master.ad ad ON (t.trip_locked_by = ad.employeeid)
             LEFT JOIN {HYPERDRIVE_SCHEMA}.store_sequence_mast ssm ON (ru.route_id = ssm.route_id)
             LEFT JOIN {HYPERDRIVE_SCHEMA}.store_nonops sno ON (sno.trip_id = t.trip_id)
+            LEFT JOIN cte_wt cw ON (cw.trip_id::bigint = t.trip_id)
             WHERE
                 {where_clause_str}
             GROUP BY
@@ -123,9 +138,9 @@ def handle_get_created_trips(event, claims=None):
                 sl.loc_name,
                 ru.sink_dest,
                 dl.loc_name,
-                f.payload_wt,
                 t.trip_locked_by,
-                ad.name
+                ad.name,
+                cw.weight
             ORDER BY
                 t.created_at {order}
             LIMIT
@@ -161,9 +176,22 @@ def handle_get_created_trips(event, claims=None):
         if 'stops' in trips_df.columns:
             trips_df['stops'] = trips_df['stops'].apply(lambda x: list(x) if x is not None else [])
 
-
         trips_df.columns = [snack_to_camel_case(col) for col in trips_df.columns]
-        response_data = trips_df.to_dict("records")
+
+        # Convert to list of dicts
+        records = trips_df.to_dict(orient="records")
+
+        # Clean up NaN, NaT, inf values recursively
+        def clean_value(v):
+            if isinstance(v, float) and (math.isnan(v) or math.isinf(v)):
+                return None
+            elif isinstance(v, dict):
+                return {k: clean_value(x) for k, x in v.items()}
+            elif isinstance(v, list):
+                return [clean_value(x) for x in v]
+            return v
+
+        response_data = [clean_value(r) for r in records]
         
         logger.info(f"Successfully retrieved {len(response_data)} trips")
         return {
@@ -198,7 +226,7 @@ def get_available_vehicles(event):
         trip_id_str = query_params.get('tripId')
         trip_id = int(trip_id_str) if trip_id_str else None
 
-        active_statuses = ('Created', 'InTransit', 'Assigned')
+        active_statuses = ('R2D', 'InTransit', 'Assigned')
         
         # --- 1. Query for all available vehicles ---
         available_vehicles_sql = text(f"""
@@ -208,17 +236,37 @@ def get_available_vehicles(event):
             FROM
                 {HYPERDRIVE_SCHEMA}.fleet_mast fm
             WHERE
-                fm.is_active = True
-                AND NOT EXISTS (
-                    SELECT 1
-                    FROM {HYPERDRIVE_SCHEMA}.trip t
-                    WHERE t.vehicle_id = fm.fleet_id
-                    AND t.trip_status IN :active_statuses
-                    AND t.is_active IS TRUE
-                    AND t.trip_date >= CURRENT_DATE - 100
-                )
+                fm.is_active = 'TRUE'
+            AND (fleet_id IN (
+                SELECT ram.pri_fleet_id AS veh_num
+                FROM {HYPERDRIVE_SCHEMA}.trip tp
+                JOIN {HYPERDRIVE_SCHEMA}.route_mast rm ON rm.route_id = tp.route_id
+                JOIN {HYPERDRIVE_SCHEMA}.rate_mast ram ON ram.contract_id = rm.contract_id
+            WHERE trip_id = :trip_id
+            AND rm.freight_method = 'MGPKM'
+            UNION ALL 
+            SELECT ram.sec_fleet_id AS veh_num
+            FROM {HYPERDRIVE_SCHEMA}.trip tp
+            JOIN {HYPERDRIVE_SCHEMA}.route_mast rm ON rm.route_id = tp.route_id
+            JOIN {HYPERDRIVE_SCHEMA}.rate_mast ram ON ram.contract_id = rm.contract_id
+            WHERE trip_id = :trip_id
+            AND rm.freight_method = 'MGPKM')
+            OR (vendor_id IN (
+                SELECT
+                cm.vendor_id
+                FROM
+                {HYPERDRIVE_SCHEMA}.trip tp
+                JOIN {HYPERDRIVE_SCHEMA}.route_mast rm ON rm.route_id = tp.route_id
+                JOIN {HYPERDRIVE_SCHEMA}.contract_mast cm ON cm.contract_id = rm.contract_id
+                WHERE
+                trip_id = :trip_id
+                AND rm.freight_method <> 'MGPKM'
+                AND tp.trip_status NOT IN :active_statuses
+                AND tp.is_active IS TRUE
+                AND tp.trip_date >= CURRENT_DATE - 100
+            )))
         """)
-        available_vehicles_params = {'active_statuses': tuple(active_statuses)}
+        available_vehicles_params = {'active_statuses': tuple(active_statuses), 'trip_id': trip_id}
 
         # Initialize the DataFrame for the assigned vehicle
         trip_assigned_vehicle_df = pd.DataFrame()
@@ -522,7 +570,7 @@ def mark_non_ops_route(event):
 
 def assign_vehicle(event):
     """
-    Assigns vehicle_id to trip_id.
+    Assigns vehicle_id and a corresponding rate_id to a trip.
     """
     try:
         payload = event.get('body-json', {}) or event.get('body', {})
@@ -530,57 +578,96 @@ def assign_vehicle(event):
         trip_id = payload.get('tripId')
         vehicle_id = payload.get('vehicleId')
 
-        # Define the list of active trip statuses
-        active_statuses = ['Created', 'InTransit', 'Assigned']
+        if not trip_id or not vehicle_id:
+            return _error_response("Required parameters 'tripId' and 'vehicleId' are missing.", 400)
 
-        # 1. Check if the vehicle is available.
-        available_check_sql = text(f"""
-        SELECT 1
-        FROM {HYPERDRIVE_SCHEMA}.fleet_mast fm
-        WHERE fm.is_active = TRUE
-        AND fm.fleet_id = :vehicle_id
-        AND NOT EXISTS (
-            SELECT 1
-            FROM {HYPERDRIVE_SCHEMA}.trip t
-            WHERE t.vehicle_id = fm.fleet_id
-            AND t.is_active IS TRUE
-            AND t.trip_status IN :active_statuses
-            AND t.trip_id != :trip_id -- Allow re-assignment to the same trip
-        )
-        """)
-        
-        # 2. Check if the trip is in a valid state for vehicle assignment.
-        trip_status_check_sql = text(f"""
-        SELECT trip_status
-        FROM {HYPERDRIVE_SCHEMA}.trip t
-        WHERE trip_id = :trip_id
-        """)
-
-        params_for_checks = {
-            'vehicle_id': vehicle_id,
-            'trip_id': trip_id,
-            'active_statuses': tuple(active_statuses)
-        }
+        active_statuses = ('R2D', 'InTransit', 'Assigned')
 
         with postgres_c.begin() as connection:
-            # Check vehicle availability
-            available_df = pd.read_sql(available_check_sql, con=connection, params=params_for_checks)
+            # 1. Check if the vehicle is available.
+            available_check_sql = text(f"""
+            SELECT 1
+            FROM {HYPERDRIVE_SCHEMA}.fleet_mast fm
+            WHERE fm.is_active IS TRUE
+            AND fm.fleet_id = :vehicle_id
+            AND NOT EXISTS (
+                SELECT 1
+                FROM {HYPERDRIVE_SCHEMA}.trip t
+                WHERE t.vehicle_id = fm.fleet_id
+                AND t.is_active IS TRUE
+                AND t.trip_status IN :active_statuses
+                AND t.trip_id != :trip_id
+            )
+            """)
+            
+            available_params = {
+                'vehicle_id': vehicle_id,
+                'trip_id': trip_id,
+                'active_statuses': active_statuses
+            }
+            available_df = pd.read_sql(available_check_sql, con=connection, params=available_params)
             if available_df.empty:
                 return _error_response("Vehicle is already in an active trip.", 409)
 
-            # Check if the trip is in a valid status for assignment
+            # 2. Check if the trip is in a valid state for assignment.
+            trip_status_check_sql = text(f"""
+            SELECT trip_status
+            FROM {HYPERDRIVE_SCHEMA}.trip t
+            WHERE trip_id = :trip_id
+            """)
             trip_df = pd.read_sql(trip_status_check_sql, con=connection, params={'trip_id': trip_id})
             if trip_df.empty or trip_df.iloc[0, 0] not in ['Created','Assigned']:
                 return _error_response("Trip is not in a 'Created' state and cannot be assigned a vehicle.", 409)
 
-            # 3. Update the trip record.
+            # 3. Fetch the rate_id. The query is now clean and correct.
+            rate_id_check_sql = text(f"""
+            SELECT
+                rtm.rate_id
+            FROM
+                {HYPERDRIVE_SCHEMA}.trip ft
+                JOIN {HYPERDRIVE_SCHEMA}.route_mast rm ON rm.route_id = ft.route_id
+                LEFT JOIN {HYPERDRIVE_SCHEMA}.contract_mast cm ON rm.contract_id = cm.contract_id
+                LEFT JOIN {HYPERDRIVE_SCHEMA}.fleet_mast fm ON fm.vendor_id = cm.vendor_id
+                LEFT JOIN {HYPERDRIVE_SCHEMA}.rate_mast rtm ON cm.contract_id = rtm.contract_id
+                AND fm.payload_wt BETWEEN rtm.payload_capacity_min AND rtm.payload_capacity_max
+                AND CURRENT_DATE BETWEEN rtm.effective_from AND rtm.effective_to
+            WHERE
+                fm.fleet_id = :vehicle_id
+                AND ft.trip_id = :trip_id
+                AND rm.freight_method <> 'MGPKM'
+            UNION ALL
+            SELECT rate_id
+            FROM
+                {HYPERDRIVE_SCHEMA}.rate_mast
+            WHERE
+                (pri_fleet_id = :vehicle_id OR sec_fleet_id = :vehicle_id)
+                AND CURRENT_DATE BETWEEN effective_from AND effective_to
+            """)
+
+            rate_id_check_params = {
+                'vehicle_id': vehicle_id,
+                'trip_id': trip_id,
+            }
+
+            rate_df = pd.read_sql(rate_id_check_sql, con=connection, params=rate_id_check_params)
+            if rate_df.empty:
+                return _error_response("rate_id could not be fetched for the given trip_id and vehicle_id", 409)
+            
+            rate_id = int(rate_df.iloc[0]['rate_id'])
+
+            # 4. Update the trip record.
             update_sql = text(f"""
             UPDATE {HYPERDRIVE_SCHEMA}.trip
-            SET vehicle_id = :vehicle_id, trip_status = 'Assigned'
+            SET vehicle_id = :vehicle_id, trip_status = 'Assigned', rate_id = :rate_id
             WHERE trip_id = :trip_id
             """)
             
-            connection.execute(update_sql, {'trip_id': trip_id, 'vehicle_id': vehicle_id})
+            update_params = {
+                'trip_id': trip_id,
+                'vehicle_id': vehicle_id,
+                'rate_id': rate_id
+            }
+            connection.execute(update_sql, update_params)
 
         logger.info(f"Assigned vehicle {vehicle_id} to trip: {trip_id}")
 
@@ -589,7 +676,8 @@ def assign_vehicle(event):
             "msg": "Success",
             "result": {
                 "tripId": trip_id,
-                "vehicleId": vehicle_id
+                "vehicleId": vehicle_id,
+                "rateId": rate_id
             }
         }
 
@@ -962,11 +1050,11 @@ def propose_updated_distance(event):
 
         with postgres_c.begin() as connection:
             # 1. Perform SELECT to get the current trip details
-            trip_km_sql = text("""
+            trip_km_sql = text(f"""
             SELECT
                 t.actual_km
             FROM
-                hyperdrive_dev.trip t
+                {HYPERDRIVE_SCHEMA}.trip t
             WHERE
                 t.trip_id = :trip_id AND t.is_active IS TRUE AND t.trip_status = 'Ended'
             """)

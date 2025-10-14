@@ -6,6 +6,7 @@ from urllib.parse import quote_plus
 
 APP_NAME = os.environ.get("APP_NAME")
 HYPERDRIVE_SCHEMA = os.environ.get("HYPERDRIVE_SCHEMA")
+WMS_SCHEMA = os.environ.get("WMS_SCHEMA")
 SECRET_NAME = os.environ.get("SECRET_NAME")
 S3_FOLDER = os.environ.get("S3_FOLDER")
 S3_BUCKET = os.environ.get("S3_BUCKET")
