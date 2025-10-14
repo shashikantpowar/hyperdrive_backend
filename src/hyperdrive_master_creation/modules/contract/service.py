@@ -78,22 +78,46 @@ class ContractService:
 
     def list(
         self,
-        vendor_id: Optional[int] = None,
+        params,
         limit: int = 10,
         offset: int = 0,
         search: str = ""
     ) -> Dict[str, Any]:
 
         where = ["is_active=True"]
-        params: Dict[str, Any] = {}
+        vendor_id  = params.get("vendor_id")
+        freight_type  = params.get("freight_type")
+        dc_city = params.get("dc_city")
+        
+        sort_by = params.get("sort_by")
+        sort_order = params.get("sort_order")
+
+        if (sort_by and not sort_order) or (sort_order and not sort_by):
+            raise
+        
+        if sort_by and sort_order:
+            order_sql = f"order by {sort_by} sort_order"
+        else:
+            order_sql = f"order by effective_to desc"
+
         if vendor_id is not None:
             where.append("vendor_id = :vendor_id")
             params["vendor_id"] = vendor_id
+        
         if search:
-            where.append("sup_name ILIKE :search")
+            where.append("contract_name ILIKE :search")
             params["search"] = f"%{search}%" 
 
+        if freight_type:
+            where.append("freight_method = :freight_type")
+            params["freight_type"] = freight_type
+
+        if dc_city:
+            where.append("dc_city = :dc_city")
+            params["dc_city"] = dc_city
+
         where_sql = " AND ".join(where)
+        
 
         q = text(f"""
             SELECT contract_id, vendor_id, freight_method, contract_details,
@@ -101,7 +125,7 @@ class ContractService:
                    is_active, created_at::varchar, updated_at::varchar, doc_id
             FROM {secrets.SCHEMA}.contract_mast
             WHERE {where_sql}
-            ORDER BY contract_id DESC
+            ORDER BY {order_sql}
             LIMIT :limit OFFSET :offset
         """)
         params.update({"limit": limit, "offset": offset})

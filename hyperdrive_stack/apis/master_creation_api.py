@@ -35,8 +35,8 @@ class MasterCreationApi(Construct):
             master_lambda_integration,
             request_validator=request_validator,
             request_parameters={
-                "method.request.querystring.limit": False,
-                "method.request.querystring.offset": False,
+                "method.request.querystring.page": False,
+                "method.request.querystring.pageSize": False,
                 "method.request.querystring.search": False
             },
             method_responses=method_response
@@ -48,9 +48,14 @@ class MasterCreationApi(Construct):
             master_lambda_integration,
             request_validator=request_validator,
             request_parameters={
-                "method.request.querystring.limit": False,
-                "method.request.querystring.offset": False,
-                "method.request.querystring.search": False
+                "method.request.querystring.page": False,
+                "method.request.querystring.pageSize": False,
+                "method.request.querystring.search": False,
+                "method.request.querystring.vendorId": False,
+                "method.request.querystring.freightType": False,
+                "method.request.querystring.dcCity": False,
+                "method.request.querystring.sortBy": False,
+                "method.request.querystring.sortOrder": False
             },
             method_responses=method_response
         )
@@ -65,3 +70,15 @@ class MasterCreationApi(Construct):
         )
     
 
+        dc_city_list = master.add_resource("dcCityList")
+        dc_city_list.add_method(
+            "GET",
+            master_lambda_integration,
+            request_validator=request_validator,
+            request_parameters={
+                "method.request.querystring.page": False,
+                "method.request.querystring.pageSize": False,
+                "method.request.querystring.search": False
+            },
+            method_responses=method_response
+        )

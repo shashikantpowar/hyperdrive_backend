@@ -45,8 +45,8 @@ def query_suppliers(session, *, vendor_id=None, limit=10, offset=0, search=""):
 def supplier_list(**kwargs):
     params = (kwargs.get("params") or {})
     vendor_id = params.get("vendor_id")
-    limit = params.get("limit", 10)
-    offset = params.get("offset", 0)
+    limit = params.get("page", 10)
+    offset = params.get("pageSize", 0)
     search = params.get("search", "")
 
     with session_scope() as s:
@@ -119,22 +119,18 @@ def contract_create(**kwargs):
             
         return success_response(status_code=status_code,msg=msg,result=res)
 
-
-
-
 def list_contracts(**kwargs):
     params = (kwargs.get("params") or {})
-    vendor_id = params.get("vendor_id")
-    limit = params.get("limit", 10)
-    offset = params.get("offset", 0)
+    limit = params.get("page", 10)
+    offset = params.get("pageSize", 0)
     search = params.get("search", "")
 
     with session_scope() as s:
         svc = ContractService(s, 421523)
-        res, status_code = svc.list(vendor_id,limit,offset,search)
+        res, msg, status_code = svc.list(params,limit,offset,search)
 
         return success_response(
-            status_code=200,
+            status_code=status_code,
             result=res
         )
     
@@ -158,4 +154,32 @@ def update_contract(**kwargs):
             status_code=status_code,
             result=res,
             msg=msg
+        )
+    
+
+def dc_city_list(**kwargs):
+    params = (kwargs.get("params") or {})
+    search = params.get("search", "")
+    
+    where = ["1=1"]
+
+    if search:
+        where.append("sup_name ILIKE :search")
+        params["search"] = f"%{search}%" 
+
+    where_sql = " AND ".join(where)
+    
+    with session_scope() as s:
+        
+        dic_city_sql = text(f"""
+            select DISTINCT dc_city from {secrets.MASTER_SCHEMA}.loc {where_sql};
+        """)
+        rows = s.execute(dic_city_sql, params).mappings().all()
+        dc_city_list_payload = [{
+            "cityName":  r["dc_city"],
+        } for r in rows]
+
+        return success_response(
+            status_code=200,
+            result=[{"cityList": dc_city_list_payload}]
         )
