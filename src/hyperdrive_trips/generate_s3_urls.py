@@ -5,6 +5,7 @@ import pandas as pd
 from sqlalchemy import text
 from uuid import uuid4
 from config import *
+from util import snack_to_camel_case
 
 # Logging setup
 logger = logging.getLogger(__name__)
@@ -90,13 +91,11 @@ def update_s3_key(payload):
     """
     Updates the S3 file path for a specific photo type.
     """
-
-    trip_id = payload.get("tripId")
-    photo_type = payload.get("photoType")
-    s3_key = payload.get("s3Key")
-
     try:
-        # Secure parameterized query to update the correct column
+        trip_id = payload.get("tripId")
+        photo_type = payload.get("photoType")
+        s3_key = payload.get("s3Key")
+
         update_sql = text(f"""
             UPDATE {HYPERDRIVE_SCHEMA}.trip
             SET
@@ -106,21 +105,45 @@ def update_s3_key(payload):
                 trip_id = :trip_id
         """)
 
-        params = {
+        params_db = {
             'trip_id': trip_id,
             's3_key': s3_key,
             'photo_type': photo_type
         }
         
+        logger.info(f"Updating photo path for trip {trip_id} with key {s3_key}")
+        
         with postgres_c.begin() as connection:
-            connection.execute(update_sql, params)
+            connection.execute(update_sql, params_db)
+
+        # Generate pre-signed URL
+        presigned_url = None
+        try:
+            presigned_url = s3_client.generate_presigned_url(
+                'get_object',
+                Params={'Bucket': S3_BUCKET, 'Key': s3_key},
+                ExpiresIn=3600 # 1 hour
+            )
+        except botocore.exceptions.ClientError as e:
+            logger.error(f"Error generating URL for key {s3_key}: {e}")
+            return _error_response("Failed to generate presigned URL for download.", 500, detail=str(e))
+        
+        # Prepare the final response dictionary
+        response_params = {
+            'trip_id': trip_id,
+            's3_key': s3_key,
+            'photo_type': photo_type,
+            'presigned_url': presigned_url
+        }
+
+        camel_case_result = {snack_to_camel_case(key): value for key, value in response_params.items()}
         
         return {
             'statusCode': 200,
             'msg': 'Success',
-            'result': params
+            'result': camel_case_result
         }
 
     except Exception as e:
-        logger.error(f"Failed to update photo path for trip {trip_id}: {str(e)}")
-        return _error_response("Database update failed.", 500, detail=str(e))
+        logger.error(f"Error updating photo path for trip {trip_id}: {str(e)}")
+        return _error_response("Database update failed.", 500, detail=f"An unexpected error occurred: {str(e)}")
