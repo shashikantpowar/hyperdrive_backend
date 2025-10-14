@@ -12,14 +12,15 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
         content_type="application/json",
         schema=apigw.JsonSchema(
             type=apigw.JsonSchemaType.OBJECT,
-            required=["vendorId", "contractName", "freightMethod", "effectiveFrom", "effectiveTo" ],
+            required=["vendorId", "contractName", "freightMethod", "effectiveFrom", "effectiveTo", "dcCity" ],
             properties={
                 "vendorId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
                 "freightMethod": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, enum=["FR", "PKM", "MGPKM"]),
                 "contractName": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
                 "contractDetails": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
                 "effectiveFrom": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING,format="date"),
-                "effectiveTo": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING,format="date")
+                "effectiveTo": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING,format="date"),
+                "dcCity": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING)
             }
         )
     )
@@ -38,6 +39,8 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
                 "effectiveFrom": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING,format="date"),
                 "effectiveTo": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING,format="date"),
                 "isActive": apigw.JsonSchema(type=apigw.JsonSchemaType.BOOLEAN),
+                "contractName": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "dcCity": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING)
             }
         )
     )

@@ -23,16 +23,16 @@ class ContractService:
 
         sql = text(f"""
             INSERT INTO {secrets.SCHEMA}.contract_mast
-                (vendor_id, freight_method, contract_details,
+                (vendor_id, contract_name, freight_method, contract_details,
                 effective_from, effective_to,
-                is_active, updated_by)
+                is_active, updated_by, dc_city)
             VALUES
-                (:vendor_id, :freight_method, :contract_details,
+                (:vendor_id, :contract_name, :freight_method, :contract_details,
                 :effective_from, :effective_to,
-                :is_active, :updated_by)
-            RETURNING contract_id, vendor_id, freight_method, contract_details,
+                :is_active, :updated_by, dc_city)
+            RETURNING contract_id, contract_name, vendor_id, freight_method, contract_details,
                     approval_date::varchar, effective_from::varchar, effective_to::varchar,
-                    is_active, created_at::varchar, updated_at::varchar
+                    is_active, dc_city, created_at::varchar, updated_at::varchar
         """)
         
         try:
@@ -45,9 +45,9 @@ class ContractService:
             self.c.rollback()
             if 'uniq_vendor_freight_active_contract' in str(e.orig):
                 query = text(f"""
-                    SELECT contract_id, vendor_id, freight_method, contract_details,
+                    SELECT contract_id, contract_name, vendor_id, freight_method, contract_details,
                         approval_date::varchar, effective_from::varchar, effective_to::varchar,
-                        is_active, created_at::varchar, updated_at::varchar
+                        is_active, dc_city, created_at::varchar, updated_at::varchar
                     FROM {secrets.SCHEMA}.contract_mast
                     WHERE vendor_id = :vendor_id
                     AND freight_method = :freight_method
@@ -63,9 +63,9 @@ class ContractService:
 
     def get(self, contract_id: int) -> Dict[str, Any]:
         sql = text(f"""
-            SELECT contract_id, vendor_id, freight_method, contract_details,
+            SELECT contract_id, contract_name, vendor_id, freight_method, contract_details,
                    approval_date::varchar, effective_from::varchar, effective_to::varchar,
-                    is_active, created_at::varchar, updated_at::varchar
+                    is_active, dc_city, created_at::varchar, updated_at::varchar
             FROM {secrets.SCHEMA}.contract_mast
             WHERE contract_id = :id
               AND is_active = TRUE
@@ -120,9 +120,9 @@ class ContractService:
         
 
         q = text(f"""
-            SELECT contract_id, vendor_id, freight_method, contract_details,
+            SELECT contract_id, contract_name, vendor_id, freight_method, contract_details,
                    approval_date::varchar, effective_from::varchar, effective_to::varchar,
-                   is_active, created_at::varchar, updated_at::varchar, doc_id
+                   is_active, created_at::varchar, updated_at::varchar, doc_id, dc_city
             FROM {secrets.SCHEMA}.contract_mast
             WHERE {where_sql}
             ORDER BY {order_sql}
@@ -144,7 +144,9 @@ class ContractService:
             "contract_details": body.get("contract_details"),
             "effective_from": body.get("effective_from"),
             "effective_to": body.get("effective_to"),
-            "is_active": body.get("is_active")
+            "is_active": body.get("is_active"),
+            "contract_name": body.get("contract_name"),
+            "dc_city": body.get("dc_city")
         }
 
         # Build dynamic SET
@@ -166,9 +168,9 @@ class ContractService:
                 UPDATE {secrets.SCHEMA}.contract_mast
                 SET {set_sql}
                 WHERE contract_id = :id
-                RETURNING contract_id, vendor_id, freight_method, contract_details,
+                RETURNING contract_id, contract_name, vendor_id, freight_method, contract_details,
                         approval_date::varchar, effective_from::varchar, effective_to::varchar,
-                        is_active, created_at::varchar, updated_at::varchar
+                        is_active, dc_city, created_at::varchar, updated_at::varchar
             """)
             row = self.c.execute(sql, params).mappings().first()
             self.c.commit()
