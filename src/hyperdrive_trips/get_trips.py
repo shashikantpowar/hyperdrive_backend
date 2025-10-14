@@ -237,15 +237,15 @@ def get_available_vehicles(event):
                 {HYPERDRIVE_SCHEMA}.fleet_mast fm
             WHERE
                 fm.is_active = 'TRUE'
-            AND vehicle_num IN (
-                SELECT ram.pri_veh_num AS veh_num
+            AND (fleet_id IN (
+                SELECT ram.pri_fleet_id AS veh_num
                 FROM {HYPERDRIVE_SCHEMA}.trip tp
                 JOIN {HYPERDRIVE_SCHEMA}.route_mast rm ON rm.route_id = tp.route_id
                 JOIN {HYPERDRIVE_SCHEMA}.rate_mast ram ON ram.contract_id = rm.contract_id
             WHERE trip_id = :trip_id
             AND rm.freight_method = 'MGPKM'
             UNION ALL 
-            SELECT ram.sec_veh_num AS veh_num
+            SELECT ram.sec_fleet_id AS veh_num
             FROM {HYPERDRIVE_SCHEMA}.trip tp
             JOIN {HYPERDRIVE_SCHEMA}.route_mast rm ON rm.route_id = tp.route_id
             JOIN {HYPERDRIVE_SCHEMA}.rate_mast ram ON ram.contract_id = rm.contract_id
@@ -264,7 +264,7 @@ def get_available_vehicles(event):
                 AND tp.trip_status NOT IN :active_statuses
                 AND tp.is_active IS TRUE
                 AND tp.trip_date >= CURRENT_DATE - 100
-            ))
+            )))
         """)
         available_vehicles_params = {'active_statuses': tuple(active_statuses), 'trip_id': trip_id}
 
