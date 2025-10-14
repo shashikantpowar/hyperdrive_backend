@@ -45,8 +45,8 @@ def query_suppliers(session, *, vendor_id=None, limit=10, offset=0, search=""):
 def supplier_list(**kwargs):
     params = (kwargs.get("params") or {})
     vendor_id = params.get("vendor_id")
-    limit = params.get("page", 10)
-    offset = params.get("pageSize", 0)
+    limit = params.get("pageSize", 10)
+    offset = params.get("page", 0)
     search = params.get("search", "")
 
     with session_scope() as s:
@@ -117,8 +117,8 @@ def contract_create(**kwargs):
 
 def list_contracts(**kwargs):
     params = (kwargs.get("params") or {})
-    limit = params.get("page", 10)
-    offset = params.get("pageSize", 0)
+    limit = params.get("pageSize", 10)
+    offset = params.get("page", 0)
     search = params.get("search", "")
 
     with session_scope() as s:
