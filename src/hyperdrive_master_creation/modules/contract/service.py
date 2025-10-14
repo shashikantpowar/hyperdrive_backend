@@ -7,7 +7,7 @@ from sqlalchemy.engine import Row, Connection
 from sqlalchemy.exc import IntegrityError
 from datetime import datetime
 from app_config.secrets import secrets
-from utils.helper import snake_to_camel_case
+from utils.helper import snake_to_camel_case, camel_to_snake_case
 class ContractNotFound(Exception):
     pass
 
@@ -96,7 +96,7 @@ class ContractService:
             raise
         
         if sort_by and sort_order:
-            order_sql = f"{sort_by} {sort_order}"
+            order_sql = f"{camel_to_snake_case(sort_by)} {sort_order}"
         else:
             order_sql = f"effective_to desc"
 

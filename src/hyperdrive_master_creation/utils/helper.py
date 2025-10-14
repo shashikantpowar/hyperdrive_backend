@@ -30,13 +30,13 @@ def success_response(
     """
     Function created to provide success response
     """
-    return {STATUS_CODE: status_code, BODY: {MSG: msg, RESULT: result or []}}
+    return {STATUS_CODE: status_code, MSG: msg, RESULT: result or []}
 
 def error_response(error: str, status_code: int = 400):
     """
     Function created to provide error response.
     """
-    return {STATUS_CODE: status_code, BODY: {MSG: error, RESULT: {}}}
+    return {STATUS_CODE: status_code, MSG: error, RESULT: {}}
 
 def validate_schema(body: dict, input_schema):
     """
