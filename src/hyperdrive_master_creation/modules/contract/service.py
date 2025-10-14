@@ -84,7 +84,7 @@ class ContractService:
         search: str = ""
     ) -> Dict[str, Any]:
 
-        where = ["is_active=True"]
+        where = ["1=1"]
         vendor_id  = params.get("vendor_id")
         freight_type  = params.get("freight_type")
         dc_city = params.get("dc_city")
@@ -98,7 +98,7 @@ class ContractService:
         if sort_by and sort_order:
             order_sql = f"{sort_by} {sort_order}"
         else:
-            order_sql = f"order by effective_to desc"
+            order_sql = f"effective_to desc"
 
         if vendor_id is not None:
             where.append("vendor_id = :vendor_id")

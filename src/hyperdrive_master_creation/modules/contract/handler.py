@@ -45,8 +45,8 @@ def query_suppliers(session, *, vendor_id=None, limit=10, offset=0, search=""):
 def supplier_list(**kwargs):
     params = (kwargs.get("params") or {})
     vendor_id = params.get("vendor_id")
-    limit = params.get("page", 10)
-    offset = params.get("pageSize", 0)
+    limit = params.get("pageSize", 10)
+    offset = params.get("page", 0)
     search = params.get("search", "")
 
     with session_scope() as s:
@@ -93,7 +93,9 @@ def contract_create(**kwargs):
     effective_to_date = datetime.strptime(payload["effective_to"], "%Y-%m-%d").date()
 
     current_date = datetime.now().date()
-
+    if effective_to_date < effective_from_date:
+        return success_response(status_code=404, msg="Effective To date cannot be greater than Effective From date")
+    
     if effective_from_date <= current_date <= effective_to_date:
         payload["is_active"] = True
     else:
@@ -117,8 +119,8 @@ def contract_create(**kwargs):
 
 def list_contracts(**kwargs):
     params = (kwargs.get("params") or {})
-    limit = params.get("page", 10)
-    offset = params.get("pageSize", 0)
+    limit = params.get("pageSize", 10)
+    offset = params.get("page", 0)
     search = params.get("search", "")
 
     with session_scope() as s:
