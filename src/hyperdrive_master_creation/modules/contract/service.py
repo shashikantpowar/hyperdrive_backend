@@ -29,7 +29,7 @@ class ContractService:
             VALUES
                 (:vendor_id, :contract_name, :freight_method, :contract_details,
                 :effective_from, :effective_to,
-                :is_active, :updated_by, dc_city)
+                :is_active, :updated_by, :dc_city)
             RETURNING contract_id, contract_name, vendor_id, freight_method, contract_details,
                     approval_date::varchar, effective_from::varchar, effective_to::varchar,
                     is_active, dc_city, created_at::varchar, updated_at::varchar
@@ -96,7 +96,7 @@ class ContractService:
             raise
         
         if sort_by and sort_order:
-            order_sql = f"order by {sort_by} sort_order"
+            order_sql = f"{sort_by} {sort_order}"
         else:
             order_sql = f"order by effective_to desc"
 
@@ -134,7 +134,7 @@ class ContractService:
         total = self.c.execute(c, params).scalar() or 0
         contract_list = [{snake_to_camel_case(k): v for k, v in dict(r).items()} for r in self.c.execute(q, params).mappings().all()]
         result=[{"contractList": contract_list, "count": int(total)}]
-        return result , 200
+        return result, "success", 200
 
 
     def update(self, contract_id: int, body: Dict[str, Any]) -> Dict[str, Any]:

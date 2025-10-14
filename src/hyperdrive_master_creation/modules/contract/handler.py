@@ -84,6 +84,8 @@ def contract_create(**kwargs):
         "contract_details": body.get("contract_details"),
         "effective_from": body.get("effective_from"),
         "effective_to": body.get("effective_to"),
+        "contract_name": body.get("contract_name"),
+        "dc_city": body.get("dc_city"),
     }
 
     current_date = datetime.now().date()
@@ -96,12 +98,6 @@ def contract_create(**kwargs):
         payload["is_active"] = True
     else:
         payload["is_active"] = False
-    # elif effective_from_date > current_date:
-    #     payload["is_active"] = False
-    # elif effective_to_date < current_date:
-    #     payload["is_active"] = False
-    # else:
-    #     payload["is_active"] = False
         
     with session_scope() as s:
         vendor_rows, _ = query_suppliers(s, vendor_id=vendor_id, limit=1, offset=0)
