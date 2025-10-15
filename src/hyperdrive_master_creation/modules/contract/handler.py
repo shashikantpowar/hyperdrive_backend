@@ -4,7 +4,8 @@ from datetime import datetime
 from utils.helper import error_response, success_response, snake_to_camel_case
 from sqlalchemy import text
 from app_config.secrets import secrets
-
+import json
+import boto3
 
 def query_suppliers(session, *, vendor_id=None, limit=10, offset=0, search=""):
     """
@@ -181,3 +182,31 @@ def dc_city_list(**kwargs):
             status_code=200,
             result=[{"cityList": dc_city_list_payload}]
         )
+
+def pre_signed_post(**kwargs):
+    payload = kwargs.get("payload")
+    key = payload.get("key")
+    content_type = payload.get("content_type")
+    lambda_ = boto3.client("lambda")
+    fn_arn = "docuverse_uat_v2" 
+
+    payload = {
+        "version": "2.0",
+        "routeKey": "$default",
+        "rawPath": "/getPreSignedPostUrl",
+        "headers": {"content-type": "application/json"},
+        "requestContext": {"http": {"method": "POST"}},
+        "body": json.dumps({"key": key, "contentType": content_type}),
+        "isBase64Encoded": False,
+    }
+
+    res = lambda_.invoke(
+        FunctionName=fn_arn,
+        InvocationType="RequestResponse", 
+        Payload=json.dumps(payload).encode("utf-8"),
+    )
+
+    return success_response(
+        status_code=200,
+        result=[{"url": res}]
+    )    

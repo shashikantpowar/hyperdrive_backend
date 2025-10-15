@@ -186,3 +186,4 @@ class ContractService:
         
         contract_list = {snake_to_camel_case(k): v for k, v in dict(row).items()}
         return contract_list, 200
+

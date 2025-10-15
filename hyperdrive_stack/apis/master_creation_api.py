@@ -82,3 +82,12 @@ class MasterCreationApi(Construct):
             },
             method_responses=method_response
         )
+
+        pre_signed_post = master.add_resource("preSignedPost")
+        pre_signed_post.add_method(
+            "POST",
+            master_lambda_integration,
+            request_validator=request_validator,
+            request_models={"application/json": models["pre_signed_post_model"]},
+            method_responses=method_response
+        )   
