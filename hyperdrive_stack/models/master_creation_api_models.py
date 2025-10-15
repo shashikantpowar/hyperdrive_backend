@@ -45,8 +45,24 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
         )
     )
 
+    pre_signed_post_model = apigw.Model(
+        scope, "PreSignedPostModel",
+        rest_api=rest_api,
+        content_type="application/json",
+        schema=apigw.JsonSchema(
+            type=apigw.JsonSchemaType.OBJECT,
+            required=["key", "contentType"],
+            properties={
+                "key": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "contentType": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING)
+            }
+        )
+    )
+    
+
 
     return {
         "contract_create_model": contract_create_model,
-        "update_contract_model": update_contract_model
+        "update_contract_model": update_contract_model,
+        "pre_signed_post_model": pre_signed_post_model
     }

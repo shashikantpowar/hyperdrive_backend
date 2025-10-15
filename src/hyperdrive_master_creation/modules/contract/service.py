@@ -128,7 +128,8 @@ class ContractService:
             ORDER BY {order_sql}
             LIMIT :limit OFFSET :offset
         """)
-        params.update({"limit": limit, "offset": offset})
+        # params.update({"limit": limit, "offset": offset})
+        params.update({"limit": limit, "offset": (int(offset) - 1) * limit})
 
         c = text(f"SELECT COUNT(*) AS c FROM {secrets.SCHEMA}.contract_mast WHERE {where_sql}")
         total = self.c.execute(c, params).scalar() or 0
@@ -185,3 +186,4 @@ class ContractService:
         
         contract_list = {snake_to_camel_case(k): v for k, v in dict(row).items()}
         return contract_list, 200
+
