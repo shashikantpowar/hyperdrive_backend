@@ -459,7 +459,7 @@ def create_adhoc_trip_mark_non_ops_trip(event, claims=None):
             if create_adhoc_deactivate_trips_list:
                 deactivate_trips_sql = text(f"""
                     UPDATE {HYPERDRIVE_SCHEMA}.trip
-                    SET is_active = False, trip_status = 'Cancelled'
+                    SET is_active = False, trip_status = 'NonOps'
                     WHERE trip_id IN :trip_ids
                     AND is_active IS TRUE
                 """)
