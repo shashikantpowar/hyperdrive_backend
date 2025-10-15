@@ -650,7 +650,7 @@ def assign_vehicle(event):
             }
 
             rate_df = pd.read_sql(rate_id_check_sql, con=connection, params=rate_id_check_params)
-            if rate_df.empty:
+            if rate_df.empty or rate_df.iloc[0]['rate_id'] is None:
                 return _error_response("rate_id could not be fetched for the given trip_id and vehicle_id", 409)
             
             rate_id = int(rate_df.iloc[0]['rate_id'])
