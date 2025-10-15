@@ -15,6 +15,7 @@ HANDLER_MAP = {
     "list_contracts": "modules.contract.handler",
     "update_contract":  "modules.contract.handler",
     "dc_city_list":  "modules.contract.handler",
+    "pre_signed_post":  "modules.contract.handler",
 }
 
 
