@@ -200,13 +200,27 @@ def pre_signed_post(**kwargs):
         "isBase64Encoded": False,
     }
 
-    res = lambda_.invoke(
+    response = lambda_.invoke(
         FunctionName=fn_arn,
         InvocationType="RequestResponse", 
         Payload=json.dumps(payload).encode("utf-8"),
     )
 
+    payload_bytes = response["Payload"].read()
+    payload_str = payload_bytes.decode("utf-8")
+
+    try:
+        payload = json.loads(payload_str)
+    except json.JSONDecodeError:
+        payload = payload_str    
+    
+    print("🐍 File: contract/handler.py | Line: 216 | pre_signed_post ~ payload",payload)
+    if payload.get("statusCode") == 200:
+        url = payload.get("body").get("result")
+    else:
+        url = None
+    
     return success_response(
         status_code=200,
-        result=[{"url": res}]
+        result=url
     )    
