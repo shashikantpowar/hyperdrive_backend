@@ -61,9 +61,79 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
     )
     
 
+    route_create_model = apigw.Model(
+        scope, "RouteCreateModel",
+        rest_api=rest_api,
+        content_type="application/json",
+        schema=apigw.JsonSchema(
+            type=apigw.JsonSchemaType.OBJECT,
+            required=["contractId","routeName","stops","estimatedKm","tollCost","frequency","startDate","endDate"
+            ],
+            properties={
+                "contractId": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.INTEGER,
+                    description="Associated contract ID for this route"
+                ),
+                "routeName": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.STRING,
+                    description="Name of the route"
+                ),
+                "stops": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.ARRAY,
+                    description="Ordered list of route stops with optional distance/time from previous stop",
+                    items=apigw.JsonSchema(
+                        type=apigw.JsonSchemaType.OBJECT,
+                        required=["loc"],
+                        properties={
+                            "loc": apigw.JsonSchema(
+                                type=apigw.JsonSchemaType.STRING,
+                                description="Location ID of the stop"
+                            ),
+                            "distancePrev": apigw.JsonSchema(
+                                type=apigw.JsonSchemaType.NUMBER,
+                                description="Distance from previous stop in km"
+                            ),
+                            "timePrev": apigw.JsonSchema(
+                                type=apigw.JsonSchemaType.INTEGER,
+                                description="Travel time from previous stop in minutes"
+                            )
+                        }
+                    )
+                ),
+                "estimatedKm": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.NUMBER,
+                    description="Estimated total distance (in km)"
+                ),
+                "tollCost": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.NUMBER,
+                    description="Total toll cost for the route"
+                ),
+                "frequency": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.ARRAY,
+                    items=apigw.JsonSchema(
+                        type=apigw.JsonSchemaType.STRING,
+                        enum=["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+                    ),
+                    description="Operating days frequency (e.g. [M, T, W])"
+                ),
+                "startDate": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.STRING,
+                    format="date",
+                    description="Effective start date"
+                ),
+                "endDate": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.STRING,
+                    format="date",
+                    description="Effective end date"
+                ),
+            }
+        )
+    )
+    
 
     return {
         "contract_create_model": contract_create_model,
         "update_contract_model": update_contract_model,
-        "pre_signed_post_model": pre_signed_post_model
+        "pre_signed_post_model": pre_signed_post_model,
+        "route_create_model": route_create_model
     }

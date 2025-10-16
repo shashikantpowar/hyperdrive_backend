@@ -16,6 +16,7 @@ HANDLER_MAP = {
     "update_contract":  "modules.contract.handler",
     "dc_city_list":  "modules.contract.handler",
     "pre_signed_post":  "modules.contract.handler",
+    "create_route":  "modules.route.handler",
 }
 
 
@@ -56,4 +57,5 @@ def main(event, context=None):
         logger.exception(err)
         return error_response(SOMETHING_WENT_WRONG)
     
+
 
