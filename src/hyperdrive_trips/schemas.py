@@ -388,3 +388,21 @@ GET_CONTRACTS = {
   },
   "required": ["freightMethod"]
 }
+
+UPDATE_TRIP_STATUS={
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "tripId": {
+      "type": "number"
+    },
+    "loc": {
+      "type": "number"
+    },
+    "status": {
+      "type": "string",
+      "enum": ["dispatched", "arrived"]
+    }
+  },
+  "required": [ "tripId", "loc", "status"]
+}
