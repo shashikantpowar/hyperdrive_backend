@@ -396,7 +396,7 @@ UPDATE_TRIP_STATUS={
     "tripId": {
       "type": "number"
     },
-    "loc": {
+    "storeId": {
       "type": "number"
     },
     "status": {
@@ -404,5 +404,5 @@ UPDATE_TRIP_STATUS={
       "enum": ["dispatched", "arrived"]
     }
   },
-  "required": [ "tripId", "loc", "status"]
+  "required": [ "tripId", "storeId", "status"]
 }
