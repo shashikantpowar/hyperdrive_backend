@@ -1113,55 +1113,88 @@ def propose_updated_distance(event):
 
 
 def update_trip_status(event):
+    """
+    Marks trip status at a specific stop in a secure and robust manner.
+    """
     try:
         payload = event.get('body-json', {}) or event.get('body', {})
+
         trip_id = payload.get('tripId')
         loc = payload.get('storeId')
         status = payload.get('status')
 
         with postgres_c.begin() as connection:
-            if status == 'arrived':
-                update_sql = text(f"""
-                UPDATE {HYPERDRIVE_SCHEMA}.trip_track
-                SET loc_arr_act = CURRENT_TIMESTAMP
-                WHERE trip_id = :trip_id
-                AND loc = :loc
-                AND loc_arr_act IS NULL
-                AND is_active IS TRUE
-                """)
-            elif status == 'dispatched':
-                update_sql = text(f"""
-                UPDATE {HYPERDRIVE_SCHEMA}.trip_track
-                SET loc_dep_act = CURRENT_TIMESTAMP
-                WHERE trip_id = :trip_id
-                AND loc = :loc
-                AND loc_dep_act IS NULL
-                AND is_active IS TRUE
-                """)
-            else:
-                return _error_response("Invalid status value. Must be 'arrived' or 'dispatched'.", 400)
+            # Check the current trip track record
+            check_sql = text(f"""
+                SELECT loc_arr_act, loc_dep_act, sequence_order
+                FROM {HYPERDRIVE_SCHEMA}.trip_track
+                WHERE trip_id = :trip_id AND loc = :loc AND is_active IS TRUE
+            """)
 
-            update_params = {
+            current_record = connection.execute(check_sql, {'trip_id': trip_id, 'loc': loc}).fetchone()
+
+            if not current_record:
+                return _error_response(f"Active trip track not found for trip {trip_id}, store {loc}", 404)
+
+            existing_arrival, existing_departure, seq_order = current_record
+
+            # --- DISPATCH BEFORE ARRIVAL CHECK ---
+            if status == 'dispatched' and not existing_arrival:
+                return _error_response("Cannot dispatch - arrival must be recorded first.", 400)
+
+            # --- NEW CHECK: PREVENT REPEATED ARRIVALS ---
+            if status == 'arrived' and existing_arrival is not None:
+                return _error_response("Arrival for this location has already been recorded.", 409)
+
+            # --- NEW CHECK: PREVENT REPEATED DISPATCH ---
+            if status == 'dispatched' and existing_departure is not None:
+                return _error_response("Dispatch for this location has already been recorded.", 409)
+
+            # Check for previous incomplete stops
+            if seq_order > 1:
+                previous_incomplete_sql = text(f"""
+                    SELECT count(*)
+                    FROM {HYPERDRIVE_SCHEMA}.trip_track
+                    WHERE trip_id = :trip_id
+                    AND sequence_order < :sequence_order
+                    AND is_active IS TRUE
+                    AND NOT (
+                        (loc_arr_act IS NOT NULL AND loc_dep_act IS NOT NULL) --OR status IN ('skipped', 'cancelled')
+                    )
+                """)
+
+                incomplete_stops_count = connection.execute(previous_incomplete_sql, {'trip_id': trip_id, 'sequence_order': seq_order}).scalar()
+
+                if incomplete_stops_count and incomplete_stops_count > 0:
+                    return _error_response(f"Cannot update. Previous stops must be completed first.", 400)
+
+            params = {
                 'trip_id': trip_id,
-                'loc': loc
+                'loc': loc,
+                'status': status
             }
 
-            result = connection.execute(update_sql, update_params)
+            update_sql = text(f"""
+                UPDATE {HYPERDRIVE_SCHEMA}.trip_track
+                SET
+                    loc_arr_act = CASE WHEN :status = 'arrived' AND loc_arr_act IS NULL THEN CURRENT_TIMESTAMP ELSE loc_arr_act END,
+                    loc_dep_act = CASE WHEN :status = 'dispatched' AND loc_dep_act IS NULL THEN CURRENT_TIMESTAMP ELSE loc_dep_act END
+                WHERE trip_id = :trip_id AND loc = :loc AND is_active IS TRUE
+            """)
+
+            result = connection.execute(update_sql, params)
 
             if result.rowcount == 0:
-                return _error_response(f"Trip with ID {trip_id} not found OR arrival/departure status is already marked for this store.", 404)
+                return _error_response("Failed to update trip status. Trip is already marked Arrived or Dispatched", 500)
 
-        logger.info(f"Updated trip status for trip ID {trip_id} and loc {loc}")
+            logger.info(f"Updated trip status to '{status}' for trip {trip_id}, store {loc}, sequence {seq_order}")
 
-        return {
-            "statusCode": 200,
-            "msg": "Success",
-            "result": {
-                "tripId": trip_id,
-                "loc": loc
+            return {
+                "statusCode": 200,
+                "msg": "Success",
+                "result": {"tripId": trip_id, "storeId": loc, "status": status, "sequenceOrder": seq_order}
             }
-        }
 
     except Exception as e:
-        logger.error(f"Error updating trip status for trip: {str(e)}")
-        return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
+        logger.error(f"Error updating trip status: {str(e)}", exc_info=True)
+        return _error_response("Failed to update trip status", 500, detail=str(e))
