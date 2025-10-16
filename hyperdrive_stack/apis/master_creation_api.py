@@ -91,3 +91,12 @@ class MasterCreationApi(Construct):
             request_models={"application/json": models["pre_signed_post_model"]},
             method_responses=method_response
         )   
+
+        create_route = master.add_resource("createRoute")
+        create_route.add_method(
+            "POST",
+            master_lambda_integration,
+            request_validator=request_validator,
+            request_models={"application/json": models["route_create_model"]},
+            method_responses=method_response
+        )           
