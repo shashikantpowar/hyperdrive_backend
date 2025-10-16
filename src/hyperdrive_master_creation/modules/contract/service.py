@@ -87,16 +87,16 @@ class ContractService:
             
             print("🐍 File: contract/handler.py | Line: 216 | pre_signed_post ~ payload",payload)
             if payload.get("statusCode") == 200:
-                doc_id = payload.get("body").get("result")
+                doc_id = payload.get("body").get("result").get("doc_id")[0]
             else:
                 doc_id = None
 
-            sql = text(f"""
+            upd_q = text(f"""
                 UPDATE {secrets.SCHEMA}.contract_mast
                 SET doc_id = :doc_id
                 WHERE contract_id = :contract
             """)
-            update_row = self.c.execute(query, {"doc_id":doc_id, "contract":contract.get("id")})
+            self.c.execute(upd_q, {"doc_id":doc_id, "contract":contract.get("id")})
             self.c.commit()
             contract["docId"] = doc_id
 

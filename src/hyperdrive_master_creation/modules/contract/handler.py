@@ -78,7 +78,7 @@ def contract_create(**kwargs):
     print("🐍 File: contract/handler.py | Line: 18 | contract_create ~ body",body)
     vendor_id = body.get("vendor_id")
     freight_method = (body.get("freight_method") or "").upper()
-
+    s3_file_name = body.get("s3_file_name")
     payload = {
         "vendor_id": vendor_id,
         "freight_method": freight_method,
@@ -87,6 +87,7 @@ def contract_create(**kwargs):
         "effective_to": body.get("effective_to"),
         "contract_name": body.get("contract_name"),
         "dc_city": body.get("dc_city"),
+        "s3_file_name": s3_file_name
     }
 
     current_date = datetime.now().date()
