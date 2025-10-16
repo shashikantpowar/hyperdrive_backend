@@ -1116,7 +1116,7 @@ def update_trip_status(event):
     try:
         payload = event.get('body-json', {}) or event.get('body', {})
         trip_id = payload.get('tripId')
-        loc = payload.get('loc')
+        loc = payload.get('storeId')
         status = payload.get('status')
 
         with postgres_c.begin() as connection:
