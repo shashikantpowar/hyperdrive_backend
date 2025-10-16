@@ -1110,3 +1110,54 @@ def propose_updated_distance(event):
     except Exception as e:
         logger.error(f"Error proposing updated distance for trip: {str(e)}")
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
+
+
+def update_trip_status(event):
+    try:
+        payload = event.get('body-json', {}) or event.get('body', {})
+        trip_id = payload.get('tripId')
+        loc = payload.get('loc')
+        status = payload.get('status')
+
+        with postgres_c.begin() as connection:
+            if status == 'arrived':
+                update_sql = text(f"""
+                UPDATE {HYPERDRIVE_SCHEMA}.trip_track
+                SET loc_arr_act = CURRENT_TIMESTAMP
+                WHERE trip_id = :trip_id
+                AND loc = :loc
+                """)
+            elif status == 'dispatched':
+                update_sql = text(f"""
+                UPDATE {HYPERDRIVE_SCHEMA}.trip_track
+                SET loc_dep_act = CURRENT_TIMESTAMP
+                WHERE trip_id = :trip_id
+                AND loc = :loc
+                """)
+            else:
+                return _error_response("Invalid status value. Must be 'arrived' or 'dispatched'.", 400)
+
+            update_params = {
+                'trip_id': trip_id,
+                'loc': loc
+            }
+
+            result = connection.execute(update_sql, update_params)
+
+            if result.rowcount == 0:
+                return _error_response(f"Trip with ID {trip_id} not found.", 404)
+
+        logger.info(f"Updated trip status for trip ID {trip_id} and loc {loc}")
+
+        return {
+            "statusCode": 200,
+            "msg": "Success",
+            "result": {
+                "tripId": trip_id,
+                "loc": loc
+            }
+        }
+
+    except Exception as e:
+        logger.error(f"Error updating trip status for trip: {str(e)}")
+        return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")

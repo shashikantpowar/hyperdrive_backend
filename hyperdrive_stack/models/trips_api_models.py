@@ -71,9 +71,25 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
         )
     )
 
+    update_trip_status_model = apigw.Model(
+        scope, "UpdateTripStatusModel",
+        rest_api=rest_api,
+        content_type="application/json",
+        schema=apigw.JsonSchema(
+            type=apigw.JsonSchemaType.OBJECT,
+            required=["tripId", "loc", "status"],
+            properties={
+                "tripId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "loc": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "status": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, enum=["dispatched", "arrived"])
+            }
+        )
+    )
+
     return {
         "presigned_url": presigned_url_model,
         "mark_non_ops": mark_non_ops_model,
         "assign_vehicle": assign_vehicle_model,
-        "propose_updated_distance": propose_updated_distance_model
+        "propose_updated_distance": propose_updated_distance_model,
+        "update_trip_status": update_trip_status_model
     }

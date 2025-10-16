@@ -150,3 +150,13 @@ class TripsApi(Construct):
             request_models={"application/json": propose_updated_distance_model},
             method_responses=method_response
         )
+
+        update_trip_status_resource = trips_resource.add_resource("update_trip_status")
+        update_trip_status_model = models["update_trip_status"]
+        update_trip_status_resource.add_method(
+            "POST",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            request_models={"application/json": update_trip_status_model},
+            method_responses=method_response
+        )
