@@ -8,6 +8,8 @@ from sqlalchemy.exc import IntegrityError
 from datetime import datetime
 from app_config.secrets import secrets
 from utils.helper import snake_to_camel_case, camel_to_snake_case
+import boto3
+import json
 class ContractNotFound(Exception):
     pass
 
@@ -19,6 +21,7 @@ class ContractService:
 
     def create(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         payload["updated_by"] = str(self.owner_user_id)
+        s3_file_name = payload.get("s3_file_name")
         print("🐍 File: contract/service.py | Line: 21 | create ~ payload",payload)
 
         sql = text(f"""
@@ -39,6 +42,64 @@ class ContractService:
             row = self.c.execute(sql, payload).mappings().first()
             self.c.commit()
             contract = {snake_to_camel_case(k): v for k, v in row.items()} if row else {}
+
+            lambda_ = boto3.client("lambda")
+            fn_arn = "docuverse_uat_v2" 
+            file_name_arr = s3_file_name.split(".")
+
+            doc_payload = {
+                "ownerId": 381260,
+                "orbitTag": "Legal and Compliance",
+                "subOrbitTag": "Agreement",
+                "visibility": "private",
+                # "tags": [],
+                "source": "hyperdrive",
+                "uploadedFileName": s3_file_name,
+                "docName": file_name_arr[0],
+                # "expiryDate": "2025-10-16",
+                "docFormat": file_name_arr[1]
+
+            }
+
+
+            payload = {
+                "version": "2.0",
+                "routeKey": "$default",
+                "rawPath": "/uploadDocument",
+                "headers": {"content-type": "application/json"},
+                "requestContext": {"http": {"method": "POST"}},
+                "body": json.dumps(doc_payload),
+                "isBase64Encoded": False,
+            }
+
+            response = lambda_.invoke(
+                FunctionName=fn_arn,
+                InvocationType="RequestResponse", 
+                Payload=json.dumps(payload).encode("utf-8"),
+            )
+            payload_bytes = response["Payload"].read()
+            payload_str = payload_bytes.decode("utf-8")
+
+            try:
+                payload = json.loads(payload_str)
+            except json.JSONDecodeError:
+                payload = payload_str    
+            
+            print("🐍 File: contract/handler.py | Line: 216 | pre_signed_post ~ payload",payload)
+            if payload.get("statusCode") == 200:
+                doc_id = payload.get("body").get("result")
+            else:
+                doc_id = None
+
+            sql = text(f"""
+                UPDATE {secrets.SCHEMA}.contract_mast
+                SET doc_id = :doc_id
+                WHERE contract_id = :contract
+            """)
+            update_row = self.c.execute(query, {"doc_id":doc_id, "contract":contract.get("id")})
+            self.c.commit()
+            contract["docId"] = doc_id
+
             return contract, 200
         
         except IntegrityError as e:
