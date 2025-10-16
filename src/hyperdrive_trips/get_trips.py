@@ -1126,6 +1126,8 @@ def update_trip_status(event):
                 SET loc_arr_act = CURRENT_TIMESTAMP
                 WHERE trip_id = :trip_id
                 AND loc = :loc
+                AND loc_arr_act IS NULL
+                AND is_active IS TRUE
                 """)
             elif status == 'dispatched':
                 update_sql = text(f"""
@@ -1133,6 +1135,8 @@ def update_trip_status(event):
                 SET loc_dep_act = CURRENT_TIMESTAMP
                 WHERE trip_id = :trip_id
                 AND loc = :loc
+                AND loc_dep_act IS NULL
+                AND is_active IS TRUE
                 """)
             else:
                 return _error_response("Invalid status value. Must be 'arrived' or 'dispatched'.", 400)
@@ -1145,7 +1149,7 @@ def update_trip_status(event):
             result = connection.execute(update_sql, update_params)
 
             if result.rowcount == 0:
-                return _error_response(f"Trip with ID {trip_id} not found.", 404)
+                return _error_response(f"Trip with ID {trip_id} not found OR arrival/departure status is already marked for this store.", 404)
 
         logger.info(f"Updated trip status for trip ID {trip_id} and loc {loc}")
 
