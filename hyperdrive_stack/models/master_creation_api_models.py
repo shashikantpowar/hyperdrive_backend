@@ -20,7 +20,8 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
                 "contractDetails": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
                 "effectiveFrom": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING,format="date"),
                 "effectiveTo": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING,format="date"),
-                "dcCity": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING)
+                "dcCity": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "s3FileName": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING)
             }
         )
     )
