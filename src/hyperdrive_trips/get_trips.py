@@ -92,13 +92,33 @@ def handle_get_created_trips(event, claims=None):
                         trip_id,
                         SUM(d.lpn_qty * i.net_weight) AS weight
                     FROM
-                        {WMS_SCHEMA}."dispatch" d --add in env variable
+                        {WMS_SCHEMA}.dispatch d --add in env variable
                         LEFT JOIN master.item i ON d.item = i.item
                     WHERE
                         d.create_date::date > CURRENT_DATE - 200
                     GROUP BY
                         1
-                )
+                ),
+            cte_progress AS (
+                        SELECT
+                            t.trip_id,
+                            COUNT(CASE WHEN sno.store_nonops_id IS NULL OR sno.is_active IS TRUE THEN ssm.loc END) AS total_planned_stops,
+                            COUNT(CASE WHEN tt.loc_dep_act IS NOT NULL AND (sno.store_nonops_id IS NULL OR sno.is_active IS TRUE) THEN 1 END) AS completed_stops,
+                            (COUNT(CASE WHEN tt.loc_dep_act IS NOT NULL AND (sno.store_nonops_id IS NULL OR sno.is_active IS TRUE) THEN 1 END)::NUMERIC / 
+                            NULLIF(COUNT(CASE WHEN sno.store_nonops_id IS NULL OR sno.is_active IS TRUE THEN ssm.loc END), 0)::NUMERIC * 100)::INT AS progress_percentage
+                        FROM
+                            {HYPERDRIVE_SCHEMA}.trip t
+                        LEFT JOIN
+                            {HYPERDRIVE_SCHEMA}.route_mast ru ON t.route_id = ru.route_id
+                        LEFT JOIN
+                            {HYPERDRIVE_SCHEMA}.store_sequence_mast ssm ON ru.route_id = ssm.route_id
+                        LEFT JOIN
+                            {HYPERDRIVE_SCHEMA}.trip_track tt ON t.trip_id = tt.trip_id AND ssm.loc = tt.loc
+                        LEFT JOIN
+                            {HYPERDRIVE_SCHEMA}.store_nonops sno ON (sno.trip_id = t.trip_id AND sno.store_id = ssm.loc)
+                        GROUP BY
+                            t.trip_id
+                    )
             SELECT
                 t.trip_id,
                 t.trip_reference,
@@ -114,7 +134,8 @@ def handle_get_created_trips(event, claims=None):
                 ad.name as trip_locked_by_name,
                 COUNT(DISTINCT ssm.sequence_id) AS stops_count,
                 COUNT(DISTINCT sno.store_nonops_id) AS non_ops_count,
-                cw.weight AS dispatch_wt
+                cw.weight AS dispatch_wt,
+                cp.progress_percentage
             FROM
                 {HYPERDRIVE_SCHEMA}.trip t
             INNER JOIN {HYPERDRIVE_SCHEMA}.route_mast ru ON (t.route_id = ru.route_id)
@@ -125,6 +146,7 @@ def handle_get_created_trips(event, claims=None):
             LEFT JOIN {HYPERDRIVE_SCHEMA}.store_sequence_mast ssm ON (ru.route_id = ssm.route_id)
             LEFT JOIN {HYPERDRIVE_SCHEMA}.store_nonops sno ON (sno.trip_id = t.trip_id)
             LEFT JOIN cte_wt cw ON (cw.trip_id::bigint = t.trip_id)
+            LEFT JOIN cte_progress cp ON (cp.trip_id = t.trip_id)
             WHERE
                 {where_clause_str}
             GROUP BY
@@ -140,7 +162,8 @@ def handle_get_created_trips(event, claims=None):
                 dl.loc_name,
                 t.trip_locked_by,
                 ad.name,
-                cw.weight
+                cw.weight,
+                cp.progress_percentage
             ORDER BY
                 t.created_at {order}
             LIMIT
