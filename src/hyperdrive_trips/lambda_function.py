@@ -269,10 +269,10 @@ def main(event, context):
             validate(event=payload, schema=schemas.PROPOSE_UPDATED_DISTANCE)
             return get_trips.propose_updated_distance(event)
 
-        if raw_path == '/v1/trips/update_trip_status':
+        if raw_path == '/v1/trips/update_trip_track':
             payload = get_payload(event)
-            validate(event=payload, schema=schemas.UPDATE_TRIP_STATUS)
-            return get_trips.update_trip_status(event)
+            validate(event=payload, schema=schemas.UPDATE_TRIP_TRACK)
+            return get_trips.update_trip_track(event)
 
         else:
             return response(404, "Endpoint not found", "error")
