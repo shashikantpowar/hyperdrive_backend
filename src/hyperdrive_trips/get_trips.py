@@ -1205,3 +1205,46 @@ def update_trip_track(event):
     except Exception as e:
         logger.error(f"Error updating trip status: {str(e)}", exc_info=True)
         return _error_response("Failed to update trip status", 500, detail=str(e))
+    
+def update_trip_status(event):
+    """
+    Updates the status of a trip in a secure manner.
+    """
+    try:
+        payload = event.get('body-json', {}) or event.get('body', {})
+
+        trip_id = payload.get('tripId')
+        status = payload.get('status')
+
+        with postgres_c.begin() as connection:
+            update_sql = text(f"""
+            UPDATE {HYPERDRIVE_SCHEMA}.trip
+            SET trip_status = :status
+            WHERE trip_id = :trip_id
+            AND is_active IS TRUE
+            """)
+
+            params = {
+                'trip_id': trip_id,
+                'status': status
+            }
+
+            result = connection.execute(update_sql, params)
+
+            if result.rowcount == 0:
+                return _error_response(f"Trip with ID {trip_id} not found.", 404)
+
+        logger.info(f"Updated trip ID {trip_id} to status '{status}'")
+
+        return {
+            "statusCode": 200,
+            "msg": "Success",
+            "result": {
+                "tripId": trip_id,
+                "tripStatus": status
+            }
+        }
+
+    except Exception as e:
+        logger.error(f"Error updating trip status: {str(e)}")
+        return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
