@@ -389,7 +389,7 @@ GET_CONTRACTS = {
   "required": ["freightMethod"]
 }
 
-UPDATE_TRIP_STATUS={
+UPDATE_TRIP_TRACK={
   "$schema": "http://json-schema.org/draft-07/schema#",
   "type": "object",
   "properties": {

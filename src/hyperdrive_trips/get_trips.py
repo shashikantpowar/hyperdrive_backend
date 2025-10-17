@@ -715,6 +715,7 @@ def mark_non_ops_trip(event):
             update_sql = text(f"""
             UPDATE {HYPERDRIVE_SCHEMA}.trip
             SET is_active = :is_active_param
+            trip_status = 'NonOps'
             WHERE trip_id = :trip_id_param
             """)
             
@@ -1112,7 +1113,7 @@ def propose_updated_distance(event):
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
 
 
-def update_trip_status(event):
+def update_trip_track(event):
     """
     Marks trip status at a specific stop in a secure and robust manner.
     """
