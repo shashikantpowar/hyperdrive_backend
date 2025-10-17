@@ -1126,9 +1126,13 @@ def update_trip_status(event):
         with postgres_c.begin() as connection:
             # Check the current trip track record
             check_sql = text(f"""
-                SELECT loc_arr_act, loc_dep_act, sequence_order
-                FROM {HYPERDRIVE_SCHEMA}.trip_track
-                WHERE trip_id = :trip_id AND loc = :loc AND is_active IS TRUE
+                SELECT tt.loc_arr_act, tt.loc_dep_act, ssm.sequence_order
+                FROM {HYPERDRIVE_SCHEMA}.trip_track tt
+                LEFT JOIN {HYPERDRIVE_SCHEMA}.store_sequence_mast ssm ON tt.loc = ssm.loc AND ssm.route_id = (
+                    SELECT route_id FROM {HYPERDRIVE_SCHEMA}.trip WHERE trip_id = :trip_id
+                )   
+                LEFT JOIN {HYPERDRIVE_SCHEMA}.store_nonops sno ON tt.trip_id = sno.trip_id AND tt.loc = sno.store_id
+                WHERE tt.trip_id = :trip_id AND tt.loc = :loc
             """)
 
             current_record = connection.execute(check_sql, {'trip_id': trip_id, 'loc': loc}).fetchone()
@@ -1154,12 +1158,14 @@ def update_trip_status(event):
             if seq_order > 1:
                 previous_incomplete_sql = text(f"""
                     SELECT count(*)
-                    FROM {HYPERDRIVE_SCHEMA}.trip_track
-                    WHERE trip_id = :trip_id
-                    AND sequence_order < :sequence_order
-                    AND is_active IS TRUE
+                    FROM {HYPERDRIVE_SCHEMA}.trip_track tt
+                    LEFT JOIN {HYPERDRIVE_SCHEMA}.store_sequence_mast ssm ON tt.loc = ssm.loc AND ssm.route_id = (
+                        SELECT route_id FROM {HYPERDRIVE_SCHEMA}.trip WHERE trip_id = :trip_id
+                    )
+                    WHERE tt.trip_id = :trip_id
+                    AND ssm.sequence_order < :sequence_order
                     AND NOT (
-                        (loc_arr_act IS NOT NULL AND loc_dep_act IS NOT NULL) --OR status IN ('skipped', 'cancelled')
+                        (tt.loc_arr_act IS NOT NULL AND tt.loc_dep_act IS NOT NULL)
                     )
                 """)
 
@@ -1179,7 +1185,7 @@ def update_trip_status(event):
                 SET
                     loc_arr_act = CASE WHEN :status = 'arrived' AND loc_arr_act IS NULL THEN CURRENT_TIMESTAMP ELSE loc_arr_act END,
                     loc_dep_act = CASE WHEN :status = 'dispatched' AND loc_dep_act IS NULL THEN CURRENT_TIMESTAMP ELSE loc_dep_act END
-                WHERE trip_id = :trip_id AND loc = :loc AND is_active IS TRUE
+                WHERE trip_id = :trip_id AND loc = :loc
             """)
 
             result = connection.execute(update_sql, params)
