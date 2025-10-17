@@ -273,6 +273,11 @@ def main(event, context):
             payload = get_payload(event)
             validate(event=payload, schema=schemas.UPDATE_TRIP_TRACK)
             return get_trips.update_trip_track(event)
+        
+        if raw_path == '/v1/trips/update_trip_status':
+            payload = get_payload(event)
+            validate(event=payload, schema=schemas.UPDATE_TRIP_STATUS)
+            return get_trips.update_trip_status(event)
 
         else:
             return response(404, "Endpoint not found", "error")

@@ -406,3 +406,18 @@ UPDATE_TRIP_TRACK={
   },
   "required": [ "tripId", "storeId", "status"]
 }
+
+UPDATE_TRIP_STATUS={
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "tripId": {
+      "type": "number"
+    },
+    "status": {
+      "type": "string",
+      "enum": ["Created", "InTransit", "Assigned", "Ended", "NonOps", "R2D"]
+    }
+  },
+  "required": [ "tripId", "status"]
+}
