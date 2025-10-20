@@ -127,7 +127,50 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
                     description="Effective end date"
                 ),
             }
+        ),
+
+        update_route_model = apigw.Model(
+            scope, "UpdateRouteModel",
+            rest_api=rest_api,
+            content_type="application/json",
+            schema=apigw.JsonSchema(
+                type=apigw.JsonSchemaType.OBJECT,
+                required=["routeId"],
+                properties={
+                    "routeId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                    "routeName": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                    "tollCost": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER),
+                    "frequency": apigw.JsonSchema(
+                        type=apigw.JsonSchemaType.ARRAY,
+                        items=apigw.JsonSchema(
+                            type=apigw.JsonSchemaType.STRING,
+                            enum=["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+                        )
+                    ),
+                    "startDate": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, format="date"),
+                    "endDate": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, format="date"),
+                    "isActive": apigw.JsonSchema(type=apigw.JsonSchemaType.BOOLEAN)
+                }
+            )
         )
+
+        # ✅ Calculate Route Estimates Model
+            scope, "CalculateRouteEstimatesModel",
+            rest_api=rest_api,
+            content_type="application/json",
+            schema=apigw.JsonSchema(
+                type=apigw.JsonSchemaType.OBJECT,
+                required=["stops"],
+                properties={
+                    "stops": apigw.JsonSchema(
+                        type=apigw.JsonSchemaType.ARRAY,
+                        items=apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                        description="List of stop IDs to calculate distance and time"
+                    )
+                }
+            )
+        )
+
     )
     
 

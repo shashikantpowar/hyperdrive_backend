@@ -59,5 +59,5 @@ class Settings():
     DB_NAME = credentials["DB_NAME"]
     MASTER_SCHEMA = "master_dev"
     OPEN_AI_KEY = credentials["OPENAI_API_KEY"]
-
+    GOOGLE_MAPS_API_KEY = credentials["GOOGLE_MAPS_API_KEY"]
 secrets = Settings()
