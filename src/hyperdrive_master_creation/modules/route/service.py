@@ -24,19 +24,24 @@ class RouteService:
 
     def create(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         payload["updated_by"] = str(self.owner_user_id)
+        print("🐍 File: route/service.py | Line: 27 | create ~ payload",payload)
+        stops = payload.get("stops", [])
+
+        source_loc = stops[0].get("loc")
+        sink_dest = stops[-1].get("loc")
 
         sql = text(f"""
             INSERT INTO {secrets.SCHEMA}.route_mast
                 (route_name, est_km, toll_cost, frequency,
                  effective_from, effective_to,
-                 is_active, updated_by, contract_id)
+                 is_active, updated_by, contract_id, source_loc, sink_dest, est_time)
             VALUES
                 (:route_name, :est_km, :toll_cost, :frequency,
                  :effective_from, :effective_to,
-                 true, :updated_by, :contract_id)
+                 true, :updated_by, :contract_id, :source_loc, :sink_dest, :est_time)
             RETURNING route_id, route_name, est_km, toll_cost,
                       frequency, effective_from::varchar, effective_to::varchar,
-                      is_active, contract_id, created_at::varchar, updated_at::varchar
+                      is_active, contract_id, source_loc, sink_dest, est_time, created_at::varchar, updated_at::varchar
         """)
 
         try:
@@ -51,34 +56,45 @@ class RouteService:
                     "effective_to": payload.get("end_date"),
                     "updated_by": payload["updated_by"],
                     "contract_id": payload["contract_id"],
+                    "source_loc": source_loc,
+                    "sink_dest": sink_dest,  
+                    "est_time":payload.get('estimated_time')
                 },
             ).mappings().first()
 
             if not row:
                 raise RouteNotFound("Route could not be created.")
 
-            self.c.commit()
             route = {snake_to_camel_case(k): v for k, v in row.items()}
 
-            stops = payload.get("stops", [])
             if stops:
                 insert_stop_sql = text(f"""
-                    INSERT INTO {secrets.SCHEMA}.store_sequence_map
-                        (route_id, loc, sequence_order, updated_by)
+                    INSERT INTO {secrets.SCHEMA}.store_sequence_mast
+                        (route_id, loc, sequence_order, distance_prev, time_prev, updated_by)
                     VALUES
-                        (:route_id, :loc, :sequence_order, :updated_by)
+                        (:route_id, :loc, :sequence_order, :distance_prev, :time_prev, :updated_by)
                 """)
-                for i, stop_id in enumerate(stops, start=1):
+
+                for i, stop in enumerate(stops, start=1):
+                    # handle dict or raw integer loc
+                    loc = int(stop["loc"]) if isinstance(stop, dict) else int(stop)
+                    # safely coerce numeric values
+                    distance_prev = float(stop.get("distancePrev", 0)) if isinstance(stop, dict) else 0.0
+                    time_prev = int(stop.get("timePrev", 0)) if isinstance(stop, dict) else 0
+
                     self.c.execute(
                         insert_stop_sql,
                         {
-                            "route_id": route["routeId"],
-                            "loc": stop_id,
+                            "route_id": int(route["routeId"]),
+                            "loc": loc,
                             "sequence_order": i,
+                            "distance_prev": distance_prev,
+                            "time_prev": time_prev,
                             "updated_by": payload["updated_by"],
                         },
                     )
-                self.c.commit()
+
+            self.c.commit()
 
             return route, 200
 
