@@ -6,7 +6,10 @@ from sqlalchemy import text
 from app_config.secrets import secrets
 import json
 import boto3
+import requests
+import traceback
 
+GOOGLE_MAPS_API_KEY = secrets.GOOGLE_MAPS_API_KEY
 
 
 def create_route(**kwargs):
@@ -27,7 +30,7 @@ def create_route(**kwargs):
     payload = kwargs.get("payload")
 
     with session_scope() as s:
-        service = RouteService(s, token_data["user_id"])
+        service = RouteService(s, 381260)
 
     try:
         res, status_code = service.create(payload)
@@ -37,84 +40,220 @@ def create_route(**kwargs):
         msg = str(e)
         return error_response(status_code=404, msg=msg)
     except Exception as e:
+        print("🐍 File: route/handler.py | Line: 40 | create_route ~ e",e)
         msg = "Something went wrong while creating the route."
         return error_response(status_code=500, msg=msg, result={"details": str(e)})
 
-# def list_routes(**kwargs):
-#     params = (kwargs.get("params") or {})
-#     limit = params.get("pageSize", 10)
-#     offset = params.get("page", 0)
-#     search = params.get("search", "")
+def list_routes(**kwargs):
+    """
+    List all routes with filters, pagination, and sorting.
+
+    Query params:
+      - pageSize: int (default 10)
+      - page: int (default 1)
+      - search: str (search by route_name)
+      - contractId: int
+      - freightMethod: str
+      - dcCity: str
+      - isActive: bool
+      - startDate: str (YYYY-MM-DD)
+      - endDate: str (YYYY-MM-DD)
+      - sortBy: str (any column)
+      - sortOrder: str ('asc' / 'desc')
+    """
+    params = (kwargs.get("params") or {})
+    limit = int(params.get("pageSize", 10))
+    offset = int(params.get("page", 1))
+    search = params.get("search", "")
+
+    try:
+        with session_scope() as s:
+            svc = RouteService(s, 421523)
+            res, msg, status_code = svc.list(params, limit, offset, search)
+            return success_response(status_code=status_code, msg=msg, result=res)
+    except Exception as e:
+        print("🐍 File: route/handler.py | list_routes | Exception:", e)
+        traceback.print_exc()
+        return error_response(status_code=500, msg="Failed to fetch route list", result={"details": str(e)})
+    
+# def update_route(**kwargs):
+#     body = kwargs.get("payload")
+#     print("🐍 File: contract/handler.py | Line: 18 | contract_create ~ body",body)
+#     contract_id = body.get("contract_id")
+
 
 #     with session_scope() as s:
 #         svc = ContractService(s, 421523)
-#         res, msg, status_code = svc.list(params,limit,offset,search)
+#         res, status_code = svc.update(contract_id,body)
+#         if status_code == 409:
+#             msg = "Active contract already exists for this vendor and freight method."
+#         elif status_code == 200:
+#             msg = "Successfully Updated"
+#         else:
+#             msg = ""
 
 #         return success_response(
 #             status_code=status_code,
-#             result=res
+#             result=res,
+#             msg=msg
 #         )
     
-# def update_route(**kwargs):
-    body = kwargs.get("payload")
-    print("🐍 File: contract/handler.py | Line: 18 | contract_create ~ body",body)
-    contract_id = body.get("contract_id")
 
+#     payload = kwargs.get("payload")
+#     key = payload.get("key")
+#     content_type = payload.get("content_type")
+#     lambda_ = boto3.client("lambda")
+#     fn_arn = "docuverse_uat_v2" 
 
-    with session_scope() as s:
-        svc = ContractService(s, 421523)
-        res, status_code = svc.update(contract_id,body)
-        if status_code == 409:
-            msg = "Active contract already exists for this vendor and freight method."
-        elif status_code == 200:
-            msg = "Successfully Updated"
-        else:
-            msg = ""
+#     payload = {
+#         "version": "2.0",
+#         "routeKey": "$default",
+#         "rawPath": "/getPreSignedPostUrl",
+#         "headers": {"content-type": "application/json"},
+#         "requestContext": {"http": {"method": "POST"}},
+#         "body": json.dumps({"key": key, "contentType": content_type}),
+#         "isBase64Encoded": False,
+#     }
 
-        return success_response(
-            status_code=status_code,
-            result=res,
-            msg=msg
-        )
+#     response = lambda_.invoke(
+#         FunctionName=fn_arn,
+#         InvocationType="RequestResponse", 
+#         Payload=json.dumps(payload).encode("utf-8"),
+#     )
+
+#     payload_bytes = response["Payload"].read()
+#     payload_str = payload_bytes.decode("utf-8")
+
+#     try:
+#         payload = json.loads(payload_str)
+#     except json.JSONDecodeError:
+#         payload = payload_str    
     
+#     print("🐍 File: contract/handler.py | Line: 216 | pre_signed_post ~ payload",payload)
+#     if payload.get("statusCode") == 200:
+#         url = payload.get("body").get("result")
+#     else:
+#         url = None
+    
+#     return success_response(
+#         status_code=200,
+#         result=url
+#     )    
 
-    payload = kwargs.get("payload")
-    key = payload.get("key")
-    content_type = payload.get("content_type")
-    lambda_ = boto3.client("lambda")
-    fn_arn = "docuverse_uat_v2" 
 
-    payload = {
-        "version": "2.0",
-        "routeKey": "$default",
-        "rawPath": "/getPreSignedPostUrl",
-        "headers": {"content-type": "application/json"},
-        "requestContext": {"http": {"method": "POST"}},
-        "body": json.dumps({"key": key, "contentType": content_type}),
-        "isBase64Encoded": False,
+
+def format_duration(minutes: float) -> str:
+    """
+    Convert total minutes into 'Xh Ym' format.
+    Examples:
+        45 → '45m'
+        120 → '2h'
+        155 → '2h 35m'
+    """
+    total_minutes = int(round(minutes))
+    hours = total_minutes // 60
+    mins = total_minutes % 60
+
+    if hours > 0 and mins > 0:
+        return f"{hours}h {mins}m"
+    elif hours > 0:
+        return f"{hours}h"
+    else:
+        return f"{mins}m"
+
+def calculate_route_estimates(**kwargs):
+    """
+    Expected body:
+    {
+        "stops": [1594, 1601, 1108]
     }
 
-    response = lambda_.invoke(
-        FunctionName=fn_arn,
-        InvocationType="RequestResponse", 
-        Payload=json.dumps(payload).encode("utf-8"),
-    )
-
-    payload_bytes = response["Payload"].read()
-    payload_str = payload_bytes.decode("utf-8")
-
+    Returns:
+    {
+        "estimatedKm": 94.2,
+        "estimatedTime": 120,
+        "stops": [
+            {"loc": "1594", "distancePrev": 0, "timePrev": 0},
+            {"loc": "1601", "distancePrev": 35.8, "timePrev": 45},
+            {"loc": "1108", "distancePrev": 58.4, "timePrev": 75}
+        ]
+    }
+    """
     try:
-        payload = json.loads(payload_str)
-    except json.JSONDecodeError:
-        payload = payload_str    
-    
-    print("🐍 File: contract/handler.py | Line: 216 | pre_signed_post ~ payload",payload)
-    if payload.get("statusCode") == 200:
-        url = payload.get("body").get("result")
-    else:
-        url = None
-    
-    return success_response(
-        status_code=200,
-        result=url
-    )    
+        body = kwargs.get("payload", {})
+        stops = body.get("stops", [])
+        if not stops or len(stops) < 2:
+            return error_response(status_code=400, msg="At least two stops are required")
+
+        with session_scope() as s:
+            sql = text(f"""
+                SELECT loc, latitude, longitude
+                FROM {secrets.MASTER_SCHEMA}.loc
+                WHERE loc = ANY(:stop_ids)
+            """)
+            rows = s.execute(sql, {"stop_ids": stops}).mappings().all()
+            location_map = {row["loc"]: (row["latitude"], row["longitude"]) for row in rows}
+
+        missing = [s for s in stops if s not in location_map]
+        if missing:
+            return error_response(status_code=404, msg=f"Coordinates not found for stops: {missing}")
+
+        coords = [f"{lat},{lon}" for lat, lon in [location_map[s] for s in stops]]
+        print("🐍 File: route/handler.py | Line: 185 | calculate_route_estimates ~ coords",coords)
+
+        total_km = 0.0
+        total_min = 0
+        stop_results = []
+
+        for i in range(len(coords)):
+            if i == 0:
+                stop_results.append({"loc": str(stops[i]), "distancePrev": 0, "timePrev": 0})
+                continue
+
+            origin = coords[i - 1]
+            destination = coords[i]
+            url = (
+                f"https://maps.googleapis.com/maps/api/distancematrix/json?"
+                f"origins={origin}&destinations={destination}&key={GOOGLE_MAPS_API_KEY}"
+            )
+
+            res = requests.get(url)
+            data = res.json()
+
+            if data.get("status") != "OK":
+                raise Exception(f"Distance Matrix API error: {data.get('status')}")
+
+            element = data["rows"][0]["elements"][0]
+            if element.get("status") != "OK":
+                raise Exception(f"Error for {origin} → {destination}: {element.get('status')}")
+
+            distance_km = element["distance"]["value"] / 1000.0
+            duration_min = element["duration"]["value"] / 60.0
+
+            total_km += distance_km
+            total_min += duration_min
+
+            stop_results.append({
+                "loc": str(stops[i]),
+                "distancePrev": round(distance_km, 2),
+                "timePrev": round(duration_min)
+            })
+
+        result = {
+            "estimatedKm": round(total_km, 2),
+            "estimatedTime": round(total_min),
+            "stops": stop_results,
+            "formattedEstimatedTime": format_duration(total_min),
+        }
+
+        return success_response(
+            status_code=200,
+            msg="Route distance & time calculated successfully.",
+            result=result
+        )
+
+    except Exception as e:
+        print("🐍 File: route/handler.py | calculate_route_estimates | Exception:", e)
+        traceback.print_exc()
+        msg = "Failed to calculate route estimates."
+        return error_response(status_code=500, error=msg)

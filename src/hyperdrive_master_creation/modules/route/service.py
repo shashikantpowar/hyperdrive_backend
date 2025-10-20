@@ -10,6 +10,8 @@ from app_config.secrets import secrets
 from utils.helper import snake_to_camel_case, camel_to_snake_case
 import boto3
 import json
+from typing import Dict, Any, Tuple, List
+
 
 class RouteNotFound(Exception):
     pass
@@ -100,67 +102,96 @@ class RouteService:
     #     contract_list = [{snake_to_camel_case(k): v for k, v in dict(row).items()}]
     #     return contract_list, 200
 
-    # def list(
-    #     self,
-    #     params,
-    #     limit: int = 10,
-    #     offset: int = 0,
-    #     search: str = ""
-    # ) -> Dict[str, Any]:
+    def list(
+        self,
+        params: Dict[str, Any],
+        limit: int = 10,
+        offset: int = 1,
+        search: str = ""
+    ) -> Tuple[List[Dict[str, Any]], str, int]:
 
-    #     where = ["effective_to >= CURRENT_DATE"]
-    #     vendor_id  = params.get("vendor_id")
-    #     freight_type  = params.get("freight_type")
-    #     dc_city = params.get("dc_city")
-        
-    #     sort_by = params.get("sort_by")
-    #     sort_order = params.get("sort_order")
+        where = ["1=1"]  # start with always-true condition
+        query_params = {}
 
-    #     if (sort_by and not sort_order) or (sort_order and not sort_by):
-    #         raise
-        
-    #     if sort_by and sort_order:
-    #         order_sql = f"{camel_to_snake_case(sort_by)} {sort_order}"
-    #     else:
-    #         order_sql = f"effective_to desc"
+        contract_id = params.get("contractId")
+        freight_method = params.get("freightMethod")
+        dc_city = params.get("dcCity")
+        is_active = params.get("isActive")
+        start_date = params.get("startDate")
+        end_date = params.get("endDate")
 
-    #     if vendor_id is not None:
-    #         where.append("vendor_id = :vendor_id")
-    #         params["vendor_id"] = vendor_id
-        
-    #     if search:
-    #         where.append("contract_name ILIKE :search")
-    #         params["search"] = f"%{search}%" 
+        sort_by = params.get("sortBy")
+        sort_order = params.get("sortOrder")
 
-    #     if freight_type:
-    #         where.append("freight_method = :freight_type")
-    #         params["freight_type"] = freight_type
+        # --- Dynamic sorting ---
+        if sort_by and sort_order:
+            order_sql = f"{camel_to_snake_case(sort_by)} {sort_order}"
+        else:
+            order_sql = "created_at desc"
 
-    #     if dc_city:
-    #         where.append("dc_city = :dc_city")
-    #         params["dc_city"] = dc_city
+        # --- Filters ---
+        if contract_id:
+            where.append("contract_id = :contract_id")
+            query_params["contract_id"] = contract_id
 
-    #     where_sql = " AND ".join(where)
-        
+        if freight_method:
+            where.append("freight_method = :freight_method")
+            query_params["freight_method"] = freight_method
 
-    #     q = text(f"""
-    #         SELECT contract_id, contract_name, vendor_id, freight_method, contract_details,
-    #                approval_date::varchar, effective_from::varchar, effective_to::varchar,
-    #                is_active, created_at::varchar, updated_at::varchar, doc_id, dc_city
-    #         FROM {secrets.SCHEMA}.contract_mast
-    #         WHERE {where_sql}
-    #         ORDER BY {order_sql}
-    #         LIMIT :limit OFFSET :offset
-    #     """)
-    #     # params.update({"limit": limit, "offset": offset})
-    #     params.update({"limit": limit, "offset": (int(offset) - 1) * limit})
+        if dc_city:
+            where.append("dc_city = :dc_city")
+            query_params["dc_city"] = dc_city
 
-    #     c = text(f"SELECT COUNT(*) AS c FROM {secrets.SCHEMA}.contract_mast WHERE {where_sql}")
-    #     total = self.c.execute(c, params).scalar() or 0
-    #     contract_list = [{snake_to_camel_case(k): v for k, v in dict(r).items()} for r in self.c.execute(q, params).mappings().all()]
-    #     result=[{"contractList": contract_list, "count": int(total)}]
-    #     return result, "success", 200
+        if is_active is not None:
+            where.append("is_active = :is_active")
+            query_params["is_active"] = is_active
 
+        if start_date:
+            where.append("effective_from >= :start_date")
+            query_params["start_date"] = start_date
+
+        if end_date:
+            where.append("effective_to <= :end_date")
+            query_params["end_date"] = end_date
+
+        if search:
+            where.append("route_name ILIKE :search")
+            query_params["search"] = f"%{search}%"
+
+        where_sql = " AND ".join(where)
+
+        query_params.update({
+            "limit": limit,
+            "offset": (offset - 1) * limit
+        })
+
+        q = text(f"""
+            SELECT route_id, route_name, est_km, toll_cost, frequency, 
+                   effective_from::varchar, effective_to::varchar,
+                   is_active, created_at::varchar, updated_at::varchar,
+                   updated_by, contract_id, freight_method, est_time
+            FROM {secrets.SCHEMA}.route_mast
+            WHERE {where_sql}
+            ORDER BY {order_sql}
+            LIMIT :limit OFFSET :offset
+        """)
+
+        c = text(f"SELECT COUNT(*) AS c FROM {secrets.SCHEMA}.route_mast WHERE {where_sql}")
+
+        total = self.c.execute(c, query_params).scalar() or 0
+        rows = self.c.execute(q, query_params).mappings().all()
+
+        route_list = [
+            {snake_to_camel_case(k): v for k, v in dict(row).items()}
+            for row in rows
+        ]
+
+        result = [{
+            "routeList": route_list,
+            "count": int(total)
+        }]
+
+        return result, "success", 200
 
     # def update(self, contract_id: int, body: Dict[str, Any]) -> Dict[str, Any]:
     #     fields = {

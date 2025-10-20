@@ -100,3 +100,42 @@ class MasterCreationApi(Construct):
             request_models={"application/json": models["route_create_model"]},
             method_responses=method_response
         )           
+        
+        list_routes = master.add_resource("listRoutes")
+        list_routes.add_method(
+            "GET",
+            master_lambda_integration,
+            request_validator=request_validator,
+            request_parameters={
+                "method.request.querystring.page": False,
+                "method.request.querystring.pageSize": False,
+                "method.request.querystring.search": False,
+                "method.request.querystring.contractId": False,
+                "method.request.querystring.freightMethod": False,
+                "method.request.querystring.dcCity": False,
+                "method.request.querystring.isActive": False,
+                "method.request.querystring.startDate": False,
+                "method.request.querystring.endDate": False,
+                "method.request.querystring.sortBy": False,
+                "method.request.querystring.sortOrder": False
+            },
+            method_responses=method_response
+        )        
+
+        update_route = master.add_resource("updateRoute")
+        update_route.add_method(
+            "POST",
+            master_lambda_integration,
+            request_validator=request_validator,
+            request_models={"application/json": models["update_route_model"]},
+            method_responses=method_response
+        )
+
+        calculate_estimates = master.add_resource("calculateRouteEstimates")
+        calculate_estimates.add_method(
+            "POST",
+            master_lambda_integration,
+            request_validator=request_validator,
+            request_models={"application/json": models["calculate_estimates_model"]},
+            method_responses=method_response
+        )        
