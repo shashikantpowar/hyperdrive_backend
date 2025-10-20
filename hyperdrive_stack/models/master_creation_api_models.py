@@ -3,6 +3,7 @@ from aws_cdk import (
 )
 from constructs import Construct
 
+
 def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
     """Defines and returns all API Gateway request models."""
 
@@ -12,14 +13,17 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
         content_type="application/json",
         schema=apigw.JsonSchema(
             type=apigw.JsonSchemaType.OBJECT,
-            required=["vendorId", "contractName", "freightMethod", "effectiveFrom", "effectiveTo", "dcCity" ],
+            required=[
+                "vendorId", "contractName", "freightMethod",
+                "effectiveFrom", "effectiveTo", "dcCity"
+            ],
             properties={
                 "vendorId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
                 "freightMethod": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, enum=["FR", "PKM", "MGPKM"]),
                 "contractName": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
                 "contractDetails": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
-                "effectiveFrom": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING,format="date"),
-                "effectiveTo": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING,format="date"),
+                "effectiveFrom": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, format="date"),
+                "effectiveTo": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, format="date"),
                 "dcCity": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
                 "s3FileName": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING)
             }
@@ -37,8 +41,8 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
                 "vendorId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
                 "freightMethod": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, enum=["FR", "PKM", "MGPKM"]),
                 "contractDetails": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
-                "effectiveFrom": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING,format="date"),
-                "effectiveTo": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING,format="date"),
+                "effectiveFrom": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, format="date"),
+                "effectiveTo": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, format="date"),
                 "isActive": apigw.JsonSchema(type=apigw.JsonSchemaType.BOOLEAN),
                 "contractName": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
                 "dcCity": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING)
@@ -59,15 +63,16 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
             }
         )
     )
-    
-
     route_create_model = apigw.Model(
         scope, "RouteCreateModel",
         rest_api=rest_api,
         content_type="application/json",
         schema=apigw.JsonSchema(
             type=apigw.JsonSchemaType.OBJECT,
-            required=["contractId","routeName","stops","estimatedKm","tollCost","frequency","startDate","endDate"
+            required=[
+                "contractId", "routeName", "stops",
+                "estimatedKm", "tollCost", "frequency",
+                "startDate", "endDate"
             ],
             properties={
                 "contractId": apigw.JsonSchema(
@@ -94,8 +99,8 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
                                 description="Distance from previous stop in km"
                             ),
                             "timePrev": apigw.JsonSchema(
-                                type=apigw.JsonSchemaType.INTEGER,
-                                description="Travel time from previous stop in minutes"
+                                type=apigw.JsonSchemaType.STRING,
+                                description="Travel time from previous stop in readable format (e.g., '1h 30m')"
                             )
                         }
                     )
@@ -114,7 +119,7 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
                         type=apigw.JsonSchemaType.STRING,
                         enum=["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
                     ),
-                    description="Operating days frequency (e.g. [M, T, W])"
+                    description="Operating days (e.g., [Mon, Tue, Wed])"
                 ),
                 "startDate": apigw.JsonSchema(
                     type=apigw.JsonSchemaType.STRING,
@@ -125,58 +130,58 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
                     type=apigw.JsonSchemaType.STRING,
                     format="date",
                     description="Effective end date"
-                ),
+                )
             }
-        ),
-
-        update_route_model = apigw.Model(
-            scope, "UpdateRouteModel",
-            rest_api=rest_api,
-            content_type="application/json",
-            schema=apigw.JsonSchema(
-                type=apigw.JsonSchemaType.OBJECT,
-                required=["routeId"],
-                properties={
-                    "routeId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
-                    "routeName": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
-                    "tollCost": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER),
-                    "frequency": apigw.JsonSchema(
-                        type=apigw.JsonSchemaType.ARRAY,
-                        items=apigw.JsonSchema(
-                            type=apigw.JsonSchemaType.STRING,
-                            enum=["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
-                        )
-                    ),
-                    "startDate": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, format="date"),
-                    "endDate": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, format="date"),
-                    "isActive": apigw.JsonSchema(type=apigw.JsonSchemaType.BOOLEAN)
-                }
-            )
         )
-
-        # ✅ Calculate Route Estimates Model
-            scope, "CalculateRouteEstimatesModel",
-            rest_api=rest_api,
-            content_type="application/json",
-            schema=apigw.JsonSchema(
-                type=apigw.JsonSchemaType.OBJECT,
-                required=["stops"],
-                properties={
-                    "stops": apigw.JsonSchema(
-                        type=apigw.JsonSchemaType.ARRAY,
-                        items=apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
-                        description="List of stop IDs to calculate distance and time"
-                    )
-                }
-            )
-        )
-
     )
-    
+
+    update_route_model = apigw.Model(
+        scope, "UpdateRouteModel",
+        rest_api=rest_api,
+        content_type="application/json",
+        schema=apigw.JsonSchema(
+            type=apigw.JsonSchemaType.OBJECT,
+            required=["routeId"],
+            properties={
+                "routeId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "routeName": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "tollCost": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER),
+                "frequency": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.ARRAY,
+                    items=apigw.JsonSchema(
+                        type=apigw.JsonSchemaType.STRING,
+                        enum=["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+                    )
+                ),
+                "startDate": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, format="date"),
+                "endDate": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, format="date"),
+                "isActive": apigw.JsonSchema(type=apigw.JsonSchemaType.BOOLEAN)
+            }
+        )
+    )
+
+    calculate_estimates_model = apigw.Model(
+        scope, "CalculateRouteEstimatesModel",
+        rest_api=rest_api,
+        content_type="application/json",
+        schema=apigw.JsonSchema(
+            type=apigw.JsonSchemaType.OBJECT,
+            required=["stops"],
+            properties={
+                "stops": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.ARRAY,
+                    items=apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                    description="List of stop IDs to calculate distance and time"
+                )
+            }
+        )
+    )
 
     return {
         "contract_create_model": contract_create_model,
         "update_contract_model": update_contract_model,
         "pre_signed_post_model": pre_signed_post_model,
-        "route_create_model": route_create_model
+        "route_create_model": route_create_model,
+        "update_route_model": update_route_model,
+        "calculate_estimates_model": calculate_estimates_model
     }
