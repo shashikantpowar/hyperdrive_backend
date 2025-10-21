@@ -76,27 +76,43 @@ def list_routes(**kwargs):
         traceback.print_exc()
         return error_response(status_code=500, msg="Failed to fetch route list", result={"details": str(e)})
     
-# def update_route(**kwargs):
-#     body = kwargs.get("payload")
-#     print("🐍 File: contract/handler.py | Line: 18 | contract_create ~ body",body)
-#     contract_id = body.get("contract_id")
 
+def update_route(**kwargs):
+    """
+    Expected body (JSON):
+    {
+        "routeId": 40512,
+        "routeName": "Mumbai–Pune Express Route",
+        "tollCost": 175.5,
+        "frequency": ["Mon", "Wed", "Fri"],
+        "startDate": "2025-12-31",
+        "endDate": "2026-12-30",
+        "isActive": true,
+        "stops": [
+            {"loc": "1594", "distancePrev": 0, "timePrev": "0m"},
+            {"loc": "1601", "distancePrev": 40.2, "timePrev": "55m"},
+            {"loc": "1108", "distancePrev": 54.0, "timePrev": "1h 15m"}
+        ]
+    }
+    """
+    token_data = kwargs.get("token_data")
+    payload = kwargs.get("payload")
 
-#     with session_scope() as s:
-#         svc = ContractService(s, 421523)
-#         res, status_code = svc.update(contract_id,body)
-#         if status_code == 409:
-#             msg = "Active contract already exists for this vendor and freight method."
-#         elif status_code == 200:
-#             msg = "Successfully Updated"
-#         else:
-#             msg = ""
+    try:
+        with session_scope() as s:
+            svc = RouteService(s, token_data.get("user_id", 381260))
+            res, status_code = svc.update(payload)
+            msg = "Route updated successfully."
+            return success_response(status_code=status_code, msg=msg, result=res)
 
-#         return success_response(
-#             status_code=status_code,
-#             result=res,
-#             msg=msg
-#         )
+    except RouteNotFound as e:
+        msg = str(e)
+        return error_response(status_code=404, msg=msg)
+    except Exception as e:
+        print("🐍 File: route/handler.py | update_route ~ e", e)
+        traceback.print_exc()
+        msg = "Something went wrong while updating the route."
+        return error_response(status_code=500, msg=msg, result={"details": str(e)})
     
 
 #     payload = kwargs.get("payload")
