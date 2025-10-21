@@ -276,12 +276,12 @@ class RouteService:
             route = {snake_to_camel_case(k): v for k, v in row.items()}
 
             if stops:
-                del_sql = text(f"DELETE FROM {secrets.SCHEMA}.store_sequence_map WHERE route_id = :route_id")
+                del_sql = text(f"DELETE FROM {secrets.SCHEMA}.store_sequence_mast WHERE route_id = :route_id")
                 self.c.execute(del_sql, {"route_id": route_id})
                 self.c.commit()
 
                 insert_stop_sql = text(f"""
-                    INSERT INTO {secrets.SCHEMA}.store_sequence_map
+                    INSERT INTO {secrets.SCHEMA}.store_sequence_mast
                         (route_id, loc, sequence_order, distance_prev, time_prev, updated_by)
                     VALUES
                         (:route_id, :loc, :sequence_order, :distance_prev, :time_prev, :updated_by)
