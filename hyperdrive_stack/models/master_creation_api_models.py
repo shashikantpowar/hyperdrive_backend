@@ -241,6 +241,60 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
             }
         )
     )
+
+
+    fleet_create_model = apigw.Model(
+        scope, "FleetCreateModel",
+        rest_api=rest_api,
+        content_type="application/json",
+        schema=apigw.JsonSchema(
+            type=apigw.JsonSchemaType.OBJECT,
+            required=["vehicleNum", "vendorId", "gpsDeviceNumber"],
+            properties={
+                "vehicleNum": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "vendorId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "vehicleType": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "payloadWt": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER),
+                "payloadVol": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER),
+                "lengthFt": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER),
+                "widthFt": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER),
+                "heightFt": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER),
+                "volumeCft": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER),
+                "kmType": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "gpsProvider": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "gpsDeviceNumber": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "isGpsEnabled": apigw.JsonSchema(type=apigw.JsonSchemaType.BOOLEAN),
+                "manufacYear": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "regDate": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, format="date")
+            }
+        )
+    )   
+
+    fleet_update_model = apigw.Model(
+        scope, "FleetUpdateModel",
+        rest_api=rest_api,
+        content_type="application/json",
+        schema=apigw.JsonSchema(
+            type=apigw.JsonSchemaType.OBJECT,
+            required=["fleetId"],
+            properties={
+                "fleetId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "vehicleType": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "payloadWt": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER),
+                "payloadVol": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER),
+                "lengthFt": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER),
+                "widthFt": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER),
+                "heightFt": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER),
+                "volumeCft": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER),
+                "kmType": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "gpsProvider": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "isGpsEnabled": apigw.JsonSchema(type=apigw.JsonSchemaType.BOOLEAN),
+                "manufacYear": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "regDate": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, format="date"),
+                "isActive": apigw.JsonSchema(type=apigw.JsonSchemaType.BOOLEAN)
+            }
+        )
+    )     
     return {
         "contract_create_model": contract_create_model,
         "update_contract_model": update_contract_model,
@@ -249,7 +303,9 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
         "update_route_model": update_route_model,
         "calculate_estimates_model": calculate_estimates_model,
         "rate_create_model": rate_create_model,
-        "update_rate_model": update_rate_model
+        "update_rate_model": update_rate_model,
+        "fleet_create_model": fleet_create_model,
+        "fleet_update_model": fleet_update_model
     }
 
 

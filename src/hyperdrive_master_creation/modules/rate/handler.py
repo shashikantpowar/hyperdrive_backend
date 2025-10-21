@@ -31,7 +31,7 @@ def create_rate(**kwargs):
 
     try:
         with session_scope() as s:
-            svc = RateService(s, token_data.get("user_id", 421523))
+            svc = RateService(s,  381260)
             res, status_code = svc.create(payload)
             return success_response(status_code=status_code, msg="Rate created successfully.", result=res)
 
@@ -56,7 +56,7 @@ def update_rate(**kwargs):
 
     try:
         with session_scope() as s:
-            svc = RateService(s, token_data.get("user_id", 421523))
+            svc = RateService(s, 381260)
             res, status_code = svc.update(payload)
             return success_response(status_code=status_code, msg="Rate updated successfully.", result=res)
 
@@ -88,7 +88,7 @@ def list_rates(**kwargs):
 
     try:
         with session_scope() as s:
-            svc = RateService(s, 421523)
+            svc = RateService(s, 381260)
             res, msg, status_code = svc.list(params, limit, offset, search)
             return success_response(status_code=status_code, msg=msg, result=res)
 

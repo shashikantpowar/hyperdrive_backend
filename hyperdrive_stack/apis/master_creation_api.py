@@ -178,3 +178,41 @@ class MasterCreationApi(Construct):
             method_responses=method_response
         )
 
+
+        create_fleet = master.add_resource("createFleet")
+        create_fleet.add_method(
+            "POST",
+            master_lambda_integration,
+            request_validator=request_validator,
+            request_models={"application/json": models["fleet_create_model"]},
+            method_responses=method_response
+        )
+
+
+        update_fleet = master.add_resource("updateFleet")
+        update_fleet.add_method(
+            "POST",
+            master_lambda_integration,
+            request_validator=request_validator,
+            request_models={"application/json": models["fleet_update_model"]},
+            method_responses=method_response
+        )
+
+
+        list_fleet = master.add_resource("listFleet")
+        list_fleet.add_method(
+            "GET",
+            master_lambda_integration,
+            request_validator=request_validator,
+            request_parameters={
+                "method.request.querystring.page": False,
+                "method.request.querystring.pageSize": False,
+                "method.request.querystring.search": False,
+                "method.request.querystring.vendorId": False,
+                "method.request.querystring.vehicleType": False,
+                "method.request.querystring.isActive": False,
+                "method.request.querystring.sortBy": False,
+                "method.request.querystring.sortOrder": False
+            },
+            method_responses=method_response
+        )
