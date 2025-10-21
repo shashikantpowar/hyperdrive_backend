@@ -1,0 +1,98 @@
+from .service import RateService, RateNotFound
+from app_config.session import session_scope
+from utils.helper import error_response, success_response
+from datetime import datetime
+import traceback
+
+
+def create_rate(**kwargs):
+    """
+    Expected body (JSON):
+    {
+        "contractId": 1223,
+        "vehicleTypePrimary": "Truck 10T",
+        "vehicleTypeAlternate": "Mini Truck",
+        "payloadCapacityMin": 5.0,
+        "payloadCapacityMax": 10.0,
+        "tripRate": 18000.00,
+        "tripRateRouteId": 40512,
+        "perKmRate": 45.5,
+        "minGuaranteeKm": 2000,
+        "mgAmount": 90000,
+        "waitingChargePerHour": 250.0,
+        "effectiveFrom": "2025-11-01",
+        "effectiveTo": "2026-10-31",
+        "priFleetId": 101,
+        "secFleetId": 102
+    }
+    """
+    token_data = kwargs.get("token_data")
+    payload = kwargs.get("payload")
+
+    try:
+        with session_scope() as s:
+            svc = RateService(s, token_data.get("user_id", 421523))
+            res, status_code = svc.create(payload)
+            return success_response(status_code=status_code, msg="Rate created successfully.", result=res)
+
+    except Exception as e:
+        print("🐍 rate/handler.py | create_rate:", e)
+        traceback.print_exc()
+        return error_response(status_code=500, error="Something went wrong while creating the rate.")
+
+
+def update_rate(**kwargs):
+    """
+    Expected body:
+    {
+        "rateId": 901,
+        "tripRate": 18500.0,
+        "perKmRate": 46.0,
+        "effectiveTo": "2026-12-31"
+    }
+    """
+    token_data = kwargs.get("token_data")
+    payload = kwargs.get("payload")
+
+    try:
+        with session_scope() as s:
+            svc = RateService(s, token_data.get("user_id", 421523))
+            res, status_code = svc.update(payload)
+            return success_response(status_code=status_code, msg="Rate updated successfully.", result=res)
+
+    except RateNotFound as e:
+        return error_response(status_code=404, msg=str(e))
+    except Exception as e:
+        print("🐍 rate/handler.py | update_rate:", e)
+        traceback.print_exc()
+        return error_response(status_code=500, error="Something went wrong while updating the rate.")
+
+
+def list_rates(**kwargs):
+    """
+    Query Params:
+    - pageSize
+    - page
+    - search
+    - contractId
+    - vehicleType
+    - effectiveFrom
+    - effectiveTo
+    - sortBy
+    - sortOrder
+    """
+    params = kwargs.get("params") or {}
+    limit = int(params.get("pageSize", 10))
+    offset = int(params.get("page", 1))
+    search = params.get("search", "")
+
+    try:
+        with session_scope() as s:
+            svc = RateService(s, 421523)
+            res, msg, status_code = svc.list(params, limit, offset, search)
+            return success_response(status_code=status_code, msg=msg, result=res)
+
+    except Exception as e:
+        print("🐍 rate/handler.py | list_rates:", e)
+        traceback.print_exc()
+        return error_response(status_code=500, msg="Something went wrong while fetching rates.", result={"details": str(e)})

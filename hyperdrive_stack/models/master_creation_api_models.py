@@ -189,11 +189,67 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
         )
     )
 
+    rate_create_model = apigw.Model(
+        scope, "RateCreateModel",
+        rest_api=rest_api,
+        content_type="application/json",
+        schema=apigw.JsonSchema(
+            type=apigw.JsonSchemaType.OBJECT,
+            required=["contractId", "vehicleTypePrimary", "tripRate", "effectiveFrom", "effectiveTo"],
+            properties={
+                "contractId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "vehicleTypePrimary": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "vehicleTypeAlternate": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "payloadCapacityMin": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER),
+                "payloadCapacityMax": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER),
+                "tripRate": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER),
+                "tripRateRouteId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "perKmRate": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER),
+                "minGuaranteeKm": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "mgAmount": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "waitingChargePerHour": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER),
+                "effectiveFrom": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, format="date"),
+                "effectiveTo": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, format="date"),
+                "priFleetId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "secFleetId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER)
+            }
+        )
+    )
+
+    update_rate_model = apigw.Model(
+        scope, "UpdateRateModel",
+        rest_api=rest_api,
+        content_type="application/json",
+        schema=apigw.JsonSchema(
+            type=apigw.JsonSchemaType.OBJECT,
+            required=["rateId"],
+            properties={
+                "rateId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "vehicleTypePrimary": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "vehicleTypeAlternate": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "payloadCapacityMin": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER),
+                "payloadCapacityMax": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER),
+                "tripRate": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER),
+                "perKmRate": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER),
+                "minGuaranteeKm": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "mgAmount": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "waitingChargePerHour": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER),
+                "effectiveFrom": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, format="date"),
+                "effectiveTo": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, format="date"),
+                "priFleetId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "secFleetId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER)
+            }
+        )
+    )
     return {
         "contract_create_model": contract_create_model,
         "update_contract_model": update_contract_model,
         "pre_signed_post_model": pre_signed_post_model,
         "route_create_model": route_create_model,
         "update_route_model": update_route_model,
-        "calculate_estimates_model": calculate_estimates_model
+        "calculate_estimates_model": calculate_estimates_model,
+        "rate_create_model": rate_create_model,
+        "update_rate_model": update_rate_model
     }
+
+

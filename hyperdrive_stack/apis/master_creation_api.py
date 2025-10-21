@@ -139,3 +139,42 @@ class MasterCreationApi(Construct):
             request_models={"application/json": models["calculate_estimates_model"]},
             method_responses=method_response
         )        
+
+
+        create_rate = master.add_resource("createRate")
+        create_rate.add_method(
+            "POST",
+            master_lambda_integration,
+            request_validator=request_validator,
+            request_models={"application/json": models["rate_create_model"]},
+            method_responses=method_response
+        )
+
+        list_rates = master.add_resource("listRates")
+        list_rates.add_method(
+            "GET",
+            master_lambda_integration,
+            request_validator=request_validator,
+            request_parameters={
+                "method.request.querystring.page": False,
+                "method.request.querystring.pageSize": False,
+                "method.request.querystring.search": False,
+                "method.request.querystring.contractId": False,
+                "method.request.querystring.vehicleType": False,
+                "method.request.querystring.effectiveFrom": False,
+                "method.request.querystring.effectiveTo": False,
+                "method.request.querystring.sortBy": False,
+                "method.request.querystring.sortOrder": False
+            },
+            method_responses=method_response
+        )
+
+        update_rate = master.add_resource("updateRate")
+        update_rate.add_method(
+            "POST",
+            master_lambda_integration,
+            request_validator=request_validator,
+            request_models={"application/json": models["update_rate_model"]},
+            method_responses=method_response
+        )
+
