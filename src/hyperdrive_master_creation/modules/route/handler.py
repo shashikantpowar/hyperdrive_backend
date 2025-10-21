@@ -74,7 +74,7 @@ def list_routes(**kwargs):
     except Exception as e:
         print("🐍 File: route/handler.py | list_routes | Exception:", e)
         traceback.print_exc()
-        return error_response(status_code=500, msg="Failed to fetch route list", result={"details": str(e)})
+        return error_response(status_code=500, error="Failed to fetch route list")
     
 
 def update_route(**kwargs):
