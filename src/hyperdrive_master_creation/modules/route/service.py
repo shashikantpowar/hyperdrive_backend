@@ -210,119 +210,115 @@ class RouteService:
         return result, "success", 200
 
 
-def update(self, payload: Dict[str, Any]) -> Dict[str, Any]:
-    route_id = payload.get("routeId")
-    if not route_id:
-        raise Exception("routeId is required for updating a route.")
+    def update(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        route_id = payload.get("route_id")
 
-    payload["updated_by"] = str(self.owner_user_id)
+        payload["updated_by"] = str(self.owner_user_id)
 
-    # --- Prepare stop data if provided ---
-    stops = payload.get("stops", [])
-    source_loc = stops[0]["loc"] if stops else None
-    sink_dest = stops[-1]["loc"] if stops else None
+        stops = payload.get("stops", [])
+        source_loc = stops[0]["loc"] if stops else None
+        sink_dest = stops[-1]["loc"] if stops else None
 
-    # --- Build dynamic update query ---
-    update_fields = []
-    params = {"route_id": route_id, "updated_by": payload["updated_by"]}
+        update_fields = []
+        params = {"route_id": route_id, "updated_by": payload["updated_by"]}
 
-    if "routeName" in payload:
-        update_fields.append("route_name = :route_name")
-        params["route_name"] = payload["routeName"]
+        if "routeName" in payload:
+            update_fields.append("route_name = :route_name")
+            params["route_name"] = payload["routeName"]
 
-    if "tollCost" in payload:
-        update_fields.append("toll_cost = :toll_cost")
-        params["toll_cost"] = payload["tollCost"]
+        if "tollCost" in payload:
+            update_fields.append("toll_cost = :toll_cost")
+            params["toll_cost"] = payload["tollCost"]
 
-    if "frequency" in payload:
-        update_fields.append("frequency = :frequency")
-        params["frequency"] = json.dumps(payload["frequency"])
+        if "frequency" in payload:
+            update_fields.append("frequency = :frequency")
+            params["frequency"] = json.dumps(payload["frequency"])
 
-    if "startDate" in payload:
-        update_fields.append("effective_from = :effective_from")
-        params["effective_from"] = payload["startDate"]
+        if "startDate" in payload:
+            update_fields.append("effective_from = :effective_from")
+            params["effective_from"] = payload["startDate"]
 
-    if "endDate" in payload:
-        update_fields.append("effective_to = :effective_to")
-        params["effective_to"] = payload["endDate"]
+        if "endDate" in payload:
+            update_fields.append("effective_to = :effective_to")
+            params["effective_to"] = payload["endDate"]
 
-    if "isActive" in payload:
-        update_fields.append("is_active = :is_active")
-        params["is_active"] = payload["isActive"]
+        if "isActive" in payload:
+            update_fields.append("is_active = :is_active")
+            params["is_active"] = payload["isActive"]
 
-    if source_loc:
-        update_fields.append("source_loc = :source_loc")
-        params["source_loc"] = source_loc
+        if source_loc:
+            update_fields.append("source_loc = :source_loc")
+            params["source_loc"] = source_loc
 
-    if sink_dest:
-        update_fields.append("sink_dest = :sink_dest")
-        params["sink_dest"] = sink_dest
+        if sink_dest:
+            update_fields.append("sink_dest = :sink_dest")
+            params["sink_dest"] = sink_dest
 
-    if not update_fields:
-        raise Exception("No valid fields to update.")
+        if not update_fields:
+            raise Exception("No valid fields to update.")
 
-    update_sql = text(f"""
-        UPDATE {secrets.SCHEMA}.route_mast
-        SET {', '.join(update_fields)}, updated_by = :updated_by, updated_at = NOW()
-        WHERE route_id = :route_id
-        RETURNING route_id, route_name, est_km, toll_cost, frequency,
-                  effective_from::varchar, effective_to::varchar,
-                  is_active, contract_id, source_loc, sink_dest,
-                  created_at::varchar, updated_at::varchar
-    """)
+        update_sql = text(f"""
+            UPDATE {secrets.SCHEMA}.route_mast
+            SET {', '.join(update_fields)}, updated_by = :updated_by, updated_at = NOW()
+            WHERE route_id = :route_id
+            RETURNING route_id, route_name, est_km, toll_cost, frequency,
+                    effective_from::varchar, effective_to::varchar,
+                    is_active, contract_id, source_loc, sink_dest,
+                    created_at::varchar, updated_at::varchar
+        """)
 
-    try:
-        row = self.c.execute(update_sql, params).mappings().first()
-        if not row:
-            raise RouteNotFound(f"Route ID {route_id} not found.")
-        self.c.commit()
-
-        route = {snake_to_camel_case(k): v for k, v in row.items()}
-
-        if stops:
-            del_sql = text(f"DELETE FROM {secrets.SCHEMA}.store_sequence_map WHERE route_id = :route_id")
-            self.c.execute(del_sql, {"route_id": route_id})
+        try:
+            row = self.c.execute(update_sql, params).mappings().first()
+            if not row:
+                raise RouteNotFound(f"Route ID {route_id} not found.")
             self.c.commit()
 
-            insert_stop_sql = text(f"""
-                INSERT INTO {secrets.SCHEMA}.store_sequence_map
-                    (route_id, loc, sequence_order, distance_prev, time_prev, updated_by)
-                VALUES
-                    (:route_id, :loc, :sequence_order, :distance_prev, :time_prev, :updated_by)
-            """)
+            route = {snake_to_camel_case(k): v for k, v in row.items()}
 
-            for i, stop in enumerate(stops, start=1):
-                loc = int(stop["loc"]) if isinstance(stop, dict) else int(stop)
-                distance_prev = float(stop.get("distancePrev", 0)) if isinstance(stop, dict) else 0.0
-                time_prev = stop.get("timePrev", 0)
-                # handle string time formats like "1h 15m"
-                if isinstance(time_prev, str) and "h" in time_prev:
-                    h, m = 0, 0
-                    parts = time_prev.replace("m", "").split("h")
-                    if parts[0]:
-                        h = int(parts[0].strip())
-                    if len(parts) > 1 and parts[1].strip():
-                        m = int(parts[1].strip())
-                    time_prev = h * 60 + m
-                elif isinstance(time_prev, str):
-                    time_prev = int(time_prev.replace("m", "").strip() or 0)
+            if stops:
+                del_sql = text(f"DELETE FROM {secrets.SCHEMA}.store_sequence_map WHERE route_id = :route_id")
+                self.c.execute(del_sql, {"route_id": route_id})
+                self.c.commit()
 
-                self.c.execute(
-                    insert_stop_sql,
-                    {
-                        "route_id": route_id,
-                        "loc": loc,
-                        "sequence_order": i,
-                        "distance_prev": distance_prev,
-                        "time_prev": time_prev,
-                        "updated_by": payload["updated_by"],
-                    },
-                )
+                insert_stop_sql = text(f"""
+                    INSERT INTO {secrets.SCHEMA}.store_sequence_map
+                        (route_id, loc, sequence_order, distance_prev, time_prev, updated_by)
+                    VALUES
+                        (:route_id, :loc, :sequence_order, :distance_prev, :time_prev, :updated_by)
+                """)
 
-            self.c.commit()
+                for i, stop in enumerate(stops, start=1):
+                    loc = int(stop["loc"]) if isinstance(stop, dict) else int(stop)
+                    distance_prev = float(stop.get("distancePrev", 0)) if isinstance(stop, dict) else 0.0
+                    time_prev = stop.get("timePrev", 0)
+                    # handle string time formats like "1h 15m"
+                    if isinstance(time_prev, str) and "h" in time_prev:
+                        h, m = 0, 0
+                        parts = time_prev.replace("m", "").split("h")
+                        if parts[0]:
+                            h = int(parts[0].strip())
+                        if len(parts) > 1 and parts[1].strip():
+                            m = int(parts[1].strip())
+                        time_prev = h * 60 + m
+                    elif isinstance(time_prev, str):
+                        time_prev = int(time_prev.replace("m", "").strip() or 0)
 
-        return route, 200
+                    self.c.execute(
+                        insert_stop_sql,
+                        {
+                            "route_id": route_id,
+                            "loc": loc,
+                            "sequence_order": i,
+                            "distance_prev": distance_prev,
+                            "time_prev": time_prev,
+                            "updated_by": payload["updated_by"],
+                        },
+                    )
 
-    except Exception as e:
-        self.c.rollback()
-        raise e
+                self.c.commit()
+
+            return route, 200
+
+        except Exception as e:
+            self.c.rollback()
+            raise e

@@ -100,10 +100,10 @@ def update_route(**kwargs):
 
     try:
         with session_scope() as s:
-            svc = RouteService(s, token_data.get("user_id", 381260))
+            svc = RouteService(s,  381260)
             res, status_code = svc.update(payload)
             msg = "Route updated successfully."
-            return success_response(status_code=status_code, msg=msg, result=res)
+            return success_response(status_code=status_code, error=msg, result=res)
 
     except RouteNotFound as e:
         msg = str(e)
@@ -112,7 +112,7 @@ def update_route(**kwargs):
         print("🐍 File: route/handler.py | update_route ~ e", e)
         traceback.print_exc()
         msg = "Something went wrong while updating the route."
-        return error_response(status_code=500, msg=msg, result={"details": str(e)})
+        return error_response(status_code=500, error=msg)
     
 
 #     payload = kwargs.get("payload")
