@@ -103,11 +103,11 @@ def update_route(**kwargs):
             svc = RouteService(s,  381260)
             res, status_code = svc.update(payload)
             msg = "Route updated successfully."
-            return success_response(status_code=status_code, error=msg, result=res)
+            return success_response(status_code=status_code, msg=msg, result=res)
 
     except RouteNotFound as e:
         msg = str(e)
-        return error_response(status_code=404, msg=msg)
+        return error_response(status_code=404, error=msg)
     except Exception as e:
         print("🐍 File: route/handler.py | update_route ~ e", e)
         traceback.print_exc()
