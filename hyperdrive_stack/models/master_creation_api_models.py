@@ -155,7 +155,19 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
                 ),
                 "startDate": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, format="date"),
                 "endDate": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, format="date"),
-                "isActive": apigw.JsonSchema(type=apigw.JsonSchemaType.BOOLEAN)
+                "isActive": apigw.JsonSchema(type=apigw.JsonSchemaType.BOOLEAN),
+                "stops": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.ARRAY,
+                    items=apigw.JsonSchema(
+                        type=apigw.JsonSchemaType.OBJECT,
+                        required=["loc"],
+                        properties={
+                            "loc": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                            "distancePrev": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER),
+                            "timePrev": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER)
+                        }
+                    )
+                )
             }
         )
     )
