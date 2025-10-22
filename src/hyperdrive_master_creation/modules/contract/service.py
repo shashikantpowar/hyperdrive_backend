@@ -180,10 +180,11 @@ class ContractService:
         
 
         q = text(f"""
-            SELECT contract_id, contract_name, vendor_id, freight_method, contract_details,
+            SELECT contract_id, contract_name, vendor_id, sup_name as vendor_name, freight_method, contract_details,
                    approval_date::varchar, effective_from::varchar, effective_to::varchar,
                    is_active, created_at::varchar, updated_at::varchar, doc_id, dc_city
             FROM {secrets.SCHEMA}.contract_mast
+            INNER JOIN {secrets.MASTER_SCHEMA}.supplier ms on ms.supplier = cm.vendor_id
             WHERE {where_sql}
             ORDER BY {order_sql}
             LIMIT :limit OFFSET :offset
