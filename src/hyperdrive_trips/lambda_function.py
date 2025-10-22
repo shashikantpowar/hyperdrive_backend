@@ -210,8 +210,7 @@ def main(event, context):
         if raw_path == '/v1/ad_hoc_trips/locations':
             query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
             params = {
-                "locCode": query_params.get("locCode", ""),
-                "locName": query_params.get("locName", "")
+                "searchKey": query_params.get("searchKey", "")
             }
             validate(event=params, schema=schemas.GET_LOCS)
             return ad_hoc_trips.get_locs(event)

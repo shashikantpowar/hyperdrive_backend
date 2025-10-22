@@ -46,12 +46,9 @@ def get_locs(event):
         where_clauses = ["l.close_date IS NULL AND l.inactive_date IS NULL AND l.open_date::DATE < CURRENT_DATE"]
 
         # FIX: Conditionally add WHERE clauses and parameters correctly
-        if 'locCode' in query_params:
-            where_clauses.append("l.loc::TEXT ILIKE :loc_code_param")
-            params['loc_code_param'] = f"%{query_params['locCode']}%"
-        if 'locName' in query_params:
-            where_clauses.append("l.loc_name::TEXT ILIKE :loc_name_param")
-            params['loc_name_param'] = f"%{query_params['locName']}%"
+        if 'searchKey' in query_params:
+            where_clauses.append("l.loc::TEXT ILIKE :search_key_param OR l.loc_name::TEXT ILIKE :search_key_param")
+            params['search_key_param'] = f"%{query_params['searchKey']}%"
 
         where_clause_str = " AND ".join(where_clauses)
         
