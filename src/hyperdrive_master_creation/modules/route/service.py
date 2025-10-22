@@ -203,7 +203,7 @@ class RouteService:
                     record["frequency"] = [freq_value]
 
             stops_q = text(f"""
-                SELECT s.loc, l.latitude, l.longitude, s.sequence_order
+                SELECT s.loc, l.loc_name as name, l.latitude, l.longitude, s.sequence_order as order
                 FROM {secrets.SCHEMA}.store_sequence_mast s
                 JOIN master.loc l ON l.loc = s.loc
                 WHERE s.route_id = :route_id
