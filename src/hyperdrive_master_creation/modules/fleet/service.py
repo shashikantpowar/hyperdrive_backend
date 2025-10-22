@@ -1,21 +1,124 @@
 from sqlalchemy import text
 from utils.helper import snake_to_camel_case, camel_to_snake_case
 from app_config.secrets import secrets
-
+import json
+from utils.openAI import extract_rc_id_from_gemini
+import boto3
+import requests
 
 class FleetNotFound(Exception):
     pass
+class FleetNotExtracted(Exception):
+    pass
 
+class RCNotExtracted(Exception):
+    pass
 
 class FleetService:
     def __init__(self, conn, owner_user_id):
         self.c = conn
         self.owner_user_id = owner_user_id
+        self.lambda_client = boto3.client("lambda")
+
+    def get_vehicle_details(self, rc_number: str) -> dict | None:
+        """Fetches vehicle details from the Surepass API using the RC number."""
+        
+        api_url = secrets.SURE_PASS_API
+        
+        headers = {
+            "Content-Type": "application/json",
+            "Authorization": secrets.SURE_PASS_API_KEY
+        }
+        
+        payload = {
+            "id_number": rc_number,
+            "enrich": True 
+        }
+        
+        
+        try:
+            print(headers, "HADERSS")
+            response = requests.post(api_url, headers=headers, json=payload)
+            response.raise_for_status()
+            print("🐍 File: fleet/service.py | Line: 38 | get_vehicle_details ~ response",response)
+            
+            return response.json()
+            
+        except requests.exceptions.HTTPError as e:
+            print(f"❌ HTTP Error from Surepass API: {e.response.status_code} {e.response.text}")
+            return None
+        except requests.exceptions.RequestException as e:
+            print(f"❌ Network or connection error: {e}")
+            return None
 
     def create(self, payload):
         payload["updated_by"] = str(self.owner_user_id)
-        payload.setdefault("rc_doc_id", None)
+        rc_doc_id = payload.get("rc_doc_id")
         payload.setdefault("insurance_doc_id", None)
+
+        if rc_doc_id:
+            try:
+                lambda_payload = {
+                    "version": "2.0",
+                    "routeKey": "$default",
+                    "rawPath": "/getPreSignedGetUrl",
+                    "headers": {"content-type": "application/json"},
+                    "requestContext": {"http": {"method": "POST"}},
+                    "body": json.dumps({"docId": rc_doc_id, "contentType": "image/jpeg"}),
+                    "isBase64Encoded": False,
+                }
+
+                response = self.lambda_client.invoke(
+                    FunctionName="docuverse_uat_v2",
+                    InvocationType="RequestResponse",
+                    Payload=json.dumps(lambda_payload).encode("utf-8"),
+                )
+
+                payload_bytes = response["Payload"].read()
+                payload_str = payload_bytes.decode("utf-8")
+                url_response = json.loads(payload_str)
+
+                presigned_url = None
+                if (
+                    isinstance(url_response, dict)
+                    and url_response.get("statusCode") == 200
+                ):
+                    presigned_url = (
+                        url_response.get("body", {}).get("result")
+                        if isinstance(url_response.get("body"), dict)
+                        else None
+                    )
+
+                if presigned_url:
+                    image_url = presigned_url.get("docUrl")
+                    gemini_api_key = secrets.GOOGLE_API_KEY
+                    rc_id_number = extract_rc_id_from_gemini(image_url, gemini_api_key)
+                    print("🪪 Extracted RC ID:", rc_id_number)
+            except Exception as e:
+                print("⚠️ RC OCR Extraction Failed:", e)
+                rc_id_number = None
+                raise e
+        if rc_id_number:
+            print("🐍 File: fleet/service.py | Line: 100 | create ~ rc_id_number",rc_id_number)
+            vehicle_data = self.get_vehicle_details(rc_id_number)
+        else:
+            raise FleetNotExtracted("Failed to extract RC number.")
+        
+        if vehicle_data:
+            payload["vehicle_num"] = vehicle_data.get("rc_number")
+            payload["vehicle_type"] = (
+                vehicle_data.get("vehicle_category_description")
+                or vehicle_data.get("maker_model")
+            )
+            manuf_date = vehicle_data.get("manufacturing_date_formatted")
+            if manuf_date:
+                try:
+                    payload["manufac_year"] = int(manuf_date[:4])
+                except ValueError:
+                    payload["manufac_year"] = None
+            payload["reg_date"] = vehicle_data.get("registration_date")
+        else:
+            raise FleetNotExtracted("Failed to extract vehicle details.")
         
         sql = text(f"""
             INSERT INTO {secrets.SCHEMA}.fleet_mast
@@ -27,7 +130,7 @@ class FleetService:
                 (:vehicle_num, :vendor_id, :vehicle_type, :payload_wt, :payload_vol,
                  :length_ft, :width_ft, :height_ft, :volume_cft, :km_type,
                  :gps_provider, :gps_device_number, :is_gps_enabled,
-                 :manufac_year, :reg_date, rc_doc_id, insurance_doc_id, true, :updated_by)
+                 :manufac_year, :reg_date, :rc_doc_id, :insurance_doc_id, true, :updated_by)
             RETURNING fleet_id, vehicle_num, vendor_id, vehicle_type,
                       gps_device_number, is_gps_enabled, is_active,
                       created_at::varchar, updated_at::varchar
@@ -38,7 +141,10 @@ class FleetService:
             raise FleetNotFound("Failed to create fleet entry.")
 
         self.c.commit()
-        return {snake_to_camel_case(k): v for k, v in row.items()}, 200
+        result = {snake_to_camel_case(k): v for k, v in row.items()}
+        result["rcIdNumber"] = rc_id_number
+        result["vehicleDetails"] = vehicle_data or {}
+        return result, 200        
 
 
     def update(self, payload):
