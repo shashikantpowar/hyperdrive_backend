@@ -28,6 +28,14 @@ def create_route(**kwargs):
     """
     token_data = kwargs.get("token_data")
     payload = kwargs.get("payload")
+    start_date = datetime.strptime(payload.get("start_date"), "%Y-%m-%d").date()
+    end_date = datetime.strptime(payload.get("end_date"), "%Y-%m-%d").date()
+
+    if start_date > end_date:
+        return error_response(
+            400,
+            error="Invalid date range. Start date cannot be after end date",
+        )
 
     with session_scope() as s:
         service = RouteService(s, 381260)

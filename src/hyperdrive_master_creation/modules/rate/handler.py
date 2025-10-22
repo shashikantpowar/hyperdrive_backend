@@ -28,7 +28,14 @@ def create_rate(**kwargs):
     """
     token_data = kwargs.get("token_data")
     payload = kwargs.get("payload")
+    start_date = datetime.strptime(payload.get("effective_from"), "%Y-%m-%d").date()
+    end_date = datetime.strptime(payload.get("effective_to"), "%Y-%m-%d").date()
 
+    if start_date > end_date:
+        return error_response(
+            400,
+            error="Invalid date range. Start date cannot be after end date",
+        )
     try:
         with session_scope() as s:
             svc = RateService(s,  381260)
