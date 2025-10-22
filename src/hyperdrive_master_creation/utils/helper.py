@@ -4,6 +4,9 @@ import schemas
 from utils.constants import SUCCESS, STATUS_CODE, BODY, RESULT, MSG
 from aws_lambda_powertools.utilities.validation import validate
 import json
+import boto3
+import requests
+from app_config.secrets import secrets
 
 def camel_to_snake_case(text: str):
     """
@@ -73,3 +76,112 @@ class ApiError(Exception):
 def raise_error_response(msg: str, *, status_code: int = 400, result: dict | None = None):
     body = {"msg": msg, "result": (result or {})}
     raise ApiError(status_code, body)
+
+
+
+
+def push_file_from_a_to_b(source_bucket: str, source_key: str, dest_post_data: dict) -> dict:
+    """
+    Streams an object from Bucket A and uploads it to Bucket B using a presigned POST.
+    Raises an Exception if the upload fails.
+    """
+    s3 = boto3.client("s3", region_name="ap-south-1")
+
+    # 1️⃣ Stream the file from source bucket
+    try:
+        src_obj = s3.get_object(Bucket=source_bucket, Key=source_key)
+        file_stream = src_obj["Body"]
+    except Exception as e:
+        raise Exception(f"❌ Failed to read source file {source_bucket}/{source_key}: {e}")
+
+    # 2️⃣ Upload to destination via presigned POST
+    try:
+        files = {"file": (source_key, file_stream)}
+        res = requests.post(
+            dest_post_data["url"],
+            data=dest_post_data["fields"],
+            files=files,
+            timeout=120
+        )
+
+        # 3️⃣ Verify upload result
+        if res.status_code not in (200, 204):
+            raise Exception(
+                f"❌ Upload to Bucket B failed — HTTP {res.status_code}: {res.text[:500]}"
+            )
+
+        print("✅ File moved successfully from Bucket A → Bucket B via presigned POST")
+        return {
+            "status": "success",
+            "dest_key": dest_post_data["fields"]["key"],
+            "dest_bucket_url": dest_post_data["url"]
+        }
+
+    except requests.exceptions.RequestException as e:
+        raise Exception(f"❌ Network error during upload: {e}")
+
+    except Exception as e:
+        raise Exception(f"❌ Unexpected error during upload: {e}")
+
+
+def pre_signed_post(**kwargs):
+    payload = kwargs.get("payload")
+    key = payload.get("key")
+    content_type = payload.get("content_type")
+    lambda_ = boto3.client("lambda")
+    fn_arn = "docuverse_uat_v2" 
+
+    payload = kwargs["payload"]
+    s3_key = key
+    fields={ "Content-Type": payload.get("content_type")}
+    Conditions=[
+        {"Content-Type": payload.get("content_type")},
+    ]
+    s3_client = boto3.client("s3", region_name="ap-south-1")
+    s3_key = f"""temp/{s3_key}"""
+
+
+    payload = {
+        "version": "2.0",
+        "routeKey": "$default",
+        "rawPath": "/getPreSignedPostUrl",
+        "headers": {"content-type": "application/json"},
+        "requestContext": {"http": {"method": "POST"}},
+        "body": json.dumps({"key": key, "contentType": content_type}),
+        "isBase64Encoded": False,
+    }
+
+    response = lambda_.invoke(
+        FunctionName=fn_arn,
+        InvocationType="RequestResponse", 
+        Payload=json.dumps(payload).encode("utf-8"),
+    )
+
+    payload_bytes = response["Payload"].read()
+    payload_str = payload_bytes.decode("utf-8")
+
+    try:
+        payload = json.loads(payload_str)
+    except json.JSONDecodeError:
+        payload = payload_str    
+    
+    print("🐍 File: contract/handler.py | Line: 216 | pre_signed_post ~ payload",payload)
+    if payload.get("statusCode") == 200:
+        url = payload.get("body").get("result")
+    else:
+        url = None
+    return url
+    # return success_response(
+    #     status_code=200,
+    #     result=url
+    # )    
+
+def get_content_type_from_s3(bucket: str, key: str) -> str:
+    """Fetch the ContentType of an S3 object without downloading it."""
+    s3 = boto3.client("s3", region_name="ap-south-1")
+    try:
+        head = s3.head_object(Bucket=bucket, Key=key)
+        return head.get("ContentType", "application/octet-stream")
+    except Exception as e:
+        print(f"⚠️ Could not fetch content type for {bucket}/{key}: {e}")
+        return "application/octet-stream"
