@@ -267,7 +267,6 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
                 "manufacYear": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
                 "regDate": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, format="date"),
                 "rcDocId": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
-                "insuranceDocId": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING)                
             }
         )
     )   
