@@ -23,6 +23,9 @@ HANDLER_MAP = {
     "create_rate":  "modules.rate.handler",
     "update_rate":  "modules.rate.handler",
     "list_rates":  "modules.rate.handler",    
+    "create_fleet":  "modules.fleet.handler",
+    "list_fleet":  "modules.fleet.handler",
+    "update_fleet":  "modules.fleet.handler",      
 }
 
 
