@@ -60,7 +60,7 @@ def supplier_list(**kwargs):
 
         return success_response(
             status_code=200,
-            result=[{"supplierList": supplier_list_payload, "count": int(total)}]
+            result={"supplierList": supplier_list_payload, "count": int(total)}
         )
 
 def contract_create(**kwargs):
