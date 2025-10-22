@@ -198,6 +198,14 @@ class FleetService:
             where.append("is_active = :is_active")
             query_params["is_active"] = is_active.lower() == "true"
 
+
+        if freight_method := params.get("freight_method"):
+            join_sql = f"INNER JOIN {secrets.SCHEMA}.contract_mast cm ON cm.contract_id = rm.contract_id"
+            where.append("cm.freight_method = :freight_type")
+            query_params["freight_method"] = freight_method
+        else:
+            join_sql = "" 
+
         sort_by = params.get("sort_by", "updated_at")
         sort_order = params.get("sort_order", "desc")
 
@@ -205,17 +213,18 @@ class FleetService:
         order_sql = f"{camel_to_snake_case(sort_by)} {sort_order}"
 
         q = text(f"""
-            SELECT fleet_id, vehicle_num, vendor_id, vehicle_type, payload_wt, payload_vol,
-                   gps_provider, gps_device_number, is_gps_enabled, is_active,
-                   created_at::varchar, updated_at::varchar
-            FROM {secrets.SCHEMA}.fleet_mast
+            SELECT fleet_id, vehicle_num, fm.vendor_id, vehicle_type, payload_wt, payload_vol,
+                   gps_provider, gps_device_number, is_gps_enabled, fm.is_active,
+                   fm.created_at::varchar, fm.updated_at::varchar
+            FROM {secrets.SCHEMA}.fleet_mast fm
             WHERE {where_sql}
+            {join_sql}
             ORDER BY {order_sql}
             LIMIT :limit OFFSET :offset
         """)
 
         query_params.update({"limit": limit, "offset": (offset - 1) * limit})
-        c = text(f"SELECT COUNT(*) FROM {secrets.SCHEMA}.fleet_mast WHERE {where_sql}")
+        c = text(f"SELECT COUNT(*) FROM {secrets.SCHEMA}.fleet_mast {join_sql} WHERE {where_sql}")
         total = self.c.execute(c, query_params).scalar() or 0
 
         fleet_list = [
