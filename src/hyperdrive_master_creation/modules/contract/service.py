@@ -178,24 +178,25 @@ class ContractService:
 
         where_sql = " AND ".join(where)
         
-
         q = text(f"""
             SELECT contract_id, contract_name, vendor_id, sup_name as vendor_name, freight_method, contract_details,
                    approval_date::varchar, effective_from::varchar, effective_to::varchar,
                    is_active, created_at::varchar, updated_at::varchar, doc_id, dc_city
-            FROM {secrets.SCHEMA}.contract_mast
+            FROM {secrets.SCHEMA}.contract_mast cm
             INNER JOIN {secrets.MASTER_SCHEMA}.supplier ms on ms.supplier = cm.vendor_id
             WHERE {where_sql}
             ORDER BY {order_sql}
             LIMIT :limit OFFSET :offset
         """)
         # params.update({"limit": limit, "offset": offset})
-        params.update({"limit": limit, "offset": (int(offset) - 1) * limit})
+        if offset > 0:
+            offset = (int(offset) - 1) * limit
+        params.update({"limit": limit, "offset": offset})
 
         c = text(f"SELECT COUNT(*) AS c FROM {secrets.SCHEMA}.contract_mast WHERE {where_sql}")
         total = self.c.execute(c, params).scalar() or 0
         contract_list = [{snake_to_camel_case(k): v for k, v in dict(r).items()} for r in self.c.execute(q, params).mappings().all()]
-        result=[{"contractList": contract_list, "count": int(total)}]
+        result={"contractList": contract_list, "count": int(total)}
         return result, "success", 200
 
 
