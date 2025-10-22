@@ -216,3 +216,12 @@ class MasterCreationApi(Construct):
             },
             method_responses=method_response
         )
+
+        verify_vehicle = master.add_resource("verifyVehicleDetails")
+        verify_vehicle.add_method(
+            "POST",
+            master_lambda_integration,
+            request_validator=request_validator,
+            request_models={"application/json": models["verify_vehicle_details_model"]},
+            method_responses=method_response
+        )
