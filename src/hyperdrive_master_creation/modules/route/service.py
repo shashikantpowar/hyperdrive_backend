@@ -126,7 +126,7 @@ class RouteService:
         search: str = ""
     ) -> Tuple[List[Dict[str, Any]], str, int]:
 
-        where = ["1=1"]  # start with always-true condition
+        where = ["1=1"]
         query_params = {}
 
         contract_id = params.get("contractId")
@@ -139,7 +139,6 @@ class RouteService:
         sort_by = params.get("sortBy")
         sort_order = params.get("sortOrder")
 
-        # --- Dynamic sorting ---
         if sort_by and sort_order:
             order_sql = f"{camel_to_snake_case(sort_by)} {sort_order}"
         else:
@@ -175,17 +174,13 @@ class RouteService:
             query_params["search"] = f"%{search}%"
 
         where_sql = " AND ".join(where)
-
-        query_params.update({
-            "limit": limit,
-            "offset": (offset - 1) * limit
-        })
+        query_params.update({"limit": limit, "offset": (offset - 1) * limit})
 
         q = text(f"""
-            SELECT route_id, route_name, est_km, toll_cost, frequency, 
-                   effective_from::varchar, effective_to::varchar,
-                   is_active, created_at::varchar, updated_at::varchar,
-                   updated_by, contract_id, freight_method, est_time
+            SELECT route_id, route_name, est_km, toll_cost::float, frequency, 
+                effective_from::varchar, effective_to::varchar,
+                is_active, created_at::varchar, updated_at::varchar,
+                updated_by, contract_id, freight_method, est_time
             FROM {secrets.SCHEMA}.route_mast
             WHERE {where_sql}
             ORDER BY {order_sql}
@@ -193,22 +188,40 @@ class RouteService:
         """)
 
         c = text(f"SELECT COUNT(*) AS c FROM {secrets.SCHEMA}.route_mast WHERE {where_sql}")
-
         total = self.c.execute(c, query_params).scalar() or 0
         rows = self.c.execute(q, query_params).mappings().all()
 
-        route_list = [
-            {snake_to_camel_case(k): v for k, v in dict(row).items()}
-            for row in rows
-        ]
+        route_list = []
+        for row in rows:
+            record = {snake_to_camel_case(k): v for k, v in dict(row).items()}
 
-        result = {
-            "routeList": route_list,
-            "count": int(total)
-        }
+            freq_value = record.get("frequency")
+            if isinstance(freq_value, str):
+                try:
+                    record["frequency"] = json.loads(freq_value)
+                except json.JSONDecodeError:
+                    record["frequency"] = [freq_value]
 
+            stops_q = text(f"""
+                SELECT s.loc, l.latitude, l.longitude, s.sequence_order
+                FROM {secrets.SCHEMA}.store_sequence_mast s
+                JOIN master.loc l ON l.loc = s.loc
+                WHERE s.route_id = :route_id
+                ORDER BY s.sequence_order
+            """)
+            stops = [
+                dict(r)
+                for r in self.c.execute(stops_q, {"route_id": record["routeId"]}).mappings().all()
+            ]
+
+            record["stops"] = stops
+            record["totalStops"] = len(stops)
+            record["firstStop"] = stops[0]["loc"] if stops else None
+            record["lastStop"] = stops[-1]["loc"] if stops else None
+            route_list.append(record)
+
+        result = {"routeList": route_list, "count": int(total)}
         return result, "success", 200
-
 
     def update(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         route_id = payload.get("route_id")
