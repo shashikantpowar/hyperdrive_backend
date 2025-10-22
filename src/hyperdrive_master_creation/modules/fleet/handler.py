@@ -7,6 +7,7 @@ import boto3
 from utils.helper import success_response, error_response
 from utils.openAI import extract_rc_id_from_gemini
 import requests
+import base64
 
 def create_fleet(**kwargs):
     """
@@ -153,12 +154,14 @@ def verify_vehicle_details(**kwargs):
     try:
         s3_client = boto3.client("s3", region_name="ap-south-1")
         bucket_name = secrets.HYPERDRIVE_BUCKET
-        s3_obj = s3_client.get_object(Bucket=bucket_name, Key=f"""hyperdrive_uat/{s3_key}""")
+        s3_obj = s3_client.get_object(Bucket=bucket_name, Key=f"hyperdrive_uat/master/{s3_key}")
         image_bytes = s3_obj["Body"].read()
         print(f"✅ Successfully fetched S3 object: {s3_key} ({len(image_bytes)} bytes)")
 
+        image_b64 = base64.b64encode(image_bytes).decode("utf-8")
+
         gemini_api_key = secrets.GOOGLE_API_KEY
-        rc_id_number = extract_rc_id_from_gemini(image_bytes, gemini_api_key)
+        rc_id_number = extract_rc_id_from_gemini(image_b64, gemini_api_key, input_type="base64")
         if not rc_id_number:
             return error_response(status_code=422, error="Failed to extract RC number from image.")
 
@@ -171,14 +174,10 @@ def verify_vehicle_details(**kwargs):
         }
         surepass_payload = {"id_number": rc_id_number, "enrich": True}
 
-        try:
-            response = requests.post(api_url, headers=headers, json=surepass_payload)
-            response.raise_for_status()
-            vehicle_data = response.json()
-            print("🚘 Surepass response received successfully.")
-        except requests.exceptions.RequestException as e:
-            print(f"❌ Surepass API request failed: {e}")
-            return error_response(status_code=502, error="Failed to fetch vehicle details from Surepass.")
+        response = requests.post(api_url, headers=headers, json=surepass_payload)
+        response.raise_for_status()
+        vehicle_data = response.json()
+        print("🚘 Surepass response received successfully.")
 
         result = {
             "rcIdNumber": rc_id_number,
@@ -195,4 +194,4 @@ def verify_vehicle_details(**kwargs):
         return error_response(status_code=404, error=f"File not found in S3: {s3_key}")
     except Exception as e:
         print("🐍 File: fleet/handler.py | verify_vehicle_details | Exception:", e)
-        return error_response(status_code=500, error="Failed to verify vehicle details.")
+        return error_response(status_code=500, error=f"Failed to verify vehicle details: {e}")
