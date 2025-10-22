@@ -145,7 +145,7 @@ def verify_vehicle_details(**kwargs):
     """
 
     payload = kwargs.get("payload", {})
-    s3_key = payload.get("s3Key")
+    s3_key = payload.get("key")
 
     if not s3_key:
         return error_response(status_code=400, error="Missing 's3Key' in request payload.")
