@@ -63,6 +63,6 @@ class Settings():
     GOOGLE_API_KEY = credentials["GOOGLE_API_KEY"]
     SURE_PASS_API_KEY = f"""Bearer {credentials["SURE_PASS_API_KEY"]}"""
     SURE_PASS_API = credentials["SURE_PASS_API"]
-    HYPERDRIVE_BUCKET = "hyperdrive_uat"
+    HYPERDRIVE_BUCKET = "more-hyperdrive"
 
 secrets = Settings()
