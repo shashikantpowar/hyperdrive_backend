@@ -202,10 +202,10 @@ class RouteService:
             for row in rows
         ]
 
-        result = [{
+        result = {
             "routeList": route_list,
             "count": int(total)
-        }]
+        }
 
         return result, "success", 200
 
