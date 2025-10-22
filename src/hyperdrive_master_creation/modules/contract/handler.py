@@ -181,7 +181,7 @@ def dc_city_list(**kwargs):
 
         return success_response(
             status_code=200,
-            result=[{"cityList": dc_city_list_payload}]
+            result={"cityList": dc_city_list_payload}
         )
 
 def pre_signed_post(**kwargs):
