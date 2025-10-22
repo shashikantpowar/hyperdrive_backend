@@ -296,6 +296,23 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
             }
         )
     )     
+
+    verify_vehicle_details_model = apigw.Model(
+        scope, "VerifyVehicleDetailsModel",
+        rest_api=rest_api,
+        content_type="application/json",
+        schema=apigw.JsonSchema(
+            type=apigw.JsonSchemaType.OBJECT,
+            required=["key"],
+            properties={
+                "key": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.STRING,
+                    description="S3 key of the vehicle RC document to be verified"
+                )
+            }
+        )
+    )
+
     return {
         "contract_create_model": contract_create_model,
         "update_contract_model": update_contract_model,
@@ -306,7 +323,8 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
         "rate_create_model": rate_create_model,
         "update_rate_model": update_rate_model,
         "fleet_create_model": fleet_create_model,
-        "fleet_update_model": fleet_update_model
+        "fleet_update_model": fleet_update_model,
+        "verify_vehicle_details_model": verify_vehicle_details_model,
     }
 
 
