@@ -21,15 +21,15 @@ class RateService:
                  payload_capacity_min, payload_capacity_max, trip_rate,
                  trip_rate_route_id, per_km_rate, min_guarantee_km, mg_amount,
                  waiting_charge_per_hour, effective_from, effective_to,
-                 pri_fleet_id, sec_fleet_id, updated_by)
+                 pri_fleet_id, sec_fleet_id, doc_id, updated_by)
             VALUES
                 (:contract_id, :vehicle_type_primary, :vehicle_type_alternate,
                  :payload_capacity_min, :payload_capacity_max, :trip_rate,
                  :trip_rate_route_id, :per_km_rate, :min_guarantee_km, :mg_amount,
                  :waiting_charge_per_hour, :effective_from, :effective_to,
-                 :pri_fleet_id, :sec_fleet_id, :updated_by)
+                 :pri_fleet_id, :sec_fleet_id, :doc_id, :updated_by)
             RETURNING rate_id, contract_id, vehicle_type_primary,
-                      trip_rate, per_km_rate, effective_from::varchar, effective_to::varchar,
+                      trip_rate, per_km_rate, doc_id, effective_from::varchar, effective_to::varchar,
                       created_at::varchar, updated_at::varchar
         """)
 
@@ -49,7 +49,8 @@ class RateService:
             "effective_to": payload.get("effective_to"),
             "pri_fleet_id": payload.get("pri_fleet_id"),
             "sec_fleet_id": payload.get("sec_fleet_id"),
-            "updated_by": payload["updated_by"]
+            "updated_by": payload["updated_by"],
+            "doc_id": payload.get("doc_id"),
         }).mappings().first()
 
         if not row:
@@ -75,8 +76,9 @@ class RateService:
             UPDATE {secrets.SCHEMA}.rate_mast
             SET {', '.join(update_fields)}, updated_at = NOW()
             WHERE rate_id = :rate_id
-            RETURNING rate_id, contract_id, vehicle_type_primary, trip_rate,
-                    per_km_rate, effective_from::varchar, effective_to::varchar, updated_at::varchar
+            RETURNING rate_id, contract_id, vehicle_type_primary, vehicle_type_alternate,
+                      trip_rate, per_km_rate, mg_amount, waiting_charge_per_hour,
+                      pri_fleet_id, sec_fleet_id, doc_id, updated_at::varchar
         """)
 
         row = self.c.execute(sql, payload).mappings().first()
