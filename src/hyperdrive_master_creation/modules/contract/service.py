@@ -23,7 +23,7 @@ class ContractService:
         payload["updated_by"] = str(self.owner_user_id)
         s3_file_name = payload.get("s3_file_name")
         source_bucket = secrets.HYPERDRIVE_BUCKET
-        source_key = f"temp/{s3_file_name}"
+        source_key = f"hyperdrive_uat/{s3_file_name}"
         content_type = get_content_type_from_s3(source_bucket, source_key)
         print("🧾 Content type detected:", content_type)
         dest_post_data = pre_signed_post(payload={"key": s3_file_name, "content_type": content_type})
@@ -51,13 +51,6 @@ class ContractService:
             row = self.c.execute(sql, payload).mappings().first()
             self.c.commit()
             contract = {snake_to_camel_case(k): v for k, v in row.items()} if row else {}
-
-            dest_post = pre(dest_key, content_type)
-
-            # Push file from A → B using presigned POST
-            result = push_file_from_a_to_b(source_bucket, source_key, dest_post)
-
-
             lambda_ = boto3.client("lambda")
             fn_arn = "docuverse_uat_v2" 
 
@@ -75,8 +68,6 @@ class ContractService:
 
             }
             print(doc_payload, "Payload")
-
-            
 
             payload = {
                 "version": "2.0",
@@ -110,12 +101,11 @@ class ContractService:
             upd_q = text(f"""
                 UPDATE {secrets.SCHEMA}.contract_mast
                 SET doc_id = :doc_id
-                WHERE contract_id = :contract
+                WHERE contract_id = :contract_id
             """)
-            self.c.execute(upd_q, {"doc_id":doc_id, "contract":contract.get("id")})
+            self.c.execute(upd_q, {"doc_id": doc_id, "contract_id": contract.get("contractId")})
             self.c.commit()
             contract["docId"] = doc_id
-
             return contract, 200
         
         except IntegrityError as e:
