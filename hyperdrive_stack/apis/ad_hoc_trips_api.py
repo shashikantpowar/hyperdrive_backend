@@ -57,8 +57,7 @@ class AdhocTripsApi(Construct):
             trips_lambda_integration,
             request_validator=request_validator,
             request_parameters={
-                "method.request.querystring.locCode": False,
-                "method.request.querystring.locName": False
+                "method.request.querystring.searchKey": False
             },
             method_responses=method_response
         )
