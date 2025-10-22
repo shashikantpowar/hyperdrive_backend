@@ -7,7 +7,7 @@ from sqlalchemy.engine import Row, Connection
 from sqlalchemy.exc import IntegrityError
 from datetime import datetime
 from app_config.secrets import secrets
-from utils.helper import snake_to_camel_case, camel_to_snake_case
+from utils.helper import snake_to_camel_case, camel_to_snake_case, push_file_from_a_to_b, pre_signed_post, get_content_type_from_s3
 import boto3
 import json
 class ContractNotFound(Exception):
@@ -22,7 +22,16 @@ class ContractService:
     def create(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         payload["updated_by"] = str(self.owner_user_id)
         s3_file_name = payload.get("s3_file_name")
-        print("🐍 File: contract/service.py | Line: 21 | create ~ payload",payload)
+        source_bucket = secrets.HYPERDRIVE_BUCKET
+        source_key = f"temp/{s3_file_name}"
+        content_type = get_content_type_from_s3(source_bucket, source_key)
+        print("🧾 Content type detected:", content_type)
+        dest_post_data = pre_signed_post(payload={"key": s3_file_name, "content_type": content_type})
+        try:
+            upload_result = push_file_from_a_to_b(source_bucket, source_key, dest_post_data)
+        except Exception as e:
+            print(f"🚨 File push failed: {e}")
+            raise Exception("Upload to destination bucket failed; aborting contract creation.")        
 
         sql = text(f"""
             INSERT INTO {secrets.SCHEMA}.contract_mast
@@ -43,6 +52,12 @@ class ContractService:
             self.c.commit()
             contract = {snake_to_camel_case(k): v for k, v in row.items()} if row else {}
 
+            dest_post = pre(dest_key, content_type)
+
+            # Push file from A → B using presigned POST
+            result = push_file_from_a_to_b(source_bucket, source_key, dest_post)
+
+
             lambda_ = boto3.client("lambda")
             fn_arn = "docuverse_uat_v2" 
 
@@ -60,6 +75,8 @@ class ContractService:
 
             }
             print(doc_payload, "Payload")
+
+            
 
             payload = {
                 "version": "2.0",
