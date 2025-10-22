@@ -138,4 +138,4 @@ class RateService:
             for r in self.c.execute(q, query_params).mappings().all()
         ]
 
-        return [{"rateList": result, "count": int(total)}], "success", 200
+        return {"rateList": result, "count": int(total)}, "success", 200

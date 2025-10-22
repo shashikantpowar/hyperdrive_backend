@@ -223,7 +223,7 @@ class FleetService:
             for r in self.c.execute(q, query_params).mappings().all()
         ]
 
-        result = [{"fleetList": fleet_list, "count": int(total)}]
+        result = {"fleetList": fleet_list, "count": int(total)}
         return result, "success", 200
 
 
