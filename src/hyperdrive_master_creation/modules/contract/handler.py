@@ -198,7 +198,7 @@ def pre_signed_post(**kwargs):
         {"Content-Type": payload.get("content_type")},
     ]
     s3_client = boto3.client("s3", region_name="ap-south-1")
-    # s3_key = f"""temp/{s3_key}"""
+    s3_key = f"""hyperdrive_uat/{s3_key}"""
     response = s3_client.generate_presigned_post(
         secrets.HYPERDRIVE_BUCKET,
         s3_key,
