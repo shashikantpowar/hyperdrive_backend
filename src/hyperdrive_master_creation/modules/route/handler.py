@@ -199,7 +199,7 @@ def calculate_route_estimates(**kwargs):
         body = kwargs.get("payload", {})
         stops = body.get("stops", [])
         if not stops or len(stops) < 2:
-            return error_response(status_code=400, msg="At least two stops are required")
+            return error_response(status_code=400, error="At least two stops are required")
 
         with session_scope() as s:
             sql = text(f"""
@@ -212,7 +212,7 @@ def calculate_route_estimates(**kwargs):
 
         missing = [s for s in stops if s not in location_map]
         if missing:
-            return error_response(status_code=404, msg=f"Coordinates not found for stops: {missing}")
+            return error_response(status_code=404, error=f"Coordinates not found for stops: {missing}")
 
         coords = [f"{lat},{lon}" for lat, lon in [location_map[s] for s in stops]]
         print("🐍 File: route/handler.py | Line: 185 | calculate_route_estimates ~ coords",coords)

@@ -36,7 +36,7 @@ def create_fleet(**kwargs):
     except Exception as e:
         print("🐍 fleet/handler.py | create_fleet:", e)
         traceback.print_exc()
-        return error_response(status_code=500, msg="Something went wrong while creating the fleet.", result={"details": str(e)})
+        return error_response(status_code=500, error="Something went wrong while creating the fleet.")
 
 
 def update_fleet(**kwargs):
@@ -61,11 +61,11 @@ def update_fleet(**kwargs):
             res, status_code = svc.update(payload)
             return success_response(status_code=status_code, msg="Fleet updated successfully.", result=res)
     except FleetNotFound as e:
-        return error_response(status_code=404, msg=str(e))
+        return error_response(status_code=404, error=str(e))
     except Exception as e:
         print("🐍 fleet/handler.py | update_fleet:", e)
         traceback.print_exc()
-        return error_response(status_code=500, msg="Something went wrong while updating the fleet.", result={"details": str(e)})
+        return error_response(status_code=500, error="Something went wrong while updating the fleet.")
 
 
 def list_fleet(**kwargs):
@@ -93,7 +93,7 @@ def list_fleet(**kwargs):
     except Exception as e:
         print("🐍 fleet/handler.py | list_fleet:", e)
         traceback.print_exc()
-        return error_response(status_code=500, msg="Something went wrong while fetching fleet list.", result={"details": str(e)})
+        return error_response(status_code=500, error="Something went wrong while fetching fleet list.")
 
 
 # def delete_fleet(**kwargs):

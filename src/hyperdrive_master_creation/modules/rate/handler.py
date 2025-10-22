@@ -61,7 +61,7 @@ def update_rate(**kwargs):
             return success_response(status_code=status_code, msg="Rate updated successfully.", result=res)
 
     except RateNotFound as e:
-        return error_response(status_code=404, msg=str(e))
+        return error_response(status_code=404, error=str(e))
     except Exception as e:
         print("🐍 rate/handler.py | update_rate:", e)
         traceback.print_exc()
@@ -95,4 +95,4 @@ def list_rates(**kwargs):
     except Exception as e:
         print("🐍 rate/handler.py | list_rates:", e)
         traceback.print_exc()
-        return error_response(status_code=500, msg="Something went wrong while fetching rates.", result={"details": str(e)})
+        return error_response(status_code=500, error="Something went wrong while fetching rates.")
