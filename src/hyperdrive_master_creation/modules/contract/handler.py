@@ -187,41 +187,59 @@ def dc_city_list(**kwargs):
 def pre_signed_post(**kwargs):
     payload = kwargs.get("payload")
     key = payload.get("key")
-    content_type = payload.get("content_type")
-    lambda_ = boto3.client("lambda")
-    fn_arn = "docuverse_uat_v2" 
+    # content_type = payload.get("content_type")
+    # lambda_ = boto3.client("lambda")
+    # fn_arn = "docuverse_uat_v2" 
 
-    payload = {
-        "version": "2.0",
-        "routeKey": "$default",
-        "rawPath": "/getPreSignedPostUrl",
-        "headers": {"content-type": "application/json"},
-        "requestContext": {"http": {"method": "POST"}},
-        "body": json.dumps({"key": key, "contentType": content_type}),
-        "isBase64Encoded": False,
-    }
-
-    response = lambda_.invoke(
-        FunctionName=fn_arn,
-        InvocationType="RequestResponse", 
-        Payload=json.dumps(payload).encode("utf-8"),
+    payload = kwargs["payload"]
+    s3_key = key
+    fields={ "Content-Type": payload.get("content_type")}
+    Conditions=[
+        {"Content-Type": payload.get("content_type")},
+    ]
+    s3_client = boto3.client("s3", region_name="ap-south-1")
+    # s3_key = f"""temp/{s3_key}"""
+    response = s3_client.generate_presigned_post(
+        secrets.HYPERDRIVE_BUCKET,
+        s3_key,
+        Fields=fields,
+        Conditions=Conditions,
+        ExpiresIn=300,
     )
 
-    payload_bytes = response["Payload"].read()
-    payload_str = payload_bytes.decode("utf-8")
 
-    try:
-        payload = json.loads(payload_str)
-    except json.JSONDecodeError:
-        payload = payload_str    
+    # payload = {
+    #     "version": "2.0",
+    #     "routeKey": "$default",
+    #     "rawPath": "/getPreSignedPostUrl",
+    #     "headers": {"content-type": "application/json"},
+    #     "requestContext": {"http": {"method": "POST"}},
+    #     "body": json.dumps({"key": key, "contentType": content_type}),
+    #     "isBase64Encoded": False,
+    # }
+
+    # response = lambda_.invoke(
+    #     FunctionName=fn_arn,
+    #     InvocationType="RequestResponse", 
+    #     Payload=json.dumps(payload).encode("utf-8"),
+    # )
+
+    # payload_bytes = response["Payload"].read()
+    # payload_str = payload_bytes.decode("utf-8")
+
+    # try:
+    #     payload = json.loads(payload_str)
+    # except json.JSONDecodeError:
+    #     payload = payload_str    
     
     print("🐍 File: contract/handler.py | Line: 216 | pre_signed_post ~ payload",payload)
-    if payload.get("statusCode") == 200:
-        url = payload.get("body").get("result")
-    else:
-        url = None
+    # if payload.get("statusCode") == 200:
+        # url = payload.get("body").get("result")
+    # else:
+        # url = None
     
     return success_response(
         status_code=200,
-        result=url
+        result=response
     )    
+
