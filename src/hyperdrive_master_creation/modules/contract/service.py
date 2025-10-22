@@ -189,7 +189,7 @@ class ContractService:
             LIMIT :limit OFFSET :offset
         """)
         # params.update({"limit": limit, "offset": offset})
-        if offset > 0:
+        if int(offset) > 0:
             offset = (int(offset) - 1) * limit
         params.update({"limit": limit, "offset": offset})
 
