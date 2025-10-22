@@ -203,71 +203,55 @@ def calculate_route_estimates(**kwargs):
         ]
     }
     """
+
     try:
         body = kwargs.get("payload", {})
         stops = body.get("stops", [])
         if not stops or len(stops) < 2:
             return error_response(status_code=400, error="At least two stops are required")
 
-        with session_scope() as s:
-            sql = text(f"""
-                SELECT loc, latitude, longitude
-                FROM {secrets.MASTER_SCHEMA}.loc
-                WHERE loc = ANY(:stop_ids)
-            """)
-            rows = s.execute(sql, {"stop_ids": stops}).mappings().all()
-            location_map = {row["loc"]: (row["latitude"], row["longitude"]) for row in rows}
-
-        missing = [s for s in stops if s not in location_map]
-        if missing:
-            return error_response(status_code=404, error=f"Coordinates not found for stops: {missing}")
-
-        coords = [f"{lat},{lon}" for lat, lon in [location_map[s] for s in stops]]
-        print("🐍 File: route/handler.py | Line: 185 | calculate_route_estimates ~ coords",coords)
-
         total_km = 0.0
         total_min = 0
         stop_results = []
 
-        for i in range(len(coords)):
-            if i == 0:
-                stop_results.append({"loc": str(stops[i]), "distancePrev": 0, "timePrev": 0})
-                continue
+        with session_scope() as s:
+            for i in range(len(stops)):
+                if i == 0:
+                    stop_results.append({"loc": str(stops[i]), "distancePrev": 0, "timePrev": 0})
+                    continue
 
-            origin = coords[i - 1]
-            destination = coords[i]
-            url = (
-                f"https://maps.googleapis.com/maps/api/distancematrix/json?"
-                f"origins={origin}&destinations={destination}&key={GOOGLE_MAPS_API_KEY}"
-            )
+                from_loc = stops[i - 1]
+                to_loc = stops[i]
 
-            res = requests.get(url)
-            data = res.json()
+                sql = text(f"""
+                    SELECT distance_google AS distance_km, duration_google AS duration_min
+                    FROM {secrets.SCHEMA}.distance_matrix
+                    WHERE from_loc = :from_loc AND to_loc = :to_loc
+                    LIMIT 1
+                """)
 
-            if data.get("status") != "OK":
-                raise Exception(f"Distance Matrix API error: {data.get('status')}")
+                row = s.execute(sql, {"from_loc": from_loc, "to_loc": to_loc}).mappings().first()
 
-            element = data["rows"][0]["elements"][0]
-            if element.get("status") != "OK":
-                raise Exception(f"Error for {origin} → {destination}: {element.get('status')}")
+                if not row:
+                    raise Exception(f"⚠️ Missing distance record for {from_loc} → {to_loc}")
 
-            distance_km = element["distance"]["value"] / 1000.0
-            duration_min = element["duration"]["value"] / 60.0
+                distance_km = row["distance_km"] or 0.0
+                duration_min = row["duration_min"] or 0.0
 
-            total_km += distance_km
-            total_min += duration_min
+                total_km += distance_km
+                total_min += duration_min
 
-            stop_results.append({
-                "loc": str(stops[i]),
-                "distancePrev": round(distance_km, 2),
-                "timePrev": round(duration_min)
-            })
+                stop_results.append({
+                    "loc": str(to_loc),
+                    "distancePrev": round(distance_km, 2),
+                    "timePrev": round(duration_min)
+                })
 
         result = {
             "estimatedKm": round(total_km, 2),
             "estimatedTime": round(total_min),
-            "stops": stop_results,
             "formattedEstimatedTime": format_duration(total_min),
+            "stops": stop_results,
         }
 
         return success_response(
@@ -279,5 +263,5 @@ def calculate_route_estimates(**kwargs):
     except Exception as e:
         print("🐍 File: route/handler.py | calculate_route_estimates | Exception:", e)
         traceback.print_exc()
-        msg = "Failed to calculate route estimates."
-        return error_response(status_code=500, error=msg)
+        return error_response(status_code=500, error="Failed to calculate route estimates.")
+
