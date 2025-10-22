@@ -129,15 +129,15 @@ class RouteService:
         where = ["1=1"]
         query_params = {}
 
-        contract_id = params.get("contractId")
-        freight_method = params.get("freightMethod")
-        dc_city = params.get("dcCity")
-        is_active = params.get("isActive")
-        start_date = params.get("startDate")
-        end_date = params.get("endDate")
+        contract_id = params.get("contract_id")
+        freight_method = params.get("freight_method")
+        dc_city = params.get("dc_city")
+        is_active = params.get("is_active")
+        start_date = params.get("start_date")
+        end_date = params.get("end_date")
 
-        sort_by = params.get("sortBy")
-        sort_order = params.get("sortOrder")
+        sort_by = params.get("sort_by")
+        sort_order = params.get("sort_order")
 
         if sort_by and sort_order:
             order_sql = f"{camel_to_snake_case(sort_by)} {sort_order}"
@@ -148,10 +148,6 @@ class RouteService:
         if contract_id:
             where.append("contract_id = :contract_id")
             query_params["contract_id"] = contract_id
-
-        if freight_method:
-            where.append("freight_method = :freight_method")
-            query_params["freight_method"] = freight_method
 
         if dc_city:
             where.append("dc_city = :dc_city")
@@ -173,21 +169,29 @@ class RouteService:
             where.append("route_name ILIKE :search")
             query_params["search"] = f"%{search}%"
 
+        if freight_method:
+            join_sql = f"INNER JOIN {secrets.SCHEMA}.contract_mast cm ON cm.contract_id = rm.contract_id"
+            where.append("cm.freight_method = :freight_type")
+            query_params["freight_method"] = freight_method
+        else:
+            join_sql = "" 
+
         where_sql = " AND ".join(where)
-        query_params.update({"limit": limit, "offset": (offset - 1) * limit})
+        query_params.update({"limit": limit, "offset": offset})
 
         q = text(f"""
             SELECT route_id, route_name, est_km, toll_cost::float, frequency, 
-                effective_from::varchar, effective_to::varchar,
-                is_active, created_at::varchar, updated_at::varchar,
-                updated_by, contract_id, freight_method, est_time
-            FROM {secrets.SCHEMA}.route_mast
+                rm.effective_from::varchar, rm.effective_to::varchar,
+                rm.is_active, rm.created_at::varchar, rm.updated_at::varchar,
+                rm.updated_by, rm.contract_id, rm.freight_method, est_time
+            FROM {secrets.SCHEMA}.route_mast rm
             WHERE {where_sql}
+            {join_sql}
             ORDER BY {order_sql}
             LIMIT :limit OFFSET :offset
         """)
 
-        c = text(f"SELECT COUNT(*) AS c FROM {secrets.SCHEMA}.route_mast WHERE {where_sql}")
+        c = text(f"SELECT COUNT(*) AS c FROM {secrets.SCHEMA}.route_mast {join_sql} WHERE {where_sql}")
         total = self.c.execute(c, query_params).scalar() or 0
         rows = self.c.execute(q, query_params).mappings().all()
 

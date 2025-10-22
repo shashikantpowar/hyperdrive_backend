@@ -119,10 +119,10 @@ class RateService:
         order_sql = f"{camel_to_snake_case(sort_by)} {sort_order}"
 
         q = text(f"""
-            SELECT rate_id, contract_id, vehicle_type_primary, trip_rate, per_km_rate,
-                   min_guarantee_km, mg_amount, effective_from::varchar, effective_to::varchar,
-                   created_at::varchar, updated_at::varchar
-            FROM {secrets.SCHEMA}.rate_mast
+            SELECT rate_id, rm.contract_id, vehicle_type_primary, trip_rate, per_km_rate,
+                   min_guarantee_km, mg_amount, rm.effective_from::varchar, rm.effective_to::varchar,
+                   rm.created_at::varchar, rm.updated_at::varchar
+            FROM {secrets.SCHEMA}.rate_mast rm
             WHERE {where_sql}
             ORDER BY {order_sql}
             LIMIT :limit OFFSET :offset
