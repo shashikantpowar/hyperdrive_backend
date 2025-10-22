@@ -14,18 +14,20 @@ class FleetService:
 
     def create(self, payload):
         payload["updated_by"] = str(self.owner_user_id)
-
+        payload.setdefault("rc_doc_id", None)
+        payload.setdefault("insurance_doc_id", None)
+        
         sql = text(f"""
             INSERT INTO {secrets.SCHEMA}.fleet_mast
                 (vehicle_num, vendor_id, vehicle_type, payload_wt, payload_vol,
                  length_ft, width_ft, height_ft, volume_cft, km_type,
                  gps_provider, gps_device_number, is_gps_enabled,
-                 manufac_year, reg_date, is_active, updated_by)
+                 manufac_year, reg_date, rc_doc_id, insurance_doc_id, is_active, updated_by)
             VALUES
                 (:vehicle_num, :vendor_id, :vehicle_type, :payload_wt, :payload_vol,
                  :length_ft, :width_ft, :height_ft, :volume_cft, :km_type,
                  :gps_provider, :gps_device_number, :is_gps_enabled,
-                 :manufac_year, :reg_date, true, :updated_by)
+                 :manufac_year, :reg_date, rc_doc_id, insurance_doc_id, true, :updated_by)
             RETURNING fleet_id, vehicle_num, vendor_id, vehicle_type,
                       gps_device_number, is_gps_enabled, is_active,
                       created_at::varchar, updated_at::varchar
@@ -58,6 +60,7 @@ class FleetService:
             WHERE fleet_id = :fleet_id
             RETURNING fleet_id, vehicle_num, vehicle_type,
                       payload_wt, payload_vol, is_gps_enabled,
+                      rc_doc_id, insurance_doc_id,
                       updated_at::varchar
         """)
 

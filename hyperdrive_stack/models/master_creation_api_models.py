@@ -265,7 +265,9 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
                 "gpsDeviceNumber": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
                 "isGpsEnabled": apigw.JsonSchema(type=apigw.JsonSchemaType.BOOLEAN),
                 "manufacYear": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
-                "regDate": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, format="date")
+                "regDate": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, format="date"),
+                "rcDocId": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "insuranceDocId": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING)                
             }
         )
     )   
