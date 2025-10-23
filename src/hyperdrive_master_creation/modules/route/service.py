@@ -324,11 +324,11 @@ class RouteService:
         update_fields = []
         params = {"route_id": route_id, "updated_by": payload["updated_by"]}
 
-        if "routeName" in payload:
+        if "route_name" in payload:
             update_fields.append("route_name = :route_name")
             params["route_name"] = payload["routeName"]
 
-        if "tollCost" in payload:
+        if "toll_cost" in payload:
             update_fields.append("toll_cost = :toll_cost")
             params["toll_cost"] = payload["tollCost"]
 
@@ -336,15 +336,15 @@ class RouteService:
             update_fields.append("frequency = :frequency")
             params["frequency"] = json.dumps(payload["frequency"])
 
-        if "startDate" in payload:
+        if "start_date" in payload:
             update_fields.append("effective_from = :effective_from")
             params["effective_from"] = payload["startDate"]
 
-        if "endDate" in payload:
+        if "end_date" in payload:
             update_fields.append("effective_to = :effective_to")
             params["effective_to"] = payload["endDate"]
 
-        if "isActive" in payload:
+        if "is_active" in payload:
             update_fields.append("is_active = :is_active")
             params["is_active"] = payload["isActive"]
 
@@ -424,3 +424,4 @@ class RouteService:
         except Exception as e:
             self.c.rollback()
             raise e
+        
