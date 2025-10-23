@@ -185,3 +185,49 @@ def get_content_type_from_s3(bucket: str, key: str) -> str:
     except Exception as e:
         print(f"⚠️ Could not fetch content type for {bucket}/{key}: {e}")
         return "application/octet-stream"
+    
+
+def invoke_docuverse_api(s3_file_name):
+
+    lambda_ = boto3.client("lambda")
+    fn_arn = "docuverse_uat_v2" 
+
+    doc_payload = {
+        "ownerId": 381260,
+        "orbitTag": "Legal and Compliance",
+        "subOrbitTag": "Agreement",
+        "visibility": "private",
+        # "tags": [],
+        "source": "hyperdrive",
+        "uploadedFileName": s3_file_name,
+        "docName": s3_file_name.rsplit('.', 1)[0],
+        # "expiryDate": "2025-10-16",
+        "docFormat":  s3_file_name.split('.')[-1]
+
+    }
+    print(doc_payload, "Payload")
+
+    payload = {
+        "version": "2.0",
+        "routeKey": "$default",
+        "rawPath": "/uploadDocument",
+        "headers": {"content-type": "application/json"},
+        "requestContext": {"http": {"method": "POST"}},
+        "body": json.dumps(doc_payload),
+        "isBase64Encoded": False,
+    }
+
+    response = lambda_.invoke(
+        FunctionName=fn_arn,
+        InvocationType="RequestResponse", 
+        Payload=json.dumps(payload).encode("utf-8"),
+    )
+    payload_bytes = response["Payload"].read()
+    payload_str = payload_bytes.decode("utf-8")
+
+    try:
+        payload = json.loads(payload_str)
+    except json.JSONDecodeError:
+        payload = payload_str    
+    
+    return payload
