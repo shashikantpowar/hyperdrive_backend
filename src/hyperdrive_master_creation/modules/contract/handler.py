@@ -135,27 +135,60 @@ def list_contracts(**kwargs):
         )
     
 def update_contract(**kwargs):
-    body = kwargs.get("payload")
-    print("🐍 File: contract/handler.py | Line: 18 | contract_create ~ body",body)
+    body = kwargs.get("payload", {})
+    print("🐍 File: contract/handler.py | update_contract ~ body", body)
+
     contract_id = body.get("contract_id")
+    if not contract_id:
+        return error_response(status_code=400, error="Missing contract_id in payload.")
 
+    effective_from = body.get("effective_from")
+    effective_to = body.get("effective_to")
 
+    try:
+        current_date = datetime.now().date()
+        if effective_from and effective_to:
+            effective_from_date = datetime.strptime(effective_from, "%Y-%m-%d").date()
+            effective_to_date = datetime.strptime(effective_to, "%Y-%m-%d").date()
+
+            if effective_to_date < effective_from_date:
+                return error_response(
+                    status_code=400,
+                    error="Effective To date cannot be earlier than Effective From date."
+                )
+
+            # Auto-determine active status
+            if effective_from_date <= current_date <= effective_to_date:
+                body["is_active"] = True
+            else:
+                body["is_active"] = False
+    except ValueError:
+        return error_response(
+            status_code=400,
+            error="Invalid date format. Expected YYYY-MM-DD."
+        )
+
+    # --- Proceed with update ---
     with session_scope() as s:
         svc = ContractService(s, 421523)
-        res, status_code = svc.update(contract_id,body)
+        try:
+            res, status_code = svc.update(contract_id, body)
+        except Exception as e:
+            print("❌ Exception in update_contract:", e)
+            return error_response(status_code=500, error="Contract update failed.")
+
         if status_code == 409:
             msg = "Active contract already exists for this vendor and freight method."
         elif status_code == 200:
             msg = "Successfully Updated"
         else:
-            msg = ""
+            msg = "Contract update executed."
 
         return success_response(
             status_code=status_code,
             result=res,
             msg=msg
         )
-    
 
 def dc_city_list(**kwargs):
     params = (kwargs.get("params") or {})

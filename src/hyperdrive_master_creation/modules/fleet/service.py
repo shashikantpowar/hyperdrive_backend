@@ -1,5 +1,5 @@
 from sqlalchemy import text
-from utils.helper import snake_to_camel_case, camel_to_snake_case
+from utils.helper import snake_to_camel_case, camel_to_snake_case, push_file_from_a_to_b, pre_signed_post, get_content_type_from_s3, invoke_docuverse_api
 from app_config.secrets import secrets
 import json
 from utils.openAI import extract_rc_id_from_gemini
@@ -54,71 +54,18 @@ class FleetService:
     def create(self, payload):
         payload["updated_by"] = str(self.owner_user_id)
         rc_doc_id = payload.get("rc_doc_id")
+        s3_file_name = payload.get("s3_file_name")
+        source_bucket = secrets.HYPERDRIVE_BUCKET
+        source_key = f"hyperdrive_uat/master/{s3_file_name}"
+        content_type = get_content_type_from_s3(source_bucket, source_key)
+        print("🧾 Content type detected:", content_type)
+        dest_post_data = pre_signed_post(payload={"key": s3_file_name, "content_type": content_type})
+        try:
+            upload_result = push_file_from_a_to_b(source_bucket, source_key, dest_post_data)
+        except Exception as e:
+            print(f"🚨 File push failed: {e}")
+            raise Exception("Upload to destination bucket failed; aborting contract creation.")        
 
-        # if rc_doc_id:
-        #     try:
-        #         lambda_payload = {
-        #             "version": "2.0",
-        #             "routeKey": "$default",
-        #             "rawPath": "/getPreSignedGetUrl",
-        #             "headers": {"content-type": "application/json"},
-        #             "requestContext": {"http": {"method": "POST"}},
-        #             "body": json.dumps({"docId": rc_doc_id, "contentType": "image/jpeg"}),
-        #             "isBase64Encoded": False,
-        #         }
-
-        #         response = self.lambda_client.invoke(
-        #             FunctionName="docuverse_uat_v2",
-        #             InvocationType="RequestResponse",
-        #             Payload=json.dumps(lambda_payload).encode("utf-8"),
-        #         )
-
-        #         payload_bytes = response["Payload"].read()
-        #         payload_str = payload_bytes.decode("utf-8")
-        #         url_response = json.loads(payload_str)
-
-        #         presigned_url = None
-        #         if (
-        #             isinstance(url_response, dict)
-        #             and url_response.get("statusCode") == 200
-        #         ):
-        #             presigned_url = (
-        #                 url_response.get("body", {}).get("result")
-        #                 if isinstance(url_response.get("body"), dict)
-        #                 else None
-        #             )
-
-        #         if presigned_url:
-        #             image_url = presigned_url.get("docUrl")
-        #             gemini_api_key = secrets.GOOGLE_API_KEY
-        #             rc_id_number = extract_rc_id_from_gemini(image_url, gemini_api_key)
-        #             print("🪪 Extracted RC ID:", rc_id_number)
-        #     except Exception as e:
-        #         print("⚠️ RC OCR Extraction Failed:", e)
-        #         rc_id_number = None
-        #         raise e
-        # if rc_id_number:
-        #     print("🐍 File: fleet/service.py | Line: 100 | create ~ rc_id_number",rc_id_number)
-        #     vehicle_data = self.get_vehicle_details(rc_id_number)
-        # else:
-        #     raise FleetNotExtracted("Failed to extract RC number.")
-        
-        # if vehicle_data:
-        #     payload["vehicle_num"] = vehicle_data.get("rc_number")
-        #     payload["vehicle_type"] = (
-        #         vehicle_data.get("vehicle_category_description")
-        #         or vehicle_data.get("maker_model")
-        #     )
-        #     manuf_date = vehicle_data.get("manufacturing_date_formatted")
-        #     if manuf_date:
-        #         try:
-        #             payload["manufac_year"] = int(manuf_date[:4])
-        #         except ValueError:
-        #             payload["manufac_year"] = None
-        #     payload["reg_date"] = vehicle_data.get("registration_date")
-        # else:
-        #     raise FleetNotExtracted("Failed to extract vehicle details.")
-        
         sql = text(f"""
             INSERT INTO {secrets.SCHEMA}.fleet_mast
                 (vehicle_num, vendor_id, vehicle_type, payload_wt, payload_vol,
@@ -141,6 +88,24 @@ class FleetService:
 
         self.c.commit()
         result = {snake_to_camel_case(k): v for k, v in row.items()}
+
+        payload_res = invoke_docuverse_api(s3_file_name)
+        print("🐍 File: contract/handler.py | Line: 216 | pre_signed_post ~ payload",payload_res)
+        
+        if payload_res.get("statusCode") == 200:
+            doc_id = payload_res.get("body").get("result").get("doc_id")[0]
+        else:
+            doc_id = None
+
+        upd_q = text(f"""
+            UPDATE {secrets.SCHEMA}.fleet_mast
+            SET rc_doc_id = :doc_id
+            WHERE fleet_id = :fleet_id
+        """)
+        self.c.execute(upd_q, {"doc_id": doc_id, "fleet_id": result.get("fleetId")})
+        self.c.commit()
+        result["docId"] = doc_id
+
         return result, 200        
 
 
@@ -151,28 +116,79 @@ class FleetService:
 
         payload["updated_by"] = str(self.owner_user_id)
 
-        excluded = {"fleet_id", "created_at"}
+        excluded = {"fleet_id", "created_at", "s3_file_name"}
         update_fields = [f"{k} = :{k}" for k in payload.keys() if k not in excluded]
 
-        if not update_fields:
+        if not update_fields and not payload.get("s3_file_name"):
             raise Exception("No fields provided for update.")
 
-        sql = text(f"""
-            UPDATE {secrets.SCHEMA}.fleet_mast
-            SET {', '.join(update_fields)}, updated_at = NOW()
-            WHERE fleet_id = :fleet_id
-            RETURNING fleet_id, vehicle_num, vehicle_type,
-                      payload_wt, payload_vol, is_gps_enabled,
-                      rc_doc_id,
-                      updated_at::varchar
-        """)
+        try:
+            if update_fields:
+                sql = text(f"""
+                    UPDATE {secrets.SCHEMA}.fleet_mast
+                    SET {', '.join(update_fields)}, updated_at = NOW()
+                    WHERE fleet_id = :fleet_id
+                    RETURNING fleet_id, vehicle_num, vehicle_type,
+                            payload_wt, payload_vol, is_gps_enabled,
+                            rc_doc_id, updated_at::varchar
+                """)
+                row = self.c.execute(sql, payload).mappings().first()
+                if not row:
+                    raise FleetNotFound(f"Fleet ID {fleet_id} not found.")
+                self.c.commit()
+                fleet = {snake_to_camel_case(k): v for k, v in row.items()}
+            else:
+                fleet = {"fleetId": fleet_id}
 
-        row = self.c.execute(sql, payload).mappings().first()
-        if not row:
-            raise FleetNotFound(f"Fleet ID {fleet_id} not found.")
+            s3_file_name = payload.get("s3_file_name")
+            if s3_file_name:
+                print(f"📄 RC file received for fleet update: {s3_file_name}")
 
-        self.c.commit()
-        return {snake_to_camel_case(k): v for k, v in row.items()}, 200
+                source_bucket = secrets.HYPERDRIVE_BUCKET
+                source_key = f"hyperdrive_uat/master/{s3_file_name}"
+
+                # Detect MIME type from S3
+                content_type = get_content_type_from_s3(source_bucket, source_key)
+                print("🧾 Content type detected:", content_type)
+
+                # Generate presigned POST for Docuverse destination
+                dest_post_data = pre_signed_post(payload={"key": s3_file_name, "content_type": content_type})
+
+                try:
+                    upload_result = push_file_from_a_to_b(source_bucket, source_key, dest_post_data)
+                    print("✅ File successfully pushed to Docuverse bucket.")
+                except Exception as e:
+                    print(f"🚨 RC document upload failed: {e}")
+                    raise Exception("Upload to destination bucket failed; aborting fleet update.")
+
+                # --- Step 3: Register in Docuverse ---
+                payload_res = invoke_docuverse_api(s3_file_name)
+                print("🐍 File: fleet/service.py | update | invoke_docuverse_api response:", payload_res)
+
+                if payload_res.get("statusCode") == 200:
+                    doc_id = payload_res.get("body", {}).get("result", {}).get("doc_id", [None])[0]
+                    print(f"📎 Received rc_doc_id from Docuverse: {doc_id}")
+
+                    upd_q = text(f"""
+                        UPDATE {secrets.SCHEMA}.fleet_mast
+                        SET rc_doc_id = :doc_id, updated_at = NOW()
+                        WHERE fleet_id = :fleet_id
+                    """)
+                    self.c.execute(upd_q, {"doc_id": doc_id, "fleet_id": fleet_id})
+                    self.c.commit()
+
+                    fleet["rcDocId"] = doc_id
+                else:
+                    print("⚠️ Docuverse registration failed; rc_doc_id not updated.")
+                    fleet["rcDocId"] = None
+
+            return fleet, 200
+
+        except Exception as e:
+            self.c.rollback()
+            print("❌ Exception during fleet update:", e)
+            raise
+
 
 
     def list(self, params, limit=10, offset=1, search=""):
