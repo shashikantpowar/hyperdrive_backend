@@ -120,6 +120,7 @@ class MasterCreationApi(Construct):
                 "method.request.querystring.sortOrder": False,
                 "method.request.querystring.source": False,
                 "method.request.querystring.destination": False,
+                "method.request.querystring.frequency": False,
             },
             method_responses=method_response
         )        
