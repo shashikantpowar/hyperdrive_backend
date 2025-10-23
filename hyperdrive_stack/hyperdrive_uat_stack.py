@@ -115,16 +115,18 @@ class HyperdriveUatStack(Stack):
         
         # --- Grant consolidated permissions (Solution to 20480 byte limit) ---
         # FIX 1: Correctly use the add_permission method syntax
-        hyperdrive_master_creation_uat_lambda.add_permission("ApiGatewayInvokeMaster", {
-            'principal': iam.ServicePrincipal("apigateway.amazonaws.com"),
-            'source_arn': hyperdrive_uat_api.arn_for_execute_api("*", "/*")
-        })
+        hyperdrive_master_creation_uat_lambda.add_permission(
+            "ApiGatewayInvokeMaster",
+            principal=iam.ServicePrincipal("apigateway.amazonaws.com"),
+            source_arn=hyperdrive_uat_api.arn_for_execute_api("*", "/*")
+        )
 
         # FIX 2: Apply the correct syntax to the Trips Lambda as well
-        hyperdrive_trips_uat_lambda.add_permission("ApiGatewayInvokeTrips", {
-            'principal': iam.ServicePrincipal("apigateway.amazonaws.com"),
-            'source_arn': hyperdrive_uat_api.arn_for_execute_api("*", "/*")
-        })
+        hyperdrive_trips_uat_lambda.add_permission(
+            "ApiGatewayInvokeTrips",
+            principal=iam.ServicePrincipal("apigateway.amazonaws.com"),
+            source_arn=hyperdrive_uat_api.arn_for_execute_api("*", "/*")
+        )
         # --- END Consolidated Permissions ---
 
         # Now pass this shared resource to each API construct
