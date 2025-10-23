@@ -138,9 +138,11 @@ class RouteService:
         source_loc = params.get("source")
         dest_loc = params.get("destination")
         frequency = params.get("frequency")
-
+        stop_id = params.get("stop")
+        
         sort_by = params.get("sort_by")
         sort_order = params.get("sort_order")
+        
 
         if sort_by and sort_order:
             order_sql = f"{camel_to_snake_case(sort_by)} {sort_order}"
@@ -179,19 +181,28 @@ class RouteService:
         else:
             join_sql = "" 
 
-        if source_loc or dest_loc:
-            join_sql += f" INNER JOIN {secrets.SCHEMA}.store_sequence_mast sfilter ON sfilter.route_id = rm.route_id"
-            if source_loc:
-                where.append("sfilter.loc = :source_loc AND sfilter.sequence_order = 1")
-                query_params["source_loc"] = source_loc
-            if dest_loc:
-                where.append(f"""
-                    sfilter.loc = :dest_loc AND sfilter.sequence_order = (
-                        SELECT MAX(sequence_order) FROM {secrets.SCHEMA}.store_sequence_mast s2
-                        WHERE s2.route_id = rm.route_id
-                    )
-                """)
-                query_params["dest_loc"] = dest_loc
+        join_sql += f" INNER JOIN {secrets.SCHEMA}.store_sequence_mast sfilter ON sfilter.route_id = rm.route_id"
+
+        stop_conditions = []
+
+        if source_loc:
+            stop_conditions.append("(sfilter.loc = :source_loc AND sfilter.sequence_order = 1)")
+            query_params["source_loc"] = source_loc
+        if dest_loc:
+            stop_conditions.append(f"""
+                (sfilter.loc = :dest_loc AND sfilter.sequence_order = (
+                    SELECT MAX(sequence_order) FROM {secrets.SCHEMA}.store_sequence_mast s2
+                    WHERE s2.route_id = rm.route_id
+                ))
+            """)
+            query_params["dest_loc"] = dest_loc
+
+        if stop_id:
+            stop_conditions.append("sfilter.loc = :stop_id")
+            query_params["stop_id"] = stop_id
+
+        if stop_conditions:
+            where.append("(" + " OR ".join(stop_conditions) + ")")
 
         if frequency:
             freq_list = [f.strip() for f in frequency.split(",") if f.strip()]
@@ -207,6 +218,7 @@ class RouteService:
         where_sql = " AND ".join(where)
         offset = (int(offset) - 1) * limit
         query_params.update({"limit": limit, "offset": offset})
+        print("🐍 File: route/service.py | Line: 210 | list ~ query_params",query_params)
 
         q = text(f"""
             SELECT rm.route_id, route_name, est_km, toll_cost::float, frequency, 
@@ -219,6 +231,7 @@ class RouteService:
             ORDER BY {order_sql}
             LIMIT :limit OFFSET :offset
         """)
+        print(q, "QQQQ")
 
         c = text(f"SELECT COUNT(*) AS c FROM {secrets.SCHEMA}.route_mast rm {join_sql} WHERE {where_sql}")
         total = self.c.execute(c, query_params).scalar() or 0

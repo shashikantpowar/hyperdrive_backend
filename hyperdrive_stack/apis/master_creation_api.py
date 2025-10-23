@@ -121,6 +121,7 @@ class MasterCreationApi(Construct):
                 "method.request.querystring.source": False,
                 "method.request.querystring.destination": False,
                 "method.request.querystring.frequency": False,
+                "method.request.querystring.stops": False,
             },
             method_responses=method_response
         )        
