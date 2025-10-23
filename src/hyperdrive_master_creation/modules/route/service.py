@@ -139,78 +139,86 @@ class RouteService:
         dest_loc = params.get("destination")
         frequency = params.get("frequency")
         stop_id = params.get("stop")
-        
+
         sort_by = params.get("sort_by")
         sort_order = params.get("sort_order")
-        
 
         if sort_by and sort_order:
             order_sql = f"{camel_to_snake_case(sort_by)} {sort_order}"
         else:
-            order_sql = "created_at desc"
+            order_sql = "created_at DESC"
+
+        inner_order = f"rm.route_id, rm.created_at DESC"
+        outer_order = order_sql or "created_at DESC"
 
         # --- Filters ---
         if contract_id:
-            where.append("contract_id = :contract_id")
+            where.append("rm.contract_id = :contract_id")
             query_params["contract_id"] = contract_id
 
         if dc_city:
-            where.append("dc_city = :dc_city")
+            where.append("rm.dc_city = :dc_city")
             query_params["dc_city"] = dc_city
 
         if is_active is not None:
-            where.append("is_active = :is_active")
+            where.append("rm.is_active = :is_active")
             query_params["is_active"] = is_active
 
         if start_date:
-            where.append("effective_from >= :start_date")
+            where.append("rm.effective_from >= :start_date")
             query_params["start_date"] = start_date
 
         if end_date:
-            where.append("effective_to <= :end_date")
+            where.append("rm.effective_to <= :end_date")
             query_params["end_date"] = end_date
 
         if search:
-            where.append("route_name ILIKE :search")
+            where.append("rm.route_name ILIKE :search")
             query_params["search"] = f"%{search}%"
 
+        # --- Joins ---
+        join_sql = ""
         if freight_method:
-            join_sql = f"INNER JOIN {secrets.SCHEMA}.contract_mast cm ON cm.contract_id = rm.contract_id"
-            where.append("cm.freight_method = :freight_type")
+            join_sql += f" INNER JOIN {secrets.SCHEMA}.contract_mast cm ON cm.contract_id = rm.contract_id"
+            where.append("cm.freight_method = :freight_method")
             query_params["freight_method"] = freight_method
-        else:
-            join_sql = "" 
 
-        join_sql += f" INNER JOIN {secrets.SCHEMA}.store_sequence_mast sfilter ON sfilter.route_id = rm.route_id"
-
+        # --- Stop-related filters ---
         stop_conditions = []
+        needs_stop_join = bool(source_loc or dest_loc or stop_id)
+        if needs_stop_join:
+            join_sql += f" INNER JOIN {secrets.SCHEMA}.store_sequence_mast sfilter ON sfilter.route_id = rm.route_id"
 
-        if source_loc:
-            stop_conditions.append("(sfilter.loc = :source_loc AND sfilter.sequence_order = 1)")
-            query_params["source_loc"] = source_loc
-        if dest_loc:
-            stop_conditions.append(f"""
-                (sfilter.loc = :dest_loc AND sfilter.sequence_order = (
-                    SELECT MAX(sequence_order) FROM {secrets.SCHEMA}.store_sequence_mast s2
-                    WHERE s2.route_id = rm.route_id
-                ))
-            """)
-            query_params["dest_loc"] = dest_loc
+            if source_loc:
+                stop_conditions.append("(sfilter.loc = :source_loc AND sfilter.sequence_order = 1)")
+                query_params["source_loc"] = source_loc
 
-        if stop_id:
-            stop_conditions.append("sfilter.loc = :stop_id")
-            query_params["stop_id"] = stop_id
+            if dest_loc:
+                stop_conditions.append(f"""
+                    (sfilter.loc = :dest_loc AND sfilter.sequence_order = (
+                        SELECT MAX(sequence_order) 
+                        FROM {secrets.SCHEMA}.store_sequence_mast s2
+                        WHERE s2.route_id = rm.route_id
+                    ))
+                """)
+                query_params["dest_loc"] = dest_loc
 
-        if stop_conditions:
-            where.append("(" + " OR ".join(stop_conditions) + ")")
+            if stop_id:
+                stop_conditions.append("sfilter.loc = :stop_id")
+                query_params["stop_id"] = stop_id
 
+            if stop_conditions:
+                where.append("(" + " OR ".join(stop_conditions) + ")")
+
+        # --- Frequency filter ---
         if frequency:
             freq_list = [f.strip() for f in frequency.split(",") if f.strip()]
-            print("🐍 File: route/service.py | Line: 198 | list ~ freq_list",freq_list)
             if freq_list:
                 freq_conditions = []
                 for i, f in enumerate(freq_list):
-                    freq_conditions.append(f"(rm.frequency ILIKE :freq_{i} OR rm.frequency::text ILIKE :freq_json_{i})")
+                    freq_conditions.append(
+                        f"(rm.frequency ILIKE :freq_{i} OR rm.frequency::text ILIKE :freq_json_{i})"
+                    )
                     query_params[f"freq_{i}"] = f"%{f}%"
                     query_params[f"freq_json_{i}"] = f"%{json.dumps(f)}%"
                 where.append("(" + " OR ".join(freq_conditions) + ")")
@@ -218,29 +226,44 @@ class RouteService:
         where_sql = " AND ".join(where)
         offset = (int(offset) - 1) * limit
         query_params.update({"limit": limit, "offset": offset})
-        print("🐍 File: route/service.py | Line: 210 | list ~ query_params",query_params)
 
+        # --- Query with DISTINCT ON to avoid duplicates ---
         q = text(f"""
-            SELECT rm.route_id, route_name, est_km, toll_cost::float, frequency, 
-                rm.effective_from::varchar, rm.effective_to::varchar,
-                rm.is_active, rm.created_at::varchar, rm.updated_at::varchar,
-                rm.updated_by, rm.contract_id, rm.freight_method, est_time
+            SELECT * FROM (
+                SELECT DISTINCT ON (rm.route_id)
+                    rm.route_id, rm.route_name, est_km, toll_cost::float, frequency, 
+                    rm.effective_from::varchar, rm.effective_to::varchar,
+                    rm.is_active, rm.created_at::varchar, rm.updated_at::varchar,
+                    rm.updated_by, rm.contract_id, rm.freight_method, est_time
+                FROM {secrets.SCHEMA}.route_mast rm
+                {join_sql}
+                WHERE {where_sql}
+                ORDER BY {inner_order}
+            ) t
+            ORDER BY {outer_order}
+            LIMIT :limit OFFSET :offset
+        """)
+
+        print("🐍 SQL Query:", q)
+        print("🐍 Query Params:", query_params)
+
+        # --- Total count (distinct route IDs only) ---
+        c = text(f"""
+            SELECT COUNT(DISTINCT rm.route_id)
             FROM {secrets.SCHEMA}.route_mast rm
             {join_sql}
             WHERE {where_sql}
-            ORDER BY {order_sql}
-            LIMIT :limit OFFSET :offset
         """)
-        print(q, "QQQQ")
 
-        c = text(f"SELECT COUNT(*) AS c FROM {secrets.SCHEMA}.route_mast rm {join_sql} WHERE {where_sql}")
         total = self.c.execute(c, query_params).scalar() or 0
         rows = self.c.execute(q, query_params).mappings().all()
 
+        # --- Transform and enrich result ---
         route_list = []
         for row in rows:
             record = {snake_to_camel_case(k): v for k, v in dict(row).items()}
 
+            # Parse frequency JSON safely
             freq_value = record.get("frequency")
             if isinstance(freq_value, str):
                 try:
@@ -248,8 +271,9 @@ class RouteService:
                 except json.JSONDecodeError:
                     record["frequency"] = [freq_value]
 
+            # Fetch stops
             stops_q = text(f"""
-                SELECT s.loc, l.loc_name as name, l.latitude, l.longitude, s.sequence_order as order
+                SELECT s.loc, l.loc_name AS name, l.latitude, l.longitude, s.sequence_order AS order
                 FROM {secrets.SCHEMA}.store_sequence_mast s
                 JOIN master.loc l ON l.loc = s.loc
                 WHERE s.route_id = :route_id
