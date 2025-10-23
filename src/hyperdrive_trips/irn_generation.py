@@ -4,13 +4,14 @@ import json
 import pandas as pd
 import boto3
 import logging
-import os
-from datetime import datetime
-from sqlalchemy import text
-from util import snack_to_camel_case
-import math
 import numpy as np
+import boto3
+import json 
+from datetime import datetime
+import pandas as pd
+import logging
 from config import *
+import math
 
 # Setup logger
 logger = logging.getLogger(__name__)
@@ -20,240 +21,207 @@ formatter = logging.Formatter('%(asctime)s - %(levelname)s - %(message)s')
 handler.setFormatter(formatter)
 logger.addHandler(handler)
 
+# --- Step 1: Initialize Lambda client ---
 lambda_client = boto3.client('lambda', region_name='ap-south-1')
 
 def _error_response(message, status_code, detail=None):
     """Standardized error response format."""
     return {
         'statusCode': status_code,
-        'body': json.dumps({
-            'msg': 'error',
-            'result': detail or message
-        })
+        'msg': message,
+        'result': detail
     }
 
 def generate_irn(event, claims=None):
-    """
-    Generates the e-invoice (IRN) payload by fetching shipment, item, and tax details,
-    performing financial calculations, and invoking the 'supertax' Lambda function.
-    """
-    logger.info("Starting IRN generation process.")
+    # Function implementation goes here
     
-    try:
-        # 1. Parameter Extraction and Validation
-        query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
-        bolno = query_params.get('bolno') or '2001800127' # Fallback for demo/testing
-        user_id = int(419287) # Hardcoded User ID for the target system
+    query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
+    bolno = query_params.get('bolno', '2001800127')
+    finalJson = []
+    rms_query = f"""select shipment,bol_no, ship_date::date,to_loc,from_loc, item,unit_cost,expected_qty from tran.shipment where bol_no = '{bolno}' and expected_qty <> '0'"""
 
-        # 2. SECURE DB Queries and Initial Data Fetch
-        with postgres_c.begin() as connection:
-            # Query 1: Get BOL details
-            rms_sql = text("""
-                SELECT shipment, bol_no, ship_date, to_loc, from_loc, item, unit_cost, expected_qty 
-                FROM tran.shipment 
-                WHERE bol_no = :bol_no AND expected_qty <> '0'
-            """)
-            df_shipment = pd.read_sql(rms_sql, con=connection, params={'bol_no': bolno})
+    with postgres_c.begin() as connection:
+        df = pd.read_sql(rms_query, con=connection)
+        if len(df) == 0:
+            return _error_response(f"Data not available for bol_no {bolno}", 404)
+        df.columns = df.columns.str.upper()
+        df.rename(columns = {'EXPECTED_QTY':'QTY_EXPECTED'}, inplace = True)
 
-            if df_shipment.empty:
-                return _error_response(f"Shipment data not available for BOL No. {bolno}", 404)
-            
-            # Prepare data for next query
-            seller_loc = df_shipment['from_loc'].iloc[0]
-            buyer_loc = df_shipment['to_loc'].iloc[0]
-            item_list = df_shipment.item.unique().tolist()
-            
-            # Query 2 & 3: Fetch Location Details (Seller & Buyer)
-            loc_details_sql = text("""
-                SELECT 
-                    gstin, gst_region, bill_addr, bill_city, bill_pincode, 
-                    loc, taxpayer_type, bill_state AS State, 
-                    '8108138000' AS Ph, 'contactus@moreretail.in' AS Em, 
-                    loc_name AS TrdNm
-                FROM master.loc 
-                WHERE loc IN (:seller_loc, :buyer_loc)
-            """)
-            df_loc_details = pd.read_sql(loc_details_sql, con=connection, params={'seller_loc': seller_loc, 'buyer_loc': buyer_loc})
-            
-            # Query 4: Fetch Item Details (for HSN, Tax Category, UOM)
-            item_sql = text("""
-                SELECT item_desc AS PrdDesc, hsn AS HSN, tax_cat AS TAX_CAT, uom AS UOM, item AS ITEM 
-                FROM master.item 
-                WHERE item = ANY(:item_list)
-            """)
-            item_df = pd.read_sql(item_sql, con=connection, params={'item_list': item_list})
+    seller_loc = int(df['FROM_LOC'][0])
+    buyer_loc = int(df['TO_LOC'][0])
 
-        # Separate location data
-        seller_df = df_loc_details[df_loc_details['loc'] == seller_loc].reset_index(drop=True)
-        buyer_df = df_loc_details[df_loc_details['loc'] == buyer_loc].reset_index(drop=True)
-        
-        # 3. Fetch Tax Details (Requires separate transaction if using a different DB/Schema)
-        tax_item_sql = text("""
-            SELECT 
-                igst AS IGST, cgst AS CGST, sgst AS SGST, cess AS CESS, 
-                vat AS VAT, ad_valorem AS ADVLRM_AMOUNT, hsn AS HSN, tax_cat AS TAX_CAT 
-            FROM master.gst 
-            WHERE tax_cat = ANY(:tax_cat_list) 
-            AND hsn = ANY(:hsn_list)
-            AND from_taxpayer_type = :seller_tax_type
-            AND to_taxpayer_type = :buyer_tax_type
-        """)
-        
-        tax_params = {
-            'tax_cat_list': item_df['TAX_CAT'].unique().tolist(),
-            'hsn_list': item_df['HSN'].unique().tolist(),
-            'seller_tax_type': seller_df['taxpayer_type'].iloc[0],
-            'buyer_tax_type': buyer_df['taxpayer_type'].iloc[0]
-        }
-        
-        with postgres_c.begin() as connection:
-            tax_df = pd.read_sql(tax_item_sql, con=connection, params=tax_params)
+    seller_details = f"""select gstin as seller_gstin,gst_region as seller_gst_region,bill_addr as seller_bill_addr ,bill_city as seller_bill_city ,bill_pincode as seller_bill_pincode,loc as FROM_LOC,taxpayer_type,bill_state as State,'8108138000' as Ph, 'contactus@moreretail.in' as Em, loc_name as TrdNm from master.loc where loc = '{seller_loc}' """
+    buyer_details = f"""select gstin,gst_region,bill_addr,bill_city,bill_pincode, loc as TO_LOC,taxpayer_type, bill_state as State,'8108138000' as Ph, 'contactus@moreretail.in' as Em, loc_name as TrdNm from master.loc where loc = '{buyer_loc}' """
+    
+    with postgres_c.begin() as connection:
+        seller_df = pd.read_sql_query(seller_details,con=connection)
+        buyer_df = pd.read_sql_query(buyer_details,con=connection)
 
-        # 4. Pandas Merging and Calculation
-        tax_df = tax_df.fillna(0).apply(lambda x: x.astype(str).str.upper() if x.dtype == 'object' else x)
-        item_df.columns = item_df.columns.str.upper()
-        
-        item_tax_df = pd.merge(item_df, tax_df, how="left", on=["HSN","TAX_CAT"])
-        
-        # Initial merge to get all details together
-        df_shipment['FROM_LOC'] = df_shipment['FROM_LOC'].astype(str)
-        df_shipment['TO_LOC'] = df_shipment['TO_LOC'].astype(str)
-        
-        final_df = pd.merge(df_shipment, item_tax_df, how="left", on='ITEM')
-        final_df = final_df.fillna(0)
-        
-        # --- Tax Adjustment (IGST/CGST/SGST based on region) ---
-        seller_region = seller_df['gst_region'].iloc[0]
-        buyer_region = buyer_df['gst_region'].iloc[0]
-        
-        if seller_region == buyer_region:
-            final_df['IGST'] = 0
-        else:
-            final_df['CGST'] = 0
-            final_df['SGST'] = 0
-            
-        # 5. Calculation and Grouping
-        final_df['GST_RATE'] = final_df[['SGST', 'CGST', 'IGST']].sum(axis=1)
-        final_df['TOTAL_AMNT'] = final_df['UNIT_COST'] * final_df['QTY_EXPECTED']
-        final_df['CESS_AMNT'] = (final_df['CESS'] / 100) * final_df['TOTAL_AMNT']
-        final_df['ADVLRM_AMOUNT'] = final_df['ADVLRM_AMOUNT'] * final_df['QTY_EXPECTED']
+    seller_df.rename(columns = {'from_loc':'FROM_LOC'}, inplace = True)
+    buyer_df.rename(columns = {'to_loc':'TO_LOC'}, inplace = True)
 
-        final_df['HSN_CODE'] = final_df['HSN'].apply(lambda x: str(x).zfill(8))
-        final_df['TAX_RATE'] = final_df['GST_RATE'] + final_df['CESS']
-        final_df['IS_SERVICE'] = np.where(final_df['HSN'].astype(str).str.len() <= 6, "Y", "N")
-        final_df.loc[final_df['UOM'].isin(["Kg", "KG"]), "UOM"] = "KGS"
-        final_df.loc[final_df['UOM'] == "EA", "UOM"] = "NOS"
-        
-        # Grouping (Aggregation is required for final payload)
-        group_cols = ['HSN_CODE', 'BOL_NO', 'SHIP_DATE', 'SELLER_GSTIN', 'SELLER_BILL_ADDR', 'SELLER_BILL_CITY', 'SELLER_BILL_PINCODE', 'BUYER_LGLNM', 'GSTIN', 'BILL_ADDR', 'BILL_CITY', 'BILL_PINCODE', 'TYP', 'SUPTYP', 'BUYER_POS', 'UOM', 'TAX_RATE', 'IS_SERVICE', 'CGST', 'SGST', 'IGST', 'PRDDESC', 'CESS', 'GST_RATE']
-        
-        final_df_grouped = final_df.groupby(group_cols).agg({
-            'QTY_EXPECTED': 'sum', 'TOTAL_AMNT': 'sum', 'UNIT_COST': 'sum', 
-            'CESS_AMNT': 'sum', 'ADVLRM_AMOUNT': 'sum'
-        }).reset_index()
+    df2 = pd.merge(df,seller_df, how='left',on='FROM_LOC')
+    df3 = pd.merge(df2,buyer_df, how='left',on='TO_LOC')
 
-        # Final Calculations on Grouped Data
-        final_df_grouped['AssessibleValue'] = final_df_grouped['TOTAL_AMNT']
-        final_df_grouped['UNIT_PRICE'] = final_df_grouped['TOTAL_AMNT'] / final_df_grouped['QTY_EXPECTED']
-        final_df_grouped['TOTAL_ITEM_VALUE'] = final_df_grouped['TOTAL_AMNT'] + \
-            (final_df_grouped['GST_RATE'] / 100 * final_df_grouped['TOTAL_AMNT']) + \
-            final_df_grouped['ADVLRM_AMOUNT'] + final_df_grouped['CESS_AMNT']
-        
-        # Summary Values
-        total_inv_val = final_df_grouped['TOTAL_ITEM_VALUE'].sum()
-        total_assessable_val = final_df_grouped['TOTAL_AMNT'].sum()
-        total_cess_val = final_df_grouped['CESS_AMNT'].sum()
-        total_advlrm_amount = final_df_grouped['ADVLRM_AMOUNT'].sum()
-        
-        final_df_grouped['SlNo'] = range(1, len(final_df_grouped) + 1)
-        
-        # 6. Build Payload Dictionaries
-        DocDtls = {"Typ": "INV", "No": bolno, "Dt": final_df_grouped['SHIP_DATE'].iloc[0].strftime('%d/%m/%Y')}
-        
-        SellerDtls = {
-            "Gstin": seller_df['gstin'].iloc[0], "LglNm": "More Retail Private Limited",
-            "Addr1": seller_df['bill_addr'].iloc[0][:99], "Addr2": "",
-            "Loc": seller_df['bill_city'].iloc[0], "Pin": seller_df['bill_pincode'].iloc[0],
-            "Em": seller_df['Em'].iloc[0], "Ph": seller_df['Ph'].iloc[0], "State": seller_df['State'].iloc[0], "TrdNm": seller_df['TrdNm'].iloc[0]
-        }
-        
-        BuyerDtls = {
-            "Gstin": buyer_df['gstin'].iloc[0], "LglNm": "More Retail Private Limited",
-            "Addr1": buyer_df['bill_addr'].iloc[0][:99], "Addr2": "",
-            "Loc": buyer_df['bill_city'].iloc[0], "Pin": buyer_df['bill_pincode'].iloc[0], 
-            "Pos": buyer_df['gstin'].iloc[0][:2], "Em": buyer_df['Em'].iloc[0], 
-            "Ph": buyer_df['Ph'].iloc[0], "State": buyer_df['State'].iloc[0], "TrdNm": buyer_df['TrdNm'].iloc[0]
-        }
 
-        # Format ItemList
-        final_item_df = final_df_grouped.assign(
-            CesNonAdvlAmt=0, OthChrg=0, StateCesAmt=0, StateCesNonAdvlAmt=0, StateCesRt=0.0, disc_val=0
-        )
-        final_item_df.rename(columns = {
-            'SlNo':'SlNo', 'IS_SERVICE':'IsServc','HSN_CODE':'HsnCd','QTY_EXPECTED':'Qty',
-            'UOM':'Unit','UNIT_PRICE':'UnitPrice','TOTAL_AMNT':'TotAmt','AssessibleValue':'AssAmt',
-            'CGST':'CgstAmt', 'SGST':'SgstAmt', 'IGST':'IgstAmt','GST_RATE':'GstRt','CESS':'CesRt',
-            'CESS_AMNT':'CesAmt','PRDDESC':'PrdDesc', 'disc_val':'Discount','ADVLRM_AMOUNT':'CesNonAdvlAmt',
-            'TOTAL_ITEM_VALUE':'TotItemVal'
-        }, inplace = True)
+    TranDtls = {"SupTyp": "B2B", "TaxSch": "GST"}
+    datetime_object = df['SHIP_DATE'][0]
 
-        final_item_df = final_item_df[['SlNo', 'IsServc', 'HsnCd', 'PrdDesc', 'Qty', 'Unit', 'UnitPrice', 'TotAmt', 
-                                       'AssAmt', 'CgstAmt', 'SgstAmt', 'IgstAmt', 'GstRt', 'CesRt', 'CesAmt', 
-                                       'CesNonAdvlAmt', 'StateCesAmt', 'StateCesNonAdvlAmt', 'TotItemVal']].round(2)
+    DocDtls = {"Typ": "INV", "No": bolno,
+            "Dt": datetime_object.strftime('%d/%m/%Y')}
+    df3['Typ'] = "INV"
+    df3['SupTyp'] = "B2B"
+    df3["LglNm"] = "More Retail Private Limited"
+    df3["BUYER_POS"] = df3["gstin"][0][:2]
+    df3["Dt"] = df3['SHIP_DATE'][0]
+    df3["Seller_LglNm"] = "More Retail Private Limited"
+    df3["Buyer_LglNm"] = "More Retail Private Limited"
+
+
+    SellerDtls = {"Gstin": seller_df['seller_gstin'][0], "LglNm": "More Retail Private Limited",
+              "Addr1": seller_df['seller_bill_addr'][0][:99], "Addr2": "",
+              "Loc": seller_df['seller_bill_city'][0], "Pin": seller_df['seller_bill_pincode'][0],
+             "Em": seller_df['em'][0], "Ph": seller_df['ph'][0], "State": seller_df['state'][0], "TrdNm": seller_df['trdnm'][0]}
+
+    BuyerDtls = {"Gstin": buyer_df['gstin'][0], "LglNm": "More Retail Private Limited",
+                "Addr1": buyer_df['bill_addr'][0][:99], "Addr2": "",
+                "Loc": buyer_df['bill_city'][0], "Pin": buyer_df['bill_pincode'][0], "Pos": buyer_df['gstin'][0][:2],
+                "Em": buyer_df['em'][0], "Ph": buyer_df['ph'][0], "State": buyer_df['state'][0], "TrdNm": buyer_df['trdnm'][0]}
+
+
+    item_str = str(tuple(str(i) for i in df3.ITEM.unique())).replace(',)',')')
+
+    item_query = f"""select item_desc AS PrdDesc, hsn as HSN , tax_cat as TAX_CAT ,uom as UOM ,item as ITEM from master.item where item in {item_str}"""    
+    with postgres_c.begin() as connection:
+        item_df = pd.read_sql_query(item_query,con=connection)
         
-        ItemList = final_item_df.to_dict('records')
+    item_cat_str=str(tuple(str(i) for i in item_df.tax_cat.unique())).replace(',)',')')
+    item_hsn_str=str(tuple(str(i) for i in item_df.hsn.unique())).replace(',)',')')
 
-        ValDtls = {
-            "AssVal": round(total_assessable_val, 2),
-            "CesVal": round(total_cess_val + total_advlrm_amount, 2),
-            "CgstVal": round(final_df_grouped['CGST'].iloc[0] * total_assessable_val / 100, 2), # Simplified CGST calculation
-            "IgstVal": round(final_df_grouped['IGST'].iloc[0] * total_assessable_val / 100, 2), # Simplified IGST calculation
-            "OthChrg": 0, "RndOffAmt": 0,
-            "SgstVal": round(final_df_grouped['SGST'].iloc[0] * total_assessable_val / 100, 2), # Simplified SGST calculation
+    tax_item_query = f"""select igst AS IGST,
+                                    cgst AS CGST,
+                                    sgst  AS SGST ,cess as CESS ,vat as VAT ,ad_valorem as ADVLRM_AMOUNT,hsn as HSN,tax_cat as TAX_CAT 
+                                    from master.gst 
+                                    where tax_cat in {item_cat_str} and hsn in {item_hsn_str} and from_taxpayer_type = '{seller_df['taxpayer_type'][0]}'  and to_taxpayer_type= '{buyer_df['taxpayer_type'][0]}'"""
+
+
+    with postgres_c.begin() as connection:
+        tax_df = pd.read_sql_query(tax_item_query,con=connection) # tax_df
+    tax_df = tax_df.fillna(0)
+    if seller_df['seller_gst_region'][0]  == buyer_df['gst_region'][0] : 
+        tax_df[['cgst', 'sgst', 'igst', 'cess', 'vat', 'ad_valorem']] = 0
+    if seller_df['seller_gst_region'][0]  != buyer_df['gst_region'][0] : 
+        tax_df[['cgst', 'sgst']] = 0
+
+    item_tax_df = pd.merge(item_df, tax_df, how="left", on=["hsn","tax_cat"])
+    item_tax_df.columns = item_tax_df.columns.str.upper()
+
+    final_df = pd.merge(df3,item_tax_df,how="left",on = 'ITEM')
+    final_df=final_df.fillna(0)
+    final_df.columns = final_df.columns.str.upper()
+
+    final_df = final_df.assign(GST_RATE = lambda x: (x['SGST']+x['CGST']+x['IGST']))
+    final_df = final_df.assign(TOTAL_AMNT = lambda x: (x['UNIT_COST'] * x['QTY_EXPECTED']))
+    final_df = final_df.assign(CESS_AMNT = lambda x: ((x['CESS']/100)*x['TOTAL_AMNT']))
+    final_df = final_df.assign(ADVLRM_AMOUNT = lambda x: (x['ADVLRM_AMOUNT'] * x['QTY_EXPECTED']))
+
+    final_df['HSN_CODE']=final_df['HSN'].apply(lambda x: str(x).zfill(8))
+    final_df['HSN_CODE'] = final_df['HSN_CODE']
+    
+    final_df = final_df.assign(TAX_RATE = lambda x : x['SGST']+x['CGST']+x['IGST']+x['CESS'])
+    
+    final_df = final_df.assign(IS_SERVICE = lambda x:"Y" if len(str(x['HSN']))<=6 else "N")
+    final_df.loc[final_df['UOM'] == "Kg", "UOM"] = "KGS"
+    final_df.loc[final_df['UOM'] == "KG", "UOM"] = "KGS"
+    final_df.loc[final_df['UOM'] == "EA", "UOM"] = "NOS"
+    final_df = final_df.groupby(['HSN_CODE','BOL_NO','SHIP_DATE','SELLER_LGLNM','SELLER_GSTIN','SELLER_BILL_ADDR','SELLER_BILL_CITY','SELLER_BILL_PINCODE','BUYER_LGLNM','GSTIN','BILL_ADDR','BILL_CITY','BILL_PINCODE','TYP','SUPTYP','BUYER_POS','UOM','TAX_RATE','IS_SERVICE','CGST','SGST','IGST','PRDDESC', 'CESS','GST_RATE']).agg({'QTY_EXPECTED':'sum','TOTAL_AMNT':'sum','UNIT_COST':'sum','CESS_AMNT':'sum','ADVLRM_AMOUNT':'sum'}).reset_index()
+    
+    final_df['AssessibleValue'] = final_df['TOTAL_AMNT']
+    final_df = final_df.assign(UNIT_PRICE = lambda x: (x['TOTAL_AMNT']/x['QTY_EXPECTED']))
+    final_df = final_df.assign(TOTAL_ITEM_VALUE = lambda x: ((x['TOTAL_AMNT'])+(((x['GST_RATE'])/100)*x['TOTAL_AMNT'])+x['ADVLRM_AMOUNT']+x['CESS_AMNT']))
+    final_df['FINAL_INVOICE_VALUE'] =  final_df['TOTAL_ITEM_VALUE'].sum()
+    final_df['TOTAL_ASSESSABLE_VALUE'] =  final_df['TOTAL_AMNT'].sum()
+    final_df['TOTAL_CESS_VALUE'] =  final_df['CESS_AMNT'].sum()
+    final_df['SlNo'] = range(1,len(final_df)+1)
+    final_df['StateCesAmt'] = 0
+
+    final_df['TOTAL_ADVLRM_AMOUNT'] =  final_df['ADVLRM_AMOUNT'].sum()
+    
+    final_item_df= final_df[['SlNo', 'IS_SERVICE','HSN_CODE', 'PRDDESC','QTY_EXPECTED','UOM','UNIT_PRICE','TOTAL_AMNT','AssessibleValue', 'CGST', 'SGST','IGST', 'GST_RATE','CESS','CESS_AMNT','ADVLRM_AMOUNT','StateCesAmt','TOTAL_ITEM_VALUE']]
+    
+    final_item_df = final_item_df.assign(
+    CesNonAdvlAmt=0,              
+    OthChrg=0,                   
+    StateCesAmt=0,                
+    StateCesNonAdvlAmt=0,
+    StateCesRt=0.0,
+    disc_val=0
+)
+
+    final_item_df.rename(columns = {'SlNo':'SlNo', 'IS_SERVICE':'IsServc','HSN_CODE':'HsnCd','QTY_EXPECTED':'Qty',
+    'UOM':'Unit','UNIT_PRICE':'UnitPrice','TOTAL_AMNT':'TotAmt','AssessibleValue':'AssAmt','CGST' : 'CgstAmt', 'SGST' : 'SgstAmt', 'IGST' : 'IgstAmt','GST_RATE':'GstRt','CESS':'CesRt','CESS_AMNT':'CesAmt',
+    'PRDDESC' : 'PrdDesc', 'disc_val' : 'Discount','ADVLRM_AMOUNT':'CesNonAdvlAmt','TOTAL_ITEM_VALUE':'TotItemVal'}, inplace = True)
+
+    final_item_df=final_item_df.round(2)
+        
+    ItemList = final_item_df.to_dict('records')
+
+    ValDtls =  {
+            "AssVal": round(final_df['TOTAL_ASSESSABLE_VALUE'][0], 2),
+            "CesVal": round((final_df["TOTAL_CESS_VALUE"][0]+final_df['TOTAL_ADVLRM_AMOUNT'][0]),2),
+            "CgstVal": 0,  
+            "IgstVal": 0,
+            "OthChrg": 0,
+            "RndOffAmt": 0,
+            "SgstVal": 0,
             "StCesVal": 0,
-            "TotInvVal": round(total_inv_val, 2)
+            "TotInvVal": round(final_df['FINAL_INVOICE_VALUE'][0], 2)
         }
-        
-        EwbDtls = {
-            "TransId": str(bolno), "TransName": "", "TransMode": "ROAD",
-            "Distance": "0", "TransDocNo": "", "TransDocDt": "", "VehNo": "",
-            "VehType": "", "IsEWayBillIntegrated": "false"
+    
+    PayDtls = {}
+    
+    EwbDtls = {
+    "TransId": str(bolno),
+    "TransName": "",
+    "TransMode": "ROAD",
+    "Distance": "0",
+    "TransDocNo": "",
+    "TransDocDt": "",
+    "VehNo": "",
+    "VehType": "",
+    "IsEWayBillIntegrated": "false"
+}
+    
+    payload = {
+    "user_id": int(419287),
+    "body": {
+        "invoices": [
+        {
+            "CustDocNo": bolno,
+            "ApplicationName": "POSTMAN",
+            "TranDtls": TranDtls,
+            "DocDtls": DocDtls,
+            "SellerDtls": SellerDtls ,
+            "BuyerDtls": BuyerDtls,
+            "ItemList": ItemList,
+            "PayDtls": PayDtls,
+            "EwbDtls": EwbDtls,
+            "ValDtls": ValDtls
         }
-        
-        # 7. Final Payload Construction and Invocation
-        payload_for_supertax = {
-            "user_id": user_id,
-            "body": {
-                "invoices": [
-                    {
-                        "CustDocNo": bolno,
-                        "ApplicationName": f"{APP_NAME}",
-                        "TranDtls": {"SupTyp": "B2B", "TaxSch": "GST"},
-                        "DocDtls": DocDtls, 
-                        "SellerDtls": SellerDtls, 
-                        "BuyerDtls": BuyerDtls,
-                        "ItemList": ItemList,
-                        "PayDtls": {},
-                        "EwbDtls": EwbDtls, 
-                        "ValDtls": ValDtls
-                    }
-                ]
-            }
-        }
-        
-        # Invoke the Supertax Lambda
-        response = lambda_client.invoke(
-            FunctionName='supertax',
-            InvocationType='RequestResponse',
-            Payload=json.dumps(payload_for_supertax)
-        )
+        ]
+    }
+}
+    
+    payload = {"rawPath": "/", "body" : json.dumps(payload)}
+    
+    response = lambda_client.invoke(
+    FunctionName='supertax',          # Replace with your Lambda function name
+    InvocationType='RequestResponse', # Wait for result
+    Payload=json.dumps(payload)
+)
 
-        # Parse response
-        response_payload = json.loads(response['Payload'].read().decode('utf-8'))
-        logger.info(f"Supertax Lambda response received: {response_payload}")
+    # --- Step 4: Parse response ---
+    response_payload = json.loads(response['Payload'].read().decode('utf-8'))
 
-        return response_payload
-
-    except Exception as e:
-        logger.error(f"Error in generate_irn: {str(e)}", exc_info=True)
-        return _error_response("Failed to generate IRN", 500, str(e))
+    print(response_payload)
+    return response_payload
