@@ -100,7 +100,7 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
                                 description="Distance from previous stop in km"
                             ),
                             "timePrev": apigw.JsonSchema(
-                                type=apigw.JsonSchemaType.STRING,
+                                type=apigw.JsonSchemaType.NUMBER,
                                 description="Travel time from previous stop in readable format (e.g., '1h 30m')"
                             )
                         }
