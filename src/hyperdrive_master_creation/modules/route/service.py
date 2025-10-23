@@ -135,6 +135,8 @@ class RouteService:
         is_active = params.get("is_active")
         start_date = params.get("start_date")
         end_date = params.get("end_date")
+        source_loc = params.get("source")
+        dest_loc = params.get("destination")
 
         sort_by = params.get("sort_by")
         sort_order = params.get("sort_order")
@@ -176,22 +178,36 @@ class RouteService:
         else:
             join_sql = "" 
 
+        if source_loc or dest_loc:
+            join_sql += f" INNER JOIN {secrets.SCHEMA}.store_sequence_mast sfilter ON sfilter.route_id = rm.route_id"
+            if source_loc:
+                where.append("sfilter.loc = :source_loc AND sfilter.sequence_order = 1")
+                query_params["source_loc"] = source_loc
+            if dest_loc:
+                where.append(f"""
+                    sfilter.loc = :dest_loc AND sfilter.sequence_order = (
+                        SELECT MAX(sequence_order) FROM {secrets.SCHEMA}.store_sequence_mast s2
+                        WHERE s2.route_id = rm.route_id
+                    )
+                """)
+                query_params["dest_loc"] = dest_loc
+
         where_sql = " AND ".join(where)
         query_params.update({"limit": limit, "offset": offset})
 
         q = text(f"""
-            SELECT route_id, route_name, est_km, toll_cost::float, frequency, 
+            SELECT rm.route_id, route_name, est_km, toll_cost::float, frequency, 
                 rm.effective_from::varchar, rm.effective_to::varchar,
                 rm.is_active, rm.created_at::varchar, rm.updated_at::varchar,
                 rm.updated_by, rm.contract_id, rm.freight_method, est_time
             FROM {secrets.SCHEMA}.route_mast rm
-            WHERE {where_sql}
             {join_sql}
+            WHERE {where_sql}
             ORDER BY {order_sql}
             LIMIT :limit OFFSET :offset
         """)
 
-        c = text(f"SELECT COUNT(*) AS c FROM {secrets.SCHEMA}.route_mast {join_sql} WHERE {where_sql}")
+        c = text(f"SELECT COUNT(*) AS c FROM {secrets.SCHEMA}.route_mast rm {join_sql} WHERE {where_sql}")
         total = self.c.execute(c, query_params).scalar() or 0
         rows = self.c.execute(q, query_params).mappings().all()
 
@@ -227,6 +243,7 @@ class RouteService:
         result = {"routeList": route_list, "count": int(total)}
         return result, "success", 200
 
+    
     def update(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         route_id = payload.get("route_id")
 
