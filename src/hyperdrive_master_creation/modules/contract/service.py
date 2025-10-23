@@ -7,11 +7,7 @@ from sqlalchemy.engine import Row, Connection
 from sqlalchemy.exc import IntegrityError
 from datetime import datetime
 from app_config.secrets import secrets
-<<<<<<< HEAD
-from utils.helper import snake_to_camel_case, camel_to_snake_case, push_file_from_a_to_b, pre_signed_post, get_content_type_from_s3
-=======
 from utils.helper import snake_to_camel_case, camel_to_snake_case, push_file_from_a_to_b, pre_signed_post, get_content_type_from_s3, invoke_docuverse_api
->>>>>>> uat
 import boto3
 import json
 class ContractNotFound(Exception):
@@ -55,51 +51,8 @@ class ContractService:
             row = self.c.execute(sql, payload).mappings().first()
             self.c.commit()
             contract = {snake_to_camel_case(k): v for k, v in row.items()} if row else {}
-<<<<<<< HEAD
-            lambda_ = boto3.client("lambda")
-            fn_arn = "docuverse_uat_v2" 
-
-            doc_payload = {
-                "ownerId": 381260,
-                "orbitTag": "Legal and Compliance",
-                "subOrbitTag": "Agreement",
-                "visibility": "private",
-                # "tags": [],
-                "source": "hyperdrive",
-                "uploadedFileName": s3_file_name,
-                "docName": s3_file_name.rsplit('.', 1)[0],
-                # "expiryDate": "2025-10-16",
-                "docFormat":  s3_file_name.split('.')[-1]
-
-            }
-            print(doc_payload, "Payload")
-
-            payload = {
-                "version": "2.0",
-                "routeKey": "$default",
-                "rawPath": "/uploadDocument",
-                "headers": {"content-type": "application/json"},
-                "requestContext": {"http": {"method": "POST"}},
-                "body": json.dumps(doc_payload),
-                "isBase64Encoded": False,
-            }
-
-            response = lambda_.invoke(
-                FunctionName=fn_arn,
-                InvocationType="RequestResponse", 
-                Payload=json.dumps(payload).encode("utf-8"),
-            )
-            payload_bytes = response["Payload"].read()
-            payload_str = payload_bytes.decode("utf-8")
-
-            try:
-                payload = json.loads(payload_str)
-            except json.JSONDecodeError:
-                payload = payload_str    
-=======
             payload_res = invoke_docuverse_api(s3_file_name)
             print("🐍 File: contract/handler.py | Line: 216 | pre_signed_post ~ payload",payload_res)
->>>>>>> uat
             
             if payload_res.get("statusCode") == 200:
                 doc_id = payload_res.get("body").get("result").get("doc_id")[0]
