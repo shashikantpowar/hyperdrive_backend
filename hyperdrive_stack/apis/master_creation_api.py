@@ -118,6 +118,8 @@ class MasterCreationApi(Construct):
                 "method.request.querystring.endDate": False,
                 "method.request.querystring.sortBy": False,
                 "method.request.querystring.sortOrder": False
+                "method.request.querystring.source": False
+                "method.request.querystring.destination": False
             },
             method_responses=method_response
         )        
