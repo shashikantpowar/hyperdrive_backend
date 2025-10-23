@@ -193,6 +193,7 @@ class RouteService:
                 query_params["dest_loc"] = dest_loc
 
         where_sql = " AND ".join(where)
+        offset = (int(offset) - 1) * limit
         query_params.update({"limit": limit, "offset": offset})
 
         q = text(f"""
