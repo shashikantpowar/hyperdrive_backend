@@ -184,9 +184,6 @@ def get_content_type_from_s3(bucket: str, key: str) -> str:
         return head.get("ContentType", "application/octet-stream")
     except Exception as e:
         print(f"⚠️ Could not fetch content type for {bucket}/{key}: {e}")
-<<<<<<< HEAD
-        return "application/octet-stream"
-=======
         return "application/octet-stream"
     
 
@@ -234,4 +231,3 @@ def invoke_docuverse_api(s3_file_name):
         payload = payload_str    
     
     return payload
->>>>>>> uat
