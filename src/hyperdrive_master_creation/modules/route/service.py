@@ -137,6 +137,7 @@ class RouteService:
         end_date = params.get("end_date")
         source_loc = params.get("source")
         dest_loc = params.get("destination")
+        frequency = params.get("frequency")
 
         sort_by = params.get("sort_by")
         sort_order = params.get("sort_order")
@@ -192,7 +193,19 @@ class RouteService:
                 """)
                 query_params["dest_loc"] = dest_loc
 
+        if frequency:
+            freq_list = [f.strip() for f in frequency.split(",") if f.strip()]
+            print("🐍 File: route/service.py | Line: 198 | list ~ freq_list",freq_list)
+            if freq_list:
+                freq_conditions = []
+                for i, f in enumerate(freq_list):
+                    freq_conditions.append(f"(rm.frequency ILIKE :freq_{i} OR rm.frequency::text ILIKE :freq_json_{i})")
+                    query_params[f"freq_{i}"] = f"%{f}%"
+                    query_params[f"freq_json_{i}"] = f"%{json.dumps(f)}%"
+                where.append("(" + " OR ".join(freq_conditions) + ")")
+
         where_sql = " AND ".join(where)
+        offset = (int(offset) - 1) * limit
         query_params.update({"limit": limit, "offset": offset})
 
         q = text(f"""
