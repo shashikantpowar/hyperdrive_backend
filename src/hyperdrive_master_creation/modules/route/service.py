@@ -326,11 +326,11 @@ class RouteService:
 
         if "route_name" in payload:
             update_fields.append("route_name = :route_name")
-            params["route_name"] = payload["routeName"]
+            params["route_name"] = payload["route_name"]
 
         if "toll_cost" in payload:
             update_fields.append("toll_cost = :toll_cost")
-            params["toll_cost"] = payload["tollCost"]
+            params["toll_cost"] = payload["toll_cost"]
 
         if "frequency" in payload:
             update_fields.append("frequency = :frequency")
@@ -338,15 +338,15 @@ class RouteService:
 
         if "start_date" in payload:
             update_fields.append("effective_from = :effective_from")
-            params["effective_from"] = payload["startDate"]
+            params["effective_from"] = payload["start_date"]
 
         if "end_date" in payload:
             update_fields.append("effective_to = :effective_to")
-            params["effective_to"] = payload["endDate"]
+            params["effective_to"] = payload["end_date"]
 
         if "is_active" in payload:
             update_fields.append("is_active = :is_active")
-            params["is_active"] = payload["isActive"]
+            params["is_active"] = payload["is_active"]
 
         if source_loc:
             update_fields.append("source_loc = :source_loc")

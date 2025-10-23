@@ -45,7 +45,8 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
                 "effectiveTo": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, format="date"),
                 "isActive": apigw.JsonSchema(type=apigw.JsonSchemaType.BOOLEAN),
                 "contractName": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
-                "dcCity": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING)
+                "dcCity": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "s3FileName": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING)
             }
         )
     )
@@ -99,7 +100,7 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
                                 description="Distance from previous stop in km"
                             ),
                             "timePrev": apigw.JsonSchema(
-                                type=apigw.JsonSchemaType.STRING,
+                                type=apigw.JsonSchemaType.NUMBER,
                                 description="Travel time from previous stop in readable format (e.g., '1h 30m')"
                             )
                         }
@@ -211,7 +212,8 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
                 "effectiveFrom": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, format="date"),
                 "effectiveTo": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, format="date"),
                 "priFleetId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
-                "secFleetId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER)
+                "secFleetId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "s3FileName": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING)
             }
         )
     )
@@ -237,7 +239,8 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
                 "effectiveFrom": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, format="date"),
                 "effectiveTo": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, format="date"),
                 "priFleetId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
-                "secFleetId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER)
+                "secFleetId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "s3FileName": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING)
             }
         )
     )
@@ -266,7 +269,11 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
                 "isGpsEnabled": apigw.JsonSchema(type=apigw.JsonSchemaType.BOOLEAN),
                 "manufacYear": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
                 "regDate": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, format="date"),
+<<<<<<< HEAD
                 "rcDocId": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+=======
+                "s3FileName": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING)
+>>>>>>> uat
             }
         )
     )   
@@ -292,7 +299,8 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
                 "isGpsEnabled": apigw.JsonSchema(type=apigw.JsonSchemaType.BOOLEAN),
                 "manufacYear": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
                 "regDate": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, format="date"),
-                "isActive": apigw.JsonSchema(type=apigw.JsonSchemaType.BOOLEAN)
+                "isActive": apigw.JsonSchema(type=apigw.JsonSchemaType.BOOLEAN),
+                "s3FileName": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING)
             }
         )
     )     

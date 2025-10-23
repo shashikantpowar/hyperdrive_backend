@@ -1,5 +1,5 @@
 from sqlalchemy import text
-from utils.helper import snake_to_camel_case, camel_to_snake_case
+from utils.helper import snake_to_camel_case, camel_to_snake_case,  push_file_from_a_to_b, pre_signed_post, get_content_type_from_s3, invoke_docuverse_api
 from app_config.secrets import secrets
 import json
 
@@ -15,13 +15,26 @@ class RateService:
 
     def create(self, payload):
         payload["updated_by"] = str(self.owner_user_id)
+        s3_file_name = payload.get("s3_file_name")
+        source_bucket = secrets.HYPERDRIVE_BUCKET
+        source_key = f"hyperdrive_uat/master/{s3_file_name}"
+        content_type = get_content_type_from_s3(source_bucket, source_key)
+        print("🧾 Content type detected:", content_type)
+        dest_post_data = pre_signed_post(payload={"key": s3_file_name, "content_type": content_type})
+        try:
+            upload_result = push_file_from_a_to_b(source_bucket, source_key, dest_post_data)
+        except Exception as e:
+            print(f"🚨 File push failed: {e}")
+            raise Exception("Upload to destination bucket failed; aborting contract creation.")        
+
+
         sql = text(f"""
             INSERT INTO {secrets.SCHEMA}.rate_mast
                 (contract_id, vehicle_type_primary, vehicle_type_alternate,
                  payload_capacity_min, payload_capacity_max, trip_rate,
                  trip_rate_route_id, per_km_rate, min_guarantee_km, mg_amount,
                  waiting_charge_per_hour, effective_from, effective_to,
-                 pri_fleet_id, sec_fleet_id, doc_id, updated_by)
+                 pri_fleet_id, sec_fleet_id, updated_by)
             VALUES
                 (:contract_id, :vehicle_type_primary, :vehicle_type_alternate,
                  :payload_capacity_min, :payload_capacity_max, :trip_rate,
@@ -29,7 +42,7 @@ class RateService:
                  :waiting_charge_per_hour, :effective_from, :effective_to,
                  :pri_fleet_id, :sec_fleet_id, :doc_id, :updated_by)
             RETURNING rate_id, contract_id, vehicle_type_primary,
-                      trip_rate, per_km_rate, doc_id, effective_from::varchar, effective_to::varchar,
+                      trip_rate, per_km_rate, effective_from::varchar, effective_to::varchar,
                       created_at::varchar, updated_at::varchar
         """)
 
@@ -50,15 +63,33 @@ class RateService:
             "pri_fleet_id": payload.get("pri_fleet_id"),
             "sec_fleet_id": payload.get("sec_fleet_id"),
             "updated_by": payload["updated_by"],
-            "doc_id": payload.get("doc_id"),
         }).mappings().first()
 
         if not row:
             raise RateNotFound("Failed to create rate entry.")
 
         self.c.commit()
-        return {snake_to_camel_case(k): v for k, v in row.items()}, 200
-    
+        rate_result = {snake_to_camel_case(k): v for k, v in row.items()}
+
+        payload_res = invoke_docuverse_api(s3_file_name)
+        print("🐍 File: contract/handler.py | Line: 216 | pre_signed_post ~ payload",payload_res)
+        
+        if payload_res.get("statusCode") == 200:
+            doc_id = payload_res.get("body").get("result").get("doc_id")[0]
+        else:
+            doc_id = None
+
+        upd_q = text(f"""
+            UPDATE {secrets.SCHEMA}.fleet_mast
+            SET doc_id = :doc_id
+            WHERE rate_id = :rate_id
+        """)
+        self.c.execute(upd_q, {"doc_id": doc_id, "rate_id": rate_result.get("rateId")})
+        self.c.commit()
+        rate_result["docId"] = doc_id
+
+        return rate_result, 200
+        
     def update(self, payload):
         rate_id = payload.get("rate_id")
         if not rate_id:
@@ -66,27 +97,78 @@ class RateService:
 
         payload["updated_by"] = str(self.owner_user_id)
 
-        excluded = {"rate_id", "created_at"}
+        excluded = {"rate_id", "created_at", "s3_file_name"}
         update_fields = [f"{k} = :{k}" for k in payload.keys() if k not in excluded]
 
-        if not update_fields:
+        if not update_fields and not payload.get("s3_file_name"):
             raise Exception("No fields provided for update.")
 
-        sql = text(f"""
-            UPDATE {secrets.SCHEMA}.rate_mast
-            SET {', '.join(update_fields)}, updated_at = NOW()
-            WHERE rate_id = :rate_id
-            RETURNING rate_id, contract_id, vehicle_type_primary, vehicle_type_alternate,
-                      trip_rate, per_km_rate, mg_amount, waiting_charge_per_hour,
-                      pri_fleet_id, sec_fleet_id, doc_id, updated_at::varchar
-        """)
+        try:
+            if update_fields:
+                sql = text(f"""
+                    UPDATE {secrets.SCHEMA}.rate_mast
+                    SET {', '.join(update_fields)}, updated_at = NOW()
+                    WHERE rate_id = :rate_id
+                    RETURNING rate_id, contract_id, vehicle_type_primary, vehicle_type_alternate,
+                            trip_rate, per_km_rate, mg_amount, waiting_charge_per_hour,
+                            pri_fleet_id, sec_fleet_id, doc_id, updated_at::varchar
+                """)
+                row = self.c.execute(sql, payload).mappings().first()
+                if not row:
+                    raise RateNotFound(f"Rate ID {rate_id} not found.")
+                self.c.commit()
+                rate = {snake_to_camel_case(k): v for k, v in row.items()}
+            else:
+                rate = {"rateId": rate_id}
 
-        row = self.c.execute(sql, payload).mappings().first()
-        if not row:
-            raise RateNotFound(f"Rate ID {rate_id} not found.")
+            s3_file_name = payload.get("s3_file_name")
+            if s3_file_name:
+                print(f"📄 File received for rate update: {s3_file_name}")
 
-        self.c.commit()
-        return {snake_to_camel_case(k): v for k, v in row.items()}, 200
+                source_bucket = secrets.HYPERDRIVE_BUCKET
+                source_key = f"hyperdrive_uat/master/{s3_file_name}"
+
+                # Get file content type
+                content_type = get_content_type_from_s3(source_bucket, source_key)
+                print("🧾 Content type detected:", content_type)
+
+                # Generate presigned POST for destination bucket
+                dest_post_data = pre_signed_post(payload={"key": s3_file_name, "content_type": content_type})
+
+                try:
+                    upload_result = push_file_from_a_to_b(source_bucket, source_key, dest_post_data)
+                    print("✅ File successfully pushed to destination bucket.")
+                except Exception as e:
+                    print(f"🚨 File push failed: {e}")
+                    raise Exception("Upload to destination bucket failed; aborting rate update.")
+
+                payload_res = invoke_docuverse_api(s3_file_name)
+                print("🐍 File: rate/service.py | update | invoke_docuverse_api response:", payload_res)
+
+                if payload_res.get("statusCode") == 200:
+                    doc_id = payload_res.get("body", {}).get("result", {}).get("doc_id", [None])[0]
+                    print(f"📎 Received doc_id from Docuverse: {doc_id}")
+
+                    upd_q = text(f"""
+                        UPDATE {secrets.SCHEMA}.rate_mast
+                        SET doc_id = :doc_id, updated_at = NOW()
+                        WHERE rate_id = :rate_id
+                    """)
+                    self.c.execute(upd_q, {"doc_id": doc_id, "rate_id": rate_id})
+                    self.c.commit()
+
+                    rate["docId"] = doc_id
+                else:
+                    print("⚠️ Docuverse registration failed; doc_id not updated.")
+                    rate["docId"] = None
+
+            return rate, 200
+
+        except Exception as e:
+            self.c.rollback()
+            print("❌ Exception during rate update:", e)
+            raise
+
 
     def list(self, params, limit=10, offset=1, search=""):
         where = ["1=1"]

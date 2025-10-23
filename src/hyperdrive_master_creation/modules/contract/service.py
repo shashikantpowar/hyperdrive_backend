@@ -7,7 +7,11 @@ from sqlalchemy.engine import Row, Connection
 from sqlalchemy.exc import IntegrityError
 from datetime import datetime
 from app_config.secrets import secrets
+<<<<<<< HEAD
 from utils.helper import snake_to_camel_case, camel_to_snake_case, push_file_from_a_to_b, pre_signed_post, get_content_type_from_s3
+=======
+from utils.helper import snake_to_camel_case, camel_to_snake_case, push_file_from_a_to_b, pre_signed_post, get_content_type_from_s3, invoke_docuverse_api
+>>>>>>> uat
 import boto3
 import json
 class ContractNotFound(Exception):
@@ -51,6 +55,7 @@ class ContractService:
             row = self.c.execute(sql, payload).mappings().first()
             self.c.commit()
             contract = {snake_to_camel_case(k): v for k, v in row.items()} if row else {}
+<<<<<<< HEAD
             lambda_ = boto3.client("lambda")
             fn_arn = "docuverse_uat_v2" 
 
@@ -91,10 +96,13 @@ class ContractService:
                 payload = json.loads(payload_str)
             except json.JSONDecodeError:
                 payload = payload_str    
+=======
+            payload_res = invoke_docuverse_api(s3_file_name)
+            print("🐍 File: contract/handler.py | Line: 216 | pre_signed_post ~ payload",payload_res)
+>>>>>>> uat
             
-            print("🐍 File: contract/handler.py | Line: 216 | pre_signed_post ~ payload",payload)
-            if payload.get("statusCode") == 200:
-                doc_id = payload.get("body").get("result").get("doc_id")[0]
+            if payload_res.get("statusCode") == 200:
+                doc_id = payload_res.get("body").get("result").get("doc_id")[0]
             else:
                 doc_id = None
 
@@ -208,6 +216,8 @@ class ContractService:
 
 
     def update(self, contract_id: int, body: Dict[str, Any]) -> Dict[str, Any]:
+        body["updated_by"] = str(self.owner_user_id)
+
         fields = {
             "vendor_id": body.get("vendor_id"),
             "freight_method": (body.get("freight_method") or "").upper() if body.get("freight_method") else None,
@@ -216,21 +226,20 @@ class ContractService:
             "effective_to": body.get("effective_to"),
             "is_active": body.get("is_active"),
             "contract_name": body.get("contract_name"),
-            "dc_city": body.get("dc_city")
+            "dc_city": body.get("dc_city"),
         }
 
-        # Build dynamic SET
-        set_parts = []
-        params = {"id": contract_id}
+        set_parts, params = [], {"id": contract_id, "updated_by": body["updated_by"]}
         for col, val in fields.items():
             if val is not None:
                 set_parts.append(f"{col} = :{col}")
                 params[col] = val
-        if not set_parts:
-            # nothing to update
+
+        if not set_parts and not body.get("s3_file_name"):
             return self.get(contract_id)
 
         set_parts.append("updated_at = NOW()")
+        set_parts.append("updated_by = :updated_by")
         set_sql = ", ".join(set_parts)
 
         try:
@@ -243,16 +252,69 @@ class ContractService:
                         is_active, dc_city, created_at::varchar, updated_at::varchar
             """)
             row = self.c.execute(sql, params).mappings().first()
+            if not row:
+                raise ContractNotFound(f"Contract ID {contract_id} not found.")
+
+            contract = {snake_to_camel_case(k): v for k, v in row.items()}
+
+            s3_file_name = body.get("s3_file_name")
+            if s3_file_name:
+                print(f"📂 File received for contract update: {s3_file_name}")
+                source_bucket = secrets.HYPERDRIVE_BUCKET
+                source_key = f"hyperdrive_uat/master/{s3_file_name}"
+
+                # Detect content type
+                content_type = get_content_type_from_s3(source_bucket, source_key)
+                print("🧾 Content type detected:", content_type)
+
+                # Generate presigned POST
+                dest_post_data = pre_signed_post(payload={"key": s3_file_name, "content_type": content_type})
+                try:
+                    push_file_from_a_to_b(source_bucket, source_key, dest_post_data)
+                    print("✅ File successfully pushed to destination bucket.")
+                except Exception as e:
+                    self.c.rollback()
+                    print(f"🚨 File push failed: {e}")
+                    raise Exception("Upload to destination bucket failed; transaction rolled back.")
+
+                payload_res = invoke_docuverse_api(s3_file_name)
+                print("🐍 File: contract/service.py | update | Docuverse response:", payload_res)
+
+                try:
+                    body_data = payload_res.get("body")
+                    if isinstance(body_data, str):
+                        body_data = json.loads(body_data)
+                    doc_id = body_data.get("result", {}).get("doc_id", [None])[0]
+                except Exception:
+                    doc_id = None
+
+                if payload_res.get("statusCode") == 200 and doc_id:
+                    upd_q = text(f"""
+                        UPDATE {secrets.SCHEMA}.contract_mast
+                        SET doc_id = :doc_id, updated_at = NOW(), updated_by = :updated_by
+                        WHERE contract_id = :contract_id
+                    """)
+                    self.c.execute(upd_q, {
+                        "doc_id": doc_id,
+                        "contract_id": contract_id,
+                        "updated_by": body["updated_by"]
+                    })
+                    contract["docId"] = doc_id
+                    print(f"📄 Updated contract {contract_id} with new doc_id {doc_id}")
+                else:
+                    print("⚠️ Docuverse registration failed; skipping doc_id update.")
+                    contract["docId"] = None
+
+            # Commit once at the end (ensures atomicity)
             self.c.commit()
+            return contract, 200
+
         except IntegrityError as e:
             self.c.rollback()
             if 'uniq_vendor_freight_dc_active_contract' in str(e.orig):
                 return None, 409
-            else:
-                raise
-        if not row:
-            raise ContractNotFound()
-        
-        contract_list = {snake_to_camel_case(k): v for k, v in dict(row).items()}
-        return contract_list, 200
-
+            raise
+        except Exception as e:
+            self.c.rollback()
+            print("❌ Exception during contract update:", e)
+            raise
