@@ -170,3 +170,14 @@ class TripsApi(Construct):
             request_models={"application/json": update_trip_status_model},
             method_responses=method_response
         )
+
+        irn_generation_resource = trips_resource.add_resource("irn_generation")
+        irn_generation_resource.add_method(
+            "GET",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            request_parameters={
+                "method.request.querystring.bolNo": True
+            },
+            method_responses=method_response
+        )

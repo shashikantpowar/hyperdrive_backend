@@ -15,6 +15,7 @@ import get_trips
 import generate_s3_urls
 import location_apis
 import ad_hoc_trips
+import irn_generation
 
 
 # Setup logger
@@ -277,6 +278,11 @@ def main(event, context):
             payload = get_payload(event)
             validate(event=payload, schema=schemas.UPDATE_TRIP_STATUS)
             return get_trips.update_trip_status(event)
+
+        if raw_path == '/v1/trips/irn_generation':
+            payload = get_payload(event)
+            validate(event=payload, schema=schemas.IRN_GENERATION)
+            return irn_generation.irn_generation(event)
 
         else:
             return response(404, "Endpoint not found", "error")
