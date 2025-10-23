@@ -54,73 +54,6 @@ class FleetService:
     def create(self, payload):
         payload["updated_by"] = str(self.owner_user_id)
         rc_doc_id = payload.get("rc_doc_id")
-<<<<<<< HEAD
-
-        # if rc_doc_id:
-        #     try:
-        #         lambda_payload = {
-        #             "version": "2.0",
-        #             "routeKey": "$default",
-        #             "rawPath": "/getPreSignedGetUrl",
-        #             "headers": {"content-type": "application/json"},
-        #             "requestContext": {"http": {"method": "POST"}},
-        #             "body": json.dumps({"docId": rc_doc_id, "contentType": "image/jpeg"}),
-        #             "isBase64Encoded": False,
-        #         }
-
-        #         response = self.lambda_client.invoke(
-        #             FunctionName="docuverse_uat_v2",
-        #             InvocationType="RequestResponse",
-        #             Payload=json.dumps(lambda_payload).encode("utf-8"),
-        #         )
-
-        #         payload_bytes = response["Payload"].read()
-        #         payload_str = payload_bytes.decode("utf-8")
-        #         url_response = json.loads(payload_str)
-
-        #         presigned_url = None
-        #         if (
-        #             isinstance(url_response, dict)
-        #             and url_response.get("statusCode") == 200
-        #         ):
-        #             presigned_url = (
-        #                 url_response.get("body", {}).get("result")
-        #                 if isinstance(url_response.get("body"), dict)
-        #                 else None
-        #             )
-
-        #         if presigned_url:
-        #             image_url = presigned_url.get("docUrl")
-        #             gemini_api_key = secrets.GOOGLE_API_KEY
-        #             rc_id_number = extract_rc_id_from_gemini(image_url, gemini_api_key)
-        #             print("🪪 Extracted RC ID:", rc_id_number)
-        #     except Exception as e:
-        #         print("⚠️ RC OCR Extraction Failed:", e)
-        #         rc_id_number = None
-        #         raise e
-        # if rc_id_number:
-        #     print("🐍 File: fleet/service.py | Line: 100 | create ~ rc_id_number",rc_id_number)
-        #     vehicle_data = self.get_vehicle_details(rc_id_number)
-        # else:
-        #     raise FleetNotExtracted("Failed to extract RC number.")
-        
-        # if vehicle_data:
-        #     payload["vehicle_num"] = vehicle_data.get("rc_number")
-        #     payload["vehicle_type"] = (
-        #         vehicle_data.get("vehicle_category_description")
-        #         or vehicle_data.get("maker_model")
-        #     )
-        #     manuf_date = vehicle_data.get("manufacturing_date_formatted")
-        #     if manuf_date:
-        #         try:
-        #             payload["manufac_year"] = int(manuf_date[:4])
-        #         except ValueError:
-        #             payload["manufac_year"] = None
-        #     payload["reg_date"] = vehicle_data.get("registration_date")
-        # else:
-        #     raise FleetNotExtracted("Failed to extract vehicle details.")
-        
-=======
         s3_file_name = payload.get("s3_file_name")
         source_bucket = secrets.HYPERDRIVE_BUCKET
         source_key = f"hyperdrive_uat/master/{s3_file_name}"
@@ -133,7 +66,6 @@ class FleetService:
             print(f"🚨 File push failed: {e}")
             raise Exception("Upload to destination bucket failed; aborting contract creation.")        
 
->>>>>>> uat
         sql = text(f"""
             INSERT INTO {secrets.SCHEMA}.fleet_mast
                 (vehicle_num, vendor_id, vehicle_type, payload_wt, payload_vol,
@@ -156,8 +88,6 @@ class FleetService:
 
         self.c.commit()
         result = {snake_to_camel_case(k): v for k, v in row.items()}
-<<<<<<< HEAD
-=======
 
         payload_res = invoke_docuverse_api(s3_file_name)
         print("🐍 File: contract/handler.py | Line: 216 | pre_signed_post ~ payload",payload_res)
@@ -176,7 +106,6 @@ class FleetService:
         self.c.commit()
         result["docId"] = doc_id
 
->>>>>>> uat
         return result, 200        
 
 
@@ -193,17 +122,6 @@ class FleetService:
         if not update_fields and not payload.get("s3_file_name"):
             raise Exception("No fields provided for update.")
 
-<<<<<<< HEAD
-        sql = text(f"""
-            UPDATE {secrets.SCHEMA}.fleet_mast
-            SET {', '.join(update_fields)}, updated_at = NOW()
-            WHERE fleet_id = :fleet_id
-            RETURNING fleet_id, vehicle_num, vehicle_type,
-                      payload_wt, payload_vol, is_gps_enabled,
-                      rc_doc_id,
-                      updated_at::varchar
-        """)
-=======
         try:
             if update_fields:
                 sql = text(f"""
@@ -221,7 +139,6 @@ class FleetService:
                 fleet = {snake_to_camel_case(k): v for k, v in row.items()}
             else:
                 fleet = {"fleetId": fleet_id}
->>>>>>> uat
 
             s3_file_name = payload.get("s3_file_name")
             if s3_file_name:
