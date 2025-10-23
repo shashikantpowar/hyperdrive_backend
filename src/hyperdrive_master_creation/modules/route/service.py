@@ -146,10 +146,7 @@ class RouteService:
         if sort_by and sort_order:
             order_sql = f"{camel_to_snake_case(sort_by)} {sort_order}"
         else:
-            order_sql = "created_at DESC"
-
-        inner_order = f"rm.route_id, rm.created_at DESC"
-        outer_order = order_sql or "created_at DESC"
+            order_sql = "created_at desc"
 
         # --- Filters ---
         if contract_id:
@@ -176,41 +173,62 @@ class RouteService:
             where.append("rm.route_name ILIKE :search")
             query_params["search"] = f"%{search}%"
 
-        # --- Joins ---
-        join_sql = ""
+        # --- Contract / Freight Method Join ---
         if freight_method:
-            join_sql += f" INNER JOIN {secrets.SCHEMA}.contract_mast cm ON cm.contract_id = rm.contract_id"
+            join_sql = f"INNER JOIN {secrets.SCHEMA}.contract_mast cm ON cm.contract_id = rm.contract_id"
             where.append("cm.freight_method = :freight_method")
             query_params["freight_method"] = freight_method
+        else:
+            join_sql = ""
 
-        # --- Stop-related filters ---
-        stop_conditions = []
-        needs_stop_join = bool(source_loc or dest_loc or stop_id)
-        if needs_stop_join:
+        # --- Stop / Source / Destination Filters ---
+        if source_loc or dest_loc or stop_id:
             join_sql += f" INNER JOIN {secrets.SCHEMA}.store_sequence_mast sfilter ON sfilter.route_id = rm.route_id"
 
-            if source_loc:
-                stop_conditions.append("(sfilter.loc = :source_loc AND sfilter.sequence_order = 1)")
+            if source_loc and dest_loc:
+                # Must match both first and last stop
+                where.append(f"""
+                    EXISTS (
+                        SELECT 1 FROM {secrets.SCHEMA}.store_sequence_mast s1
+                        WHERE s1.route_id = rm.route_id
+                        AND s1.loc = :source_loc
+                        AND s1.sequence_order = 1
+                    )
+                    AND EXISTS (
+                        SELECT 1 FROM {secrets.SCHEMA}.store_sequence_mast s2
+                        WHERE s2.route_id = rm.route_id
+                        AND s2.loc = :dest_loc
+                        AND s2.sequence_order = (
+                            SELECT MAX(sequence_order)
+                            FROM {secrets.SCHEMA}.store_sequence_mast s3
+                            WHERE s3.route_id = rm.route_id
+                        )
+                    )
+                """)
+                query_params.update({
+                    "source_loc": source_loc,
+                    "dest_loc": dest_loc
+                })
+
+            elif source_loc:
+                where.append("(sfilter.loc = :source_loc AND sfilter.sequence_order = 1)")
                 query_params["source_loc"] = source_loc
 
-            if dest_loc:
-                stop_conditions.append(f"""
+            elif dest_loc:
+                where.append(f"""
                     (sfilter.loc = :dest_loc AND sfilter.sequence_order = (
-                        SELECT MAX(sequence_order) 
+                        SELECT MAX(sequence_order)
                         FROM {secrets.SCHEMA}.store_sequence_mast s2
                         WHERE s2.route_id = rm.route_id
                     ))
                 """)
                 query_params["dest_loc"] = dest_loc
 
-            if stop_id:
-                stop_conditions.append("sfilter.loc = :stop_id")
+            elif stop_id:
+                where.append("sfilter.loc = :stop_id")
                 query_params["stop_id"] = stop_id
 
-            if stop_conditions:
-                where.append("(" + " OR ".join(stop_conditions) + ")")
-
-        # --- Frequency filter ---
+        # --- Frequency Filter (AND condition) ---
         if frequency:
             freq_list = [f.strip() for f in frequency.split(",") if f.strip()]
             if freq_list:
@@ -221,17 +239,21 @@ class RouteService:
                     )
                     query_params[f"freq_{i}"] = f"%{f}%"
                     query_params[f"freq_json_{i}"] = f"%{json.dumps(f)}%"
-                where.append("(" + " OR ".join(freq_conditions) + ")")
+                # Use AND between all frequency filters
+                where.append("(" + " AND ".join(freq_conditions) + ")")
 
         where_sql = " AND ".join(where)
         offset = (int(offset) - 1) * limit
         query_params.update({"limit": limit, "offset": offset})
 
-        # --- Query with DISTINCT ON to avoid duplicates ---
+        # --- DISTINCT ON Logic ---
+        inner_order = "rm.route_id, rm.created_at DESC"
+        outer_order = order_sql or "created_at desc"
+
         q = text(f"""
             SELECT * FROM (
                 SELECT DISTINCT ON (rm.route_id)
-                    rm.route_id, rm.route_name, est_km, toll_cost::float, frequency, 
+                    rm.route_id, rm.route_name, est_km, toll_cost::float, frequency,
                     rm.effective_from::varchar, rm.effective_to::varchar,
                     rm.is_active, rm.created_at::varchar, rm.updated_at::varchar,
                     rm.updated_by, rm.contract_id, rm.freight_method, est_time
@@ -244,12 +266,8 @@ class RouteService:
             LIMIT :limit OFFSET :offset
         """)
 
-        print("🐍 SQL Query:", q)
-        print("🐍 Query Params:", query_params)
-
-        # --- Total count (distinct route IDs only) ---
         c = text(f"""
-            SELECT COUNT(DISTINCT rm.route_id)
+            SELECT COUNT(DISTINCT rm.route_id) AS c
             FROM {secrets.SCHEMA}.route_mast rm
             {join_sql}
             WHERE {where_sql}
@@ -258,12 +276,12 @@ class RouteService:
         total = self.c.execute(c, query_params).scalar() or 0
         rows = self.c.execute(q, query_params).mappings().all()
 
-        # --- Transform and enrich result ---
+        # --- Format Results ---
         route_list = []
         for row in rows:
             record = {snake_to_camel_case(k): v for k, v in dict(row).items()}
 
-            # Parse frequency JSON safely
+            # Parse frequency array if stored as JSON
             freq_value = record.get("frequency")
             if isinstance(freq_value, str):
                 try:
@@ -271,7 +289,7 @@ class RouteService:
                 except json.JSONDecodeError:
                     record["frequency"] = [freq_value]
 
-            # Fetch stops
+            # Fetch stops for each route
             stops_q = text(f"""
                 SELECT s.loc, l.loc_name AS name, l.latitude, l.longitude, s.sequence_order AS order
                 FROM {secrets.SCHEMA}.store_sequence_mast s
@@ -288,12 +306,12 @@ class RouteService:
             record["totalStops"] = len(stops)
             record["firstStop"] = stops[0]["loc"] if stops else None
             record["lastStop"] = stops[-1]["loc"] if stops else None
+
             route_list.append(record)
 
         result = {"routeList": route_list, "count": int(total)}
         return result, "success", 200
 
-    
     def update(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         route_id = payload.get("route_id")
 
