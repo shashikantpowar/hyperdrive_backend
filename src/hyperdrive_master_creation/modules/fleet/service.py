@@ -52,87 +52,126 @@ class FleetService:
             print(f"❌ Network or connection error: {e}")
             return None
 
-
     def create(self, payload):
+        """
+        Create new Fleet entry and push RC file to destination bucket.
+        Expected payload:
+        {
+            "vehicle_num": "MH12AB1234",
+            "vendor_id": 1001,
+            "vehicle_type": "TRUCK 12T",
+            "payload_wt": 10.5,
+            "payload_vol": 18.0,
+            "length_ft": 20,
+            "width_ft": 8,
+            "height_ft": 7,
+            "volume_cft": 1120,
+            "km_type": "PER_KM" | "PER_TRIP",
+            "gps_provider": "MapMyIndia",
+            "gps_device_number": "M12345",
+            "is_gps_enabled": true,
+            "s3_file_name": "RC_MH12AB1234.jpg",
+            "vehicle_category_description": "Light Goods Vehicle",
+            "permit_number": "PN123456",
+            "permit_valid_upto": "2026-05-31",
+            "pucc_upto": "2025-08-12",
+            "insurance_upto": "2025-09-15",
+            "maker_description": "TATA MOTORS",
+            "maker_model": "TATA ACE GOLD",
+            "vehicle_category": "LMV"
+        }
+        """
         payload["updated_by"] = str(self.owner_user_id)
         s3_file_name = payload.get("s3_file_name")
-        rc_doc_id = payload.get("rc_doc_id")
 
-        source_bucket = secrets.HYPERDRIVE_BUCKET
-        source_key = f"hyperdrive_uat/master/{s3_file_name}"
-        content_type = get_content_type_from_s3(source_bucket, source_key)
-        print("🧾 Content type detected:", content_type)
+        doc_id = None
+        if s3_file_name:
+            source_bucket = secrets.HYPERDRIVE_BUCKET
+            source_key = f"hyperdrive_uat/master/{s3_file_name}"
+            content_type = get_content_type_from_s3(source_bucket, source_key)
+            print("🧾 Content type detected:", content_type)
 
-        dest_post_data = pre_signed_post(payload={"key": s3_file_name, "content_type": content_type})
-        try:
-            upload_result = push_file_from_a_to_b(source_bucket, source_key, dest_post_data)
-        except Exception as e:
-            print(f"🚨 File push failed: {e}")
-            raise Exception("Upload to destination bucket failed; aborting contract creation.")
+            dest_post_data = pre_signed_post(payload={"key": s3_file_name, "content_type": content_type})
+            try:
+                upload_result = push_file_from_a_to_b(source_bucket, source_key, dest_post_data)
+            except Exception as e:
+                print(f"🚨 File push failed: {e}")
+                raise Exception("Upload to destination bucket failed; aborting fleet creation.")
 
-        insert_sql = text(f"""
-            INSERT INTO {secrets.SCHEMA}.fleet_mast
-                (vehicle_num, vendor_id, vehicle_type, payload_wt, payload_vol,
-                length_ft, width_ft, height_ft, volume_cft, km_type,
-                gps_provider, gps_device_number, is_gps_enabled,
-                manufac_year, reg_date, is_active, updated_by)
-            VALUES
-                (:vehicle_num, :vendor_id, :vehicle_type, :payload_wt, :payload_vol,
-                :length_ft, :width_ft, :height_ft, :volume_cft, :km_type,
-                :gps_provider, :gps_device_number, :is_gps_enabled,
-                :manufac_year, :reg_date, true, :updated_by)
-            RETURNING fleet_id, vehicle_num, vendor_id, vehicle_type,
-                    gps_device_number, is_gps_enabled, is_active,
-                    created_at::varchar, updated_at::varchar
-        """)
+            print("✅ File moved to destination bucket successfully.")
 
-        try:
-            row = self.c.execute(insert_sql, payload).mappings().first()
-            self.c.commit()
-
-            if not row:
-                raise FleetNotFound("Failed to create fleet entry.")
-
-            result = {snake_to_camel_case(k): v for k, v in row.items()}
-
-            # call docuverse
             payload_res = invoke_docuverse_api(s3_file_name)
-            print("🐍 File: contract/handler.py | Line: 216 | pre_signed_post ~ payload", payload_res)
+            print("🐍 File: fleet/service.py | create ~ payload_res", payload_res)
 
             if payload_res.get("statusCode") == 200:
                 doc_id = payload_res.get("body").get("result").get("doc_id")[0]
+                print(f"📄 Received doc_id from Docuverse: {doc_id}")
             else:
+                print("⚠️ Docuverse upload failed, proceeding without doc_id.")
                 doc_id = None
 
-            upd_q = text(f"""
-                UPDATE {secrets.SCHEMA}.fleet_mast
-                SET rc_doc_id = :doc_id
-                WHERE fleet_id = :fleet_id
-            """)
-            self.c.execute(upd_q, {"doc_id": doc_id, "fleet_id": result.get("fleetId")})
+        sql = text(f"""
+            INSERT INTO {secrets.SCHEMA}.fleet_mast
+                (vehicle_num, vendor_id, vehicle_type, payload_wt, payload_vol,
+                length_ft, width_ft, height_ft, volume_cft, km_type,
+                gps_provider, gps_device_number, is_gps_enabled, rc_doc_id,
+                vehicle_category_description, permit_number, permit_valid_upto,
+                pucc_upto, insurance_upto, maker_description, maker_model, vehicle_category,
+                updated_by)
+            VALUES
+                (:vehicle_num, :vendor_id, :vehicle_type, :payload_wt, :payload_vol,
+                :length_ft, :width_ft, :height_ft, :volume_cft, :km_type,
+                :gps_provider, :gps_device_number, :is_gps_enabled, :rc_doc_id,
+                :vehicle_category_description, :permit_number, :permit_valid_upto,
+                :pucc_upto, :insurance_upto, :maker_description, :maker_model, :vehicle_category,
+                :updated_by)
+            RETURNING fleet_id, vehicle_num, vendor_id, vehicle_type, payload_wt, payload_vol,
+                    vehicle_category_description, maker_description, maker_model,
+                    permit_number, permit_valid_upto::varchar, pucc_upto::varchar,
+                    insurance_upto::varchar, vehicle_category, is_gps_enabled,
+                    rc_doc_id, created_at::varchar, updated_at::varchar
+        """)
+
+        params = {
+            "vehicle_num": payload.get("vehicle_num"),
+            "vendor_id": payload.get("vendor_id"),
+            "vehicle_type": payload.get("vehicle_type"),
+            "payload_wt": payload.get("payload_wt"),
+            "payload_vol": payload.get("payload_vol"),
+            "length_ft": payload.get("length_ft"),
+            "width_ft": payload.get("width_ft"),
+            "height_ft": payload.get("height_ft"),
+            "volume_cft": payload.get("volume_cft"),
+            "km_type": payload.get("km_type"),
+            "gps_provider": payload.get("gps_provider"),
+            "gps_device_number": payload.get("gps_device_number"),
+            "is_gps_enabled": payload.get("is_gps_enabled", False),
+            "rc_doc_id": doc_id,
+            "vehicle_category_description": payload.get("vehicle_category_description"),
+            "permit_number": payload.get("permit_number"),
+            "permit_valid_upto": payload.get("permit_valid_upto"),
+            "pucc_upto": payload.get("pucc_upto"),
+            "insurance_upto": payload.get("insurance_upto"),
+            "maker_description": payload.get("maker_description"),
+            "maker_model": payload.get("maker_model"),
+            "vehicle_category": payload.get("vehicle_category"),
+            "updated_by": payload["updated_by"]
+        }
+
+        try:
+            row = self.c.execute(sql, params).mappings().first()
+            if not row:
+                raise Exception("Failed to insert fleet record.")
             self.c.commit()
-            result["rcDocId"] = doc_id
 
-            return result, 200
+            fleet_record = {snake_to_camel_case(k): v for k, v in dict(row).items()}
+            print(f"✅ Fleet created successfully: {fleet_record['fleetId']}")
+            return fleet_record, 200
 
-        except IntegrityError as e:
+        except Exception as e:
             self.c.rollback()
-            # handle duplicate vehicle_num
-            if 'fleet_mast_vehicle_num_key' in str(e.orig):
-                dup_q = text(f"""
-                    SELECT fleet_id, vehicle_num, vendor_id, vehicle_type,
-                        gps_device_number, is_gps_enabled, is_active,
-                        created_at::varchar, updated_at::varchar, rc_doc_id
-                    FROM {secrets.SCHEMA}.fleet_mast
-                    WHERE vehicle_num = :vehicle_num
-                    LIMIT 1
-                """)
-                existing = self.c.execute(dup_q, {"vehicle_num": payload.get("vehicle_num")}).mappings().first()
-                fleet = {snake_to_camel_case(k): v for k, v in existing.items()} if existing else {}
-                return fleet, 409  # HTTP Conflict
-
-            raise
-
+            print(f"🚨 Fleet creation failed: {e}")
+            raise e
 
     def update(self, payload):
         fleet_id = payload.get("fleet_id")
@@ -215,61 +254,93 @@ class FleetService:
             raise
 
 
-
     def list(self, params, limit=10, offset=1, search=""):
         where = ["1=1"]
         query_params = {}
 
+        # --- Filters ---
         if vendor_id := params.get("vendor_id"):
-            where.append("vendor_id = :vendor_id")
+            where.append("fm.vendor_id = :vendor_id")
             query_params["vendor_id"] = vendor_id
 
         if vehicle_type := params.get("vehicle_type"):
-            where.append("vehicle_type ILIKE :vehicle_type")
+            where.append("fm.vehicle_type ILIKE :vehicle_type")
             query_params["vehicle_type"] = f"%{vehicle_type}%"
 
         if search:
-            where.append("(vehicle_num ILIKE :search OR gps_device_number ILIKE :search)")
+            where.append("(fm.vehicle_num ILIKE :search OR fm.gps_device_number ILIKE :search)")
             query_params["search"] = f"%{search}%"
 
         if is_active := params.get("is_active"):
-            where.append("is_active = :is_active")
+            where.append("fm.is_active = :is_active")
             query_params["is_active"] = is_active.lower() == "true"
 
-
         if freight_method := params.get("freight_method"):
-            join_sql = f"INNER JOIN {secrets.SCHEMA}.contract_mast cm ON cm.contract_id = rm.contract_id"
-            where.append("cm.freight_method = :freight_type")
+            join_sql = f"INNER JOIN {secrets.SCHEMA}.contract_mast cm ON cm.vendor_id = fm.vendor_id"
+            where.append("cm.freight_method = :freight_method")
             query_params["freight_method"] = freight_method
         else:
-            join_sql = "" 
+            join_sql = ""
 
         sort_by = params.get("sort_by", "updated_at")
         sort_order = params.get("sort_order", "desc")
-
-        where_sql = " AND ".join(where)
         order_sql = f"{camel_to_snake_case(sort_by)} {sort_order}"
 
+        where_sql = " AND ".join(where)
+
+        # --- Main query ---
         q = text(f"""
-            SELECT fleet_id, vehicle_num, fm.vendor_id, ms.sup_name as vendor_name, vehicle_type, payload_wt::float, payload_vol::float,
-                   gps_provider, gps_device_number, is_gps_enabled, fm.is_active, height_ft::float, width_ft::float, length_ft::float, volume_cft::float,km_type,manufac_year,reg_date::varchar,rc_doc_id,
-                   fm.created_at::varchar, fm.updated_at::varchar
+            SELECT
+                fm.fleet_id,
+                fm.vehicle_num,
+                fm.vendor_id,
+                ms.sup_name AS vendor_name,
+                fm.vehicle_type,
+                fm.payload_wt::float,
+                fm.payload_vol::float,
+                fm.length_ft::float,
+                fm.width_ft::float,
+                fm.height_ft::float,
+                fm.volume_cft::float,
+                fm.km_type,
+                fm.gps_provider,
+                fm.gps_device_number,
+                fm.is_gps_enabled,
+                fm.is_active,
+                fm.manufac_year,
+                fm.reg_date::varchar,
+                fm.rc_doc_id,
+                fm.vehicle_category_description,
+                fm.permit_number,
+                fm.permit_valid_upto::varchar,
+                fm.pucc_upto::varchar,
+                fm.insurance_upto::varchar,
+                fm.maker_description,
+                fm.maker_model,
+                fm.vehicle_category,
+                fm.created_at::varchar,
+                fm.updated_at::varchar
             FROM {secrets.SCHEMA}.fleet_mast fm
-            INNER JOIN {secrets.MASTER_SCHEMA}.supplier ms on ms.supplier = fm.vendor_id
-            WHERE {where_sql}
+            INNER JOIN {secrets.MASTER_SCHEMA}.supplier ms ON ms.supplier = fm.vendor_id
             {join_sql}
+            WHERE {where_sql}
             ORDER BY {order_sql}
             LIMIT :limit OFFSET :offset
         """)
 
         query_params.update({"limit": limit, "offset": (offset - 1) * limit})
-        c = text(f"SELECT COUNT(*) FROM {secrets.SCHEMA}.fleet_mast {join_sql} WHERE {where_sql}")
+
+        # --- Count query ---
+        c = text(f"""
+            SELECT COUNT(*) FROM {secrets.SCHEMA}.fleet_mast fm
+            {join_sql}
+            WHERE {where_sql}
+        """)
         total = self.c.execute(c, query_params).scalar() or 0
 
-        fleet_list = [
-            {snake_to_camel_case(k): v for k, v in dict(r).items()}
-            for r in self.c.execute(q, query_params).mappings().all()
-        ]
+        # --- Fetch results ---
+        rows = self.c.execute(q, query_params).mappings().all()
+        fleet_list = [{snake_to_camel_case(k): v for k, v in dict(r).items()} for r in rows]
 
         result = {"fleetList": fleet_list, "count": int(total)}
         return result, "success", 200
