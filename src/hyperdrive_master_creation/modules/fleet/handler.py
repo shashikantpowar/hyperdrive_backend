@@ -211,13 +211,14 @@ def verify_vehicle_details(**kwargs):
             with session_scope() as s:
                 upsert_sql = text(f"""
                     INSERT INTO {secrets.SCHEMA}.vehicle_attributes (vehicle_number, vehicle_details)
-                    VALUES (:vehicle_number, :vehicle_details::jsonb)
+                    VALUES (:vehicle_number, CAST(:vehicle_details AS jsonb))
                     ON CONFLICT (vehicle_number)
                     DO UPDATE SET
                         vehicle_details = EXCLUDED.vehicle_details,
                         updated_at = NOW()
                     RETURNING id;
                 """)
+
                 s.execute(
                     upsert_sql,
                     {
