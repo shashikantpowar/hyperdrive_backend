@@ -83,32 +83,69 @@ class FleetService:
         """
         payload["updated_by"] = str(self.owner_user_id)
         s3_file_name = payload.get("s3_file_name")
+        vehicle_num = payload.get("vehicle_num")
+
+        if not vehicle_num:
+            raise Exception("vehicle_num is required.")
+
+        with self.c.begin():
+            attr_query = text(f"""
+                SELECT vehicle_details
+                FROM {secrets.SCHEMA}.vehicle_attributes
+                WHERE vehicle_number = :vehicle_number
+            """)
+            attr_row = self.c.execute(attr_query, {"vehicle_number": vehicle_num}).mappings().first()
+
+        if not attr_row:
+            raise Exception(f"RC status for vehicle '{vehicle_num}' is UNKNOWN. Only ACTIVE vehicles can be added.")
+
+        vehicle_data = attr_row["vehicle_details"]
+        if isinstance(vehicle_data, str):
+            vehicle_data = json.loads(vehicle_data)
+
+        data = vehicle_data.get("data", {})
+        rc_status = data.get("rc_status")
+
+        if not rc_status or rc_status.upper() != "ACTIVE":
+            raise Exception(f"RC status for vehicle '{vehicle_num}' is '{rc_status or 'UNKNOWN'}'. Only ACTIVE vehicles can be added.")
+
+        payload.update({
+            "vehicle_category_description": data.get("vehicle_category_description"),
+            "permit_number": data.get("permit_number"),
+            "permit_valid_upto": data.get("permit_valid_upto"),
+            "pucc_upto": data.get("pucc_upto"),
+            "insurance_upto": data.get("insurance_upto"),
+            "maker_description": data.get("maker_description"),
+            "maker_model": data.get("maker_model")
+        })
 
         doc_id = None
-        if s3_file_name:
-            source_bucket = secrets.HYPERDRIVE_BUCKET
-            source_key = f"hyperdrive_uat/master/{s3_file_name}"
-            content_type = get_content_type_from_s3(source_bucket, source_key)
-            print("🧾 Content type detected:", content_type)
+        if not s3_file_name:
+            raise Exception("RC document missing — please upload before fleet creation.")
 
-            dest_post_data = pre_signed_post(payload={"key": s3_file_name, "content_type": content_type})
-            try:
-                upload_result = push_file_from_a_to_b(source_bucket, source_key, dest_post_data)
-            except Exception as e:
-                print(f"🚨 File push failed: {e}")
-                raise Exception("Upload to destination bucket failed; aborting fleet creation.")
+        source_bucket = secrets.HYPERDRIVE_BUCKET
+        source_key = f"hyperdrive_uat/master/{s3_file_name}"
+        content_type = get_content_type_from_s3(source_bucket, source_key)
+        print("🧾 Content type detected:", content_type)
 
-            print("✅ File moved to destination bucket successfully.")
+        dest_post_data = pre_signed_post(payload={"key": s3_file_name, "content_type": content_type})
+        try:
+            upload_result = push_file_from_a_to_b(source_bucket, source_key, dest_post_data)
+        except Exception as e:
+            print(f"🚨 File push failed: {e}")
+            raise Exception("Upload to destination bucket failed; aborting fleet creation.")
 
-            payload_res = invoke_docuverse_api(s3_file_name)
-            print("🐍 File: fleet/service.py | create ~ payload_res", payload_res)
+        print("✅ File moved to destination bucket successfully.")
 
-            if payload_res.get("statusCode") == 200:
-                doc_id = payload_res.get("body").get("result").get("doc_id")[0]
-                print(f"📄 Received doc_id from Docuverse: {doc_id}")
-            else:
-                print("⚠️ Docuverse upload failed, proceeding without doc_id.")
-                doc_id = None
+        payload_res = invoke_docuverse_api(s3_file_name)
+        print("🐍 File: fleet/service.py | create ~ payload_res", payload_res)
+
+        if payload_res.get("statusCode") == 200:
+            doc_id = payload_res.get("body").get("result").get("doc_id")[0]
+            print(f"📄 Received doc_id from Docuverse: {doc_id}")
+        else:
+            print("⚠️ Docuverse upload failed, proceeding without doc_id.")
+            doc_id = None
 
         sql = text(f"""
             INSERT INTO {secrets.SCHEMA}.fleet_mast
