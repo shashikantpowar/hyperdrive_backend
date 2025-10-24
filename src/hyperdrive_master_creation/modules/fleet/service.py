@@ -71,12 +71,12 @@ class FleetService:
                 (vehicle_num, vendor_id, vehicle_type, payload_wt, payload_vol,
                  length_ft, width_ft, height_ft, volume_cft, km_type,
                  gps_provider, gps_device_number, is_gps_enabled,
-                 manufac_year, reg_date, rc_doc_id, is_active, updated_by)
+                 manufac_year, reg_date, is_active, updated_by)
             VALUES
                 (:vehicle_num, :vendor_id, :vehicle_type, :payload_wt, :payload_vol,
                  :length_ft, :width_ft, :height_ft, :volume_cft, :km_type,
                  :gps_provider, :gps_device_number, :is_gps_enabled,
-                 :manufac_year, :reg_date, :rc_doc_id, true, :updated_by)
+                 :manufac_year, :reg_date, true, :updated_by)
             RETURNING fleet_id, vehicle_num, vendor_id, vehicle_type,
                       gps_device_number, is_gps_enabled, is_active,
                       created_at::varchar, updated_at::varchar
@@ -104,7 +104,7 @@ class FleetService:
         """)
         self.c.execute(upd_q, {"doc_id": doc_id, "fleet_id": result.get("fleetId")})
         self.c.commit()
-        result["docId"] = doc_id
+        result["rcDocId"] = doc_id
 
         return result, 200        
 
