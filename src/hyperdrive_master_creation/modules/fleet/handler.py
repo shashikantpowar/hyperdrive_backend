@@ -10,6 +10,7 @@ import requests
 import base64
 from sqlalchemy import text
 import json
+from datetime import datetime, timedelta, timezone
 
 def create_fleet(**kwargs):
     """
@@ -146,7 +147,6 @@ def verify_vehicle_details(**kwargs):
         }
     }
     """
-
     payload = kwargs.get("payload", {})
     s3_key = payload.get("key")
 
@@ -168,48 +168,74 @@ def verify_vehicle_details(**kwargs):
             return error_response(status_code=422, error="Failed to extract RC number from image.")
         print(f"🪪 Extracted RC Number: {rc_id_number}")
 
-        api_url = secrets.SURE_PASS_API
-        headers = {
-            "Content-Type": "application/json",
-            "Authorization": secrets.SURE_PASS_API_KEY
-        }
-        surepass_payload = {"id_number": rc_id_number, "enrich": True}
-
-        response = requests.post(api_url, headers=headers, json=surepass_payload)
-        response.raise_for_status()
-        vehicle_data = response.json()
-        print("🚘 Surepass response received successfully.")
-
-        # --- Step 4: Store vehicle details JSON in DB ---
         with session_scope() as s:
-            insert_sql = text(f"""
-                INSERT INTO {secrets.SCHEMA}.vehicle_attributes (vehicle_number, vehicle_details)
-                VALUES (:vehicle_number, :vehicle_details::jsonb)
-                ON CONFLICT (vehicle_number)
-                DO UPDATE SET
-                    vehicle_details = EXCLUDED.vehicle_details,
-                    updated_at = NOW()
-                RETURNING id;
+            check_sql = text(f"""
+                SELECT vehicle_details, updated_at
+                FROM {secrets.SCHEMA}.vehicle_attributes
+                WHERE vehicle_number = :vehicle_number
             """)
+            existing = s.execute(check_sql, {"vehicle_number": rc_id_number}).mappings().first()
 
-            s.execute(
-                insert_sql,
-                {
-                    "vehicle_number": rc_id_number,
-                    "vehicle_details": json.dumps(vehicle_data)
-                }
-            )
-            s.commit()
-            print(f" Vehicle details stored/updated in vehicle_attributes for {rc_id_number}")
+        vehicle_data = None
+        should_refresh = True
+
+        if existing:
+            updated_at = existing["updated_at"]
+            days_since_update = (datetime.now(timezone.utc) - updated_at).days
+            print(f"📅 Existing record found ({days_since_update} days old).")
+
+            if days_since_update < 10:
+                vehicle_data = existing["vehicle_details"]
+                should_refresh = False
+                print(f"🟢 Using cached vehicle details for {rc_id_number}.")
+            else:
+                print(f"🔄 Cached data older than 10 days — refreshing from Surepass API.")
+        else:
+            print("⚪ No cached data found — calling Surepass API.")
+
+        # --- Step 4: Fetch from Surepass if needed ---
+        if should_refresh:
+            api_url = secrets.SURE_PASS_API
+            headers = {
+                "Content-Type": "application/json",
+                "Authorization": secrets.SURE_PASS_API_KEY
+            }
+            surepass_payload = {"id_number": rc_id_number, "enrich": True}
+
+            response = requests.post(api_url, headers=headers, json=surepass_payload)
+            response.raise_for_status()
+            vehicle_data = response.json()
+            print("🚘 Surepass response received successfully.")
+
+            # --- Step 5: Upsert record in DB ---
+            with session_scope() as s:
+                upsert_sql = text(f"""
+                    INSERT INTO {secrets.SCHEMA}.vehicle_attributes (vehicle_number, vehicle_details)
+                    VALUES (:vehicle_number, :vehicle_details::jsonb)
+                    ON CONFLICT (vehicle_number)
+                    DO UPDATE SET
+                        vehicle_details = EXCLUDED.vehicle_details,
+                        updated_at = NOW()
+                    RETURNING id;
+                """)
+                s.execute(
+                    upsert_sql,
+                    {
+                        "vehicle_number": rc_id_number,
+                        "vehicle_details": json.dumps(vehicle_data)
+                    }
+                )
+                s.commit()
+                print(f"💾 Vehicle details stored/updated in vehicle_attributes for {rc_id_number}")
 
         result = {
             "rcIdNumber": rc_id_number,
-            "vehicleDetails": vehicle_data.get("data", {})
+            "vehicleDetails": vehicle_data.get("data", {}) if isinstance(vehicle_data, dict) else vehicle_data
         }
 
         return success_response(
             status_code=200,
-            msg="Vehicle details verified and stored successfully.",
+            msg="Vehicle details verified successfully.",
             result=result
         )
 
