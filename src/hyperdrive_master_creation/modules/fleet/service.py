@@ -251,8 +251,8 @@ class FleetService:
         order_sql = f"{camel_to_snake_case(sort_by)} {sort_order}"
 
         q = text(f"""
-            SELECT fleet_id, vehicle_num, fm.vendor_id, ms.sup_name as vendor_name, vehicle_type, payload_wt, payload_vol,
-                   gps_provider, gps_device_number, is_gps_enabled, fm.is_active, height_ft, width_ft, length_ft, volume_cft,km_type,manufac_year,reg_date,rc_doc_id,
+            SELECT fleet_id, vehicle_num, fm.vendor_id, ms.sup_name as vendor_name, vehicle_type, payload_wt::float, payload_vol::float,
+                   gps_provider, gps_device_number, is_gps_enabled, fm.is_active, height_ft::float, width_ft::float, length_ft::float, volume_cft::float,km_type,manufac_year,reg_date::varchar,rc_doc_id,
                    fm.created_at::varchar, fm.updated_at::varchar
             FROM {secrets.SCHEMA}.fleet_mast fm
             INNER JOIN {secrets.MASTER_SCHEMA}.supplier ms on ms.supplier = fm.vendor_id
