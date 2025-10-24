@@ -8,6 +8,8 @@ from utils.helper import success_response, error_response
 from utils.openAI import extract_rc_id_from_gemini
 import requests
 import base64
+from sqlalchemy import text
+import json
 
 def create_fleet(**kwargs):
     """
@@ -159,12 +161,11 @@ def verify_vehicle_details(**kwargs):
         print(f"✅ Successfully fetched S3 object: {s3_key} ({len(image_bytes)} bytes)")
 
         image_b64 = base64.b64encode(image_bytes).decode("utf-8")
-
         gemini_api_key = secrets.GOOGLE_API_KEY
         rc_id_number = extract_rc_id_from_gemini(image_b64, gemini_api_key, input_type="base64")
+
         if not rc_id_number:
             return error_response(status_code=422, error="Failed to extract RC number from image.")
-
         print(f"🪪 Extracted RC Number: {rc_id_number}")
 
         api_url = secrets.SURE_PASS_API
@@ -179,6 +180,28 @@ def verify_vehicle_details(**kwargs):
         vehicle_data = response.json()
         print("🚘 Surepass response received successfully.")
 
+        # --- Step 4: Store vehicle details JSON in DB ---
+        with session_scope() as s:
+            insert_sql = text(f"""
+                INSERT INTO {secrets.SCHEMA}.vehicle_attributes (vehicle_number, vehicle_details)
+                VALUES (:vehicle_number, :vehicle_details::jsonb)
+                ON CONFLICT (vehicle_number)
+                DO UPDATE SET
+                    vehicle_details = EXCLUDED.vehicle_details,
+                    updated_at = NOW()
+                RETURNING id;
+            """)
+
+            s.execute(
+                insert_sql,
+                {
+                    "vehicle_number": rc_id_number,
+                    "vehicle_details": json.dumps(vehicle_data)
+                }
+            )
+            s.commit()
+            print(f" Vehicle details stored/updated in vehicle_attributes for {rc_id_number}")
+
         result = {
             "rcIdNumber": rc_id_number,
             "vehicleDetails": vehicle_data.get("data", {})
@@ -186,12 +209,17 @@ def verify_vehicle_details(**kwargs):
 
         return success_response(
             status_code=200,
-            msg="Vehicle details verified successfully.",
+            msg="Vehicle details verified and stored successfully.",
             result=result
         )
 
     except s3_client.exceptions.NoSuchKey:
         return error_response(status_code=404, error=f"File not found in S3: {s3_key}")
+
+    except requests.exceptions.RequestException as e:
+        print(f"❌ Surepass API error: {e}")
+        return error_response(status_code=502, error="Failed to fetch vehicle details from Surepass API.")
+
     except Exception as e:
         print("🐍 File: fleet/handler.py | verify_vehicle_details | Exception:", e)
         return error_response(status_code=500, error=f"Failed to verify vehicle details: {e}")

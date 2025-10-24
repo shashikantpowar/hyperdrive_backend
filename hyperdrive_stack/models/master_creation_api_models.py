@@ -269,7 +269,15 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
                 "isGpsEnabled": apigw.JsonSchema(type=apigw.JsonSchemaType.BOOLEAN),
                 "manufacYear": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
                 "regDate": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, format="date"),
-                "s3FileName": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING)
+                "s3FileName": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "vehicleCategoryDescription": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "permitNumber": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "permitValidUpto": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, format="date"),
+                "puccUpto": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, format="date"),
+                "insuranceUpto": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, format="date"),
+                "makerDescription": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "makerModel": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "vehicleCategory": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
             }
         )
     )   
