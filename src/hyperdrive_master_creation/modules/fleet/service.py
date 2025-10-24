@@ -5,6 +5,7 @@ import json
 from utils.openAI import extract_rc_id_from_gemini
 import boto3
 import requests
+from sqlalchemy.exc import IntegrityError
 
 class FleetNotFound(Exception):
     pass
@@ -51,62 +52,86 @@ class FleetService:
             print(f"❌ Network or connection error: {e}")
             return None
 
+
     def create(self, payload):
         payload["updated_by"] = str(self.owner_user_id)
-        rc_doc_id = payload.get("rc_doc_id")
         s3_file_name = payload.get("s3_file_name")
+        rc_doc_id = payload.get("rc_doc_id")
+
         source_bucket = secrets.HYPERDRIVE_BUCKET
         source_key = f"hyperdrive_uat/master/{s3_file_name}"
         content_type = get_content_type_from_s3(source_bucket, source_key)
         print("🧾 Content type detected:", content_type)
+
         dest_post_data = pre_signed_post(payload={"key": s3_file_name, "content_type": content_type})
         try:
             upload_result = push_file_from_a_to_b(source_bucket, source_key, dest_post_data)
         except Exception as e:
             print(f"🚨 File push failed: {e}")
-            raise Exception("Upload to destination bucket failed; aborting contract creation.")        
+            raise Exception("Upload to destination bucket failed; aborting contract creation.")
 
-        sql = text(f"""
+        insert_sql = text(f"""
             INSERT INTO {secrets.SCHEMA}.fleet_mast
                 (vehicle_num, vendor_id, vehicle_type, payload_wt, payload_vol,
-                 length_ft, width_ft, height_ft, volume_cft, km_type,
-                 gps_provider, gps_device_number, is_gps_enabled,
-                 manufac_year, reg_date, is_active, updated_by)
+                length_ft, width_ft, height_ft, volume_cft, km_type,
+                gps_provider, gps_device_number, is_gps_enabled,
+                manufac_year, reg_date, is_active, updated_by)
             VALUES
                 (:vehicle_num, :vendor_id, :vehicle_type, :payload_wt, :payload_vol,
-                 :length_ft, :width_ft, :height_ft, :volume_cft, :km_type,
-                 :gps_provider, :gps_device_number, :is_gps_enabled,
-                 :manufac_year, :reg_date, true, :updated_by)
+                :length_ft, :width_ft, :height_ft, :volume_cft, :km_type,
+                :gps_provider, :gps_device_number, :is_gps_enabled,
+                :manufac_year, :reg_date, true, :updated_by)
             RETURNING fleet_id, vehicle_num, vendor_id, vehicle_type,
-                      gps_device_number, is_gps_enabled, is_active,
-                      created_at::varchar, updated_at::varchar
+                    gps_device_number, is_gps_enabled, is_active,
+                    created_at::varchar, updated_at::varchar
         """)
 
-        row = self.c.execute(sql, payload).mappings().first()
-        if not row:
-            raise FleetNotFound("Failed to create fleet entry.")
+        try:
+            row = self.c.execute(insert_sql, payload).mappings().first()
+            self.c.commit()
 
-        self.c.commit()
-        result = {snake_to_camel_case(k): v for k, v in row.items()}
+            if not row:
+                raise FleetNotFound("Failed to create fleet entry.")
 
-        payload_res = invoke_docuverse_api(s3_file_name)
-        print("🐍 File: contract/handler.py | Line: 216 | pre_signed_post ~ payload",payload_res)
-        
-        if payload_res.get("statusCode") == 200:
-            doc_id = payload_res.get("body").get("result").get("doc_id")[0]
-        else:
-            doc_id = None
+            result = {snake_to_camel_case(k): v for k, v in row.items()}
 
-        upd_q = text(f"""
-            UPDATE {secrets.SCHEMA}.fleet_mast
-            SET rc_doc_id = :doc_id
-            WHERE fleet_id = :fleet_id
-        """)
-        self.c.execute(upd_q, {"doc_id": doc_id, "fleet_id": result.get("fleetId")})
-        self.c.commit()
-        result["rcDocId"] = doc_id
+            # call docuverse
+            payload_res = invoke_docuverse_api(s3_file_name)
+            print("🐍 File: contract/handler.py | Line: 216 | pre_signed_post ~ payload", payload_res)
 
-        return result, 200        
+            if payload_res.get("statusCode") == 200:
+                doc_id = payload_res.get("body").get("result").get("doc_id")[0]
+            else:
+                doc_id = None
+
+            upd_q = text(f"""
+                UPDATE {secrets.SCHEMA}.fleet_mast
+                SET rc_doc_id = :doc_id
+                WHERE fleet_id = :fleet_id
+            """)
+            self.c.execute(upd_q, {"doc_id": doc_id, "fleet_id": result.get("fleetId")})
+            self.c.commit()
+            result["rcDocId"] = doc_id
+
+            return result, 200
+
+        except IntegrityError as e:
+            self.c.rollback()
+            # handle duplicate vehicle_num
+            if 'fleet_mast_vehicle_num_key' in str(e.orig):
+                dup_q = text(f"""
+                    SELECT fleet_id, vehicle_num, vendor_id, vehicle_type,
+                        gps_device_number, is_gps_enabled, is_active,
+                        created_at::varchar, updated_at::varchar, rc_doc_id
+                    FROM {secrets.SCHEMA}.fleet_mast
+                    WHERE vehicle_num = :vehicle_num
+                    LIMIT 1
+                """)
+                existing = self.c.execute(dup_q, {"vehicle_num": payload.get("vehicle_num")}).mappings().first()
+                fleet = {snake_to_camel_case(k): v for k, v in existing.items()} if existing else {}
+                return fleet, 409  # HTTP Conflict
+
+            raise
 
 
     def update(self, payload):
