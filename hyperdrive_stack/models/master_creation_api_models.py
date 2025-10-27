@@ -196,7 +196,7 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
         content_type="application/json",
         schema=apigw.JsonSchema(
             type=apigw.JsonSchemaType.OBJECT,
-            required=["contractId", "priFleetId",  "tripRate", "effectiveFrom", "effectiveTo", "name"],
+            required=["contractId", "payloadCapacityMin", "payloadCapacityMax", "effectiveFrom", "effectiveTo", "name"],
             properties={
                 "contractId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
                 "vehicleTypePrimary": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
