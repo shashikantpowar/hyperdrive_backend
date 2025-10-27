@@ -201,54 +201,75 @@ class RateService:
             raise
 
     def list(self, params, limit=10, offset=1, search=""):
+
         where = ["1=1"]
         query_params = {}
 
         if contract_id := params.get("contract_id"):
-            where.append("contract_id = :contract_id")
+            where.append("rm.contract_id = :contract_id")
             query_params["contract_id"] = contract_id
 
-        if vehicle_type := params.get("vehicle_type"):
-            where.append("vehicle_type_primary ILIKE :vehicle_type")
-            query_params["vehicle_type"] = f"%{vehicle_type}%"
-
-        if search:
-            where.append("(vehicle_type_primary ILIKE :search OR vehicle_type_alternate ILIKE :search)")
-            query_params["search"] = f"%{search}%"
+        if freight_method := params.get("freight_method"):
+            where.append("cm.freight_method = :freight_method")
+            query_params["freight_method"] = freight_method
 
         if start := params.get("effective_from"):
-            where.append("effective_from >= :start")
+            where.append("rm.effective_from >= :start")
             query_params["start"] = start
 
         if end := params.get("effective_to"):
-            where.append("effective_to <= :end")
+            where.append("rm.effective_to <= :end")
             query_params["end"] = end
 
-        sort_by = params.get("sort_by", "updated_at")
-        sort_order = params.get("sortOrder", "desc")
+        if search:
+            where.append("""
+                (
+                    cm.contract_name ILIKE :search OR
+                    rt.route_name ILIKE :search
+                )
+            """)
+            query_params["search"] = f"%{search}%"
 
         where_sql = " AND ".join(where)
-        order_sql = f"{camel_to_snake_case(sort_by)} {sort_order}"
+
+        sort_by = params.get("sort_by", "effective_from")
+        sort_order = params.get("sort_order", "desc")
+        order_sql = f"rm.{camel_to_snake_case(sort_by)} {sort_order}, rm.effective_to {sort_order}"
+
+        query_params.update({"limit": limit, "offset": (offset - 1) * limit})
 
         q = text(f"""
-            SELECT rate_id, rm.name, rm.contract_id,  trip_rate, trip_rate_route_id, per_km_rate, payload_capacity_max, payload_capacity_min
-                   min_guarantee_km, mg_amount, waiting_charge_per_hour, rm.effective_from::varchar, rm.effective_to::varchar,
-                   rm.approver_id, rm.pri_fleet_id, rm.sec_fleet_id, rm.doc_id,
-                   rm.created_at::varchar, rm.updated_at::varchar
+            SELECT 
+                rm.rate_id, rm.contract_id, cm.contract_name, rt.route_name,
+                rm.trip_rate, rm.trip_rate_route_id, rm.per_km_rate,
+                rm.payload_capacity_min, rm.payload_capacity_max,
+                rm.min_guarantee_km, rm.mg_amount, rm.waiting_charge_per_hour,
+                rm.effective_from::varchar, rm.effective_to::varchar,
+                rm.approver_id, rm.pri_fleet_id, rm.sec_fleet_id,
+                rm.doc_id, cm.freight_method, cm.dc_city,
+                rm.created_at::varchar, rm.updated_at::varchar
             FROM {secrets.SCHEMA}.rate_mast rm
+            INNER JOIN {secrets.SCHEMA}.contract_mast cm ON cm.contract_id = rm.contract_id
+            LEFT JOIN {secrets.SCHEMA}.route_mast rt ON rt.route_id = rm.trip_rate_route_id
             WHERE {where_sql}
             ORDER BY {order_sql}
             LIMIT :limit OFFSET :offset
         """)
 
-        query_params.update({"limit": limit, "offset": (offset - 1) * limit})
+        c = text(f"""
+            SELECT COUNT(*) 
+            FROM {secrets.SCHEMA}.rate_mast rm
+            INNER JOIN {secrets.SCHEMA}.contract_mast cm ON cm.contract_id = rm.contract_id
+            LEFT JOIN {secrets.SCHEMA}.route_mast rt ON rt.route_id = rm.trip_rate_route_id
+            WHERE {where_sql}
+        """)
 
-        c = text(f"SELECT COUNT(*) FROM {secrets.SCHEMA}.rate_mast WHERE {where_sql}")
         total = self.c.execute(c, query_params).scalar() or 0
 
-        result = [
-            {snake_to_camel_case(k): v for k, v in dict(r).items()}
-            for r in self.c.execute(q, query_params).mappings().all()
+        rate_list = [
+            {snake_to_camel_case(k): v for k, v in dict(row).items()}
+            for row in self.c.execute(q, query_params).mappings().all()
         ]
 
-        return {"rateList": result, "count": int(total)}, "success", 200
+        result = {"rateList": rate_list, "count": int(total)}
+        return result, "success", 200
