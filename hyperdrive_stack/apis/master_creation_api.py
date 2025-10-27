@@ -229,3 +229,11 @@ class MasterCreationApi(Construct):
             request_models={"application/json": models["verify_vehicle_details_model"]},
             method_responses=method_response
         )
+
+        gps_vendor_list = master.add_resource("listGpsVendors")
+        gps_vendor_list.add_method(
+            "GET",
+            master_lambda_integration,
+            request_validator=request_validator,
+            method_responses=method_response
+        )

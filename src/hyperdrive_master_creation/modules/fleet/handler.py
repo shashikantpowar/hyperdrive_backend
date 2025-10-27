@@ -250,3 +250,12 @@ def verify_vehicle_details(**kwargs):
     except Exception as e:
         print("🐍 File: fleet/handler.py | verify_vehicle_details | Exception:", e)
         return error_response(status_code=500, error=f"Failed to verify vehicle details: {e}")
+
+
+def list_gps_vendors(**kwargs):
+
+    res = [{
+        "vendors" : ["wheelsEye","alphaTech","compass_transight","fleetx","jtrack","hitecpoint","apmkingstrack","loconav","kttelemetic","navilap","gati","volty","pidge"]
+    }]
+    return success_response(result=res)
+
