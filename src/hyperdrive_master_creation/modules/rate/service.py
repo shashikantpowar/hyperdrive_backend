@@ -73,20 +73,21 @@ class RateService:
                 trip_rate, trip_rate_route_id, per_km_rate,
                 min_guarantee_km, mg_amount, waiting_charge_per_hour,
                 effective_from, effective_to,
-                pri_fleet_id, sec_fleet_id, updated_by, doc_id)
+                pri_fleet_id, sec_fleet_id, updated_by, doc_id, name)
             VALUES
                 (:contract_id, :payload_capacity_min, :payload_capacity_max,
                 :trip_rate, :trip_rate_route_id, :per_km_rate,
                 :min_guarantee_km, :mg_amount, :waiting_charge_per_hour,
                 :effective_from, :effective_to,
-                :pri_fleet_id, :sec_fleet_id, :updated_by, :doc_id)
-            RETURNING rate_id, contract_id, trip_rate, per_km_rate, mg_amount,
+                :pri_fleet_id, :sec_fleet_id, :updated_by, :doc_id, :name)
+            RETURNING name, rate_id, contract_id, trip_rate, per_km_rate, mg_amount,
                     waiting_charge_per_hour, pri_fleet_id, sec_fleet_id,
                     effective_from::varchar, effective_to::varchar,
-                    doc_id, created_at::varchar, updated_at::varchar
+                    doc_id, created_at::varchar, updated_at::varchar, name
         """)
 
         params = {
+            "name": payload.get("name"),
             "contract_id": payload.get("contract_id"),
             "payload_capacity_min": payload.get("payload_capacity_min"),
             "payload_capacity_max": payload.get("payload_capacity_max"),
@@ -230,7 +231,7 @@ class RateService:
         order_sql = f"{camel_to_snake_case(sort_by)} {sort_order}"
 
         q = text(f"""
-            SELECT rate_id, rm.contract_id, vehicle_type_primary, trip_rate, per_km_rate,
+            SELECT rate_id, rm.name, rm.contract_id, vehicle_type_primary, trip_rate, per_km_rate,
                    min_guarantee_km, mg_amount, rm.effective_from::varchar, rm.effective_to::varchar,
                    rm.created_at::varchar, rm.updated_at::varchar
             FROM {secrets.SCHEMA}.rate_mast rm
