@@ -39,11 +39,81 @@ class FleetService:
         
         try:
             print(headers, "HADERSS")
-            response = requests.post(api_url, headers=headers, json=payload)
-            response.raise_for_status()
-            print("🐍 File: fleet/service.py | Line: 38 | get_vehicle_details ~ response",response)
-            
-            return response.json()
+            # MH02FJ8393
+            if secrets.ENV == "PROD":
+                response = requests.post(api_url, headers=headers, json=payload)
+                response.raise_for_status()
+                return response.json()
+            response = {
+                        "data": {
+                            "client_id": "rc_v2_lbOAwfcKjIbPDfvVtNpp",
+                            "rc_number": "KL07DF5221",
+                            "fit_up_to": "2027-02-16",
+                            "registration_date": "2025-02-17",
+                            "owner_name": "N A REGHU, PARTNER",
+                            "father_name": "",
+                            "present_address": "Ernakulam, 682024",
+                            "permanent_address": "Ernakulam, 682024",
+                            "mobile_number": "",
+                            "vehicle_category": "MGV",
+                            "vehicle_chasi_number": "MEC7424AJRP074715",
+                            "vehicle_engine_number": "400932D00*****",
+                            "maker_description": "DAIMLER INDIA COMMERCIAL VEHICLES PVT. LTD",
+                            "maker_model": "BHARATBENZ 1117R 4X2 BSVI - 3",
+                            "body_type": "CLOSED",
+                            "fuel_type": "DIESEL",
+                            "color": "ARCTIC WHITE",
+                            "norms_type": "BHARAT STAGE VI",
+                            "financer": "SUNDARAM FINANCE LTD.",
+                            "financed": True,
+                            "insurance_company": "United India Insurance Co. Ltd.",
+                            "insurance_policy_number": "1013043124P116015079",
+                            "insurance_upto": "2026-01-08",
+                            "manufacturing_date": "9/2024",
+                            "manufacturing_date_formatted": "2024-09",
+                            "registered_at": "ERNAKULAM RTO, Kerala",
+                            "latest_by": "2025-10-24",
+                            "less_info": True,
+                            "tax_upto": "2025-12-31",
+                            "tax_paid_upto": "2025-12-31",
+                            "cubic_capacity": "3907.00",
+                            "vehicle_gross_weight": "11125",
+                            "no_cylinders": "4",
+                            "seat_capacity": "3",
+                            "sleeper_capacity": "0",
+                            "standing_capacity": "0",
+                            "wheelbase": "3760",
+                            "unladen_weight": "4720",
+                            "vehicle_category_description": "Goods Carrier(MGV)",
+                            "pucc_number": "Newv4",
+                            "pucc_upto": "2026-02-16",
+                            "permit_number": "KL2025-GP-3754A",
+                            "permit_issue_date": "2025-02-20",
+                            "permit_valid_from": "2025-02-20",
+                            "permit_valid_upto": "2030-02-19",
+                            "permit_type": "Goods Permit [GOODS CARRIAGE(Others)-STATE PERMIT]",
+                            "national_permit_number": "",
+                            "national_permit_upto": None,
+                            "national_permit_issued_by": None,
+                            "non_use_status": None,
+                            "non_use_from": None,
+                            "non_use_to": None,
+                            "blacklist_status": "",
+                            "noc_details": "",
+                            "owner_number": "1",
+                            "rc_status": "ACTIVE",
+                            "rto_code": None,
+                            "response_metadata": {
+                                "masked_chassis": True,
+                                "masked_engine": True,
+                                "masked_owner_name": True
+                            }
+                        },
+                        "status_code": 200,
+                        "success": True,
+                        "message": None,
+                        "message_code": "success"}
+            return response
             
         except requests.exceptions.HTTPError as e:
             print(f"❌ HTTP Error from Surepass API: {e.response.status_code} {e.response.text}")
