@@ -231,8 +231,9 @@ class RateService:
         order_sql = f"{camel_to_snake_case(sort_by)} {sort_order}"
 
         q = text(f"""
-            SELECT rate_id, rm.name, rm.contract_id, vehicle_type_primary, trip_rate, per_km_rate,
-                   min_guarantee_km, mg_amount, rm.effective_from::varchar, rm.effective_to::varchar,
+            SELECT rate_id, rm.name, rm.contract_id,  trip_rate, trip_rate_route_id, per_km_rate, payload_capacity_max, payload_capacity_min
+                   min_guarantee_km, mg_amount, waiting_charge_per_hour, rm.effective_from::varchar, rm.effective_to::varchar,
+                   rm.approver_id, rm.pri_fleet_id, rm.sec_fleet_id, rm.doc_id,
                    rm.created_at::varchar, rm.updated_at::varchar
             FROM {secrets.SCHEMA}.rate_mast rm
             WHERE {where_sql}
