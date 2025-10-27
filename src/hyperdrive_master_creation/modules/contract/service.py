@@ -112,7 +112,8 @@ class ContractService:
         search: str = ""
     ) -> Dict[str, Any]:
 
-        where = ["effective_to >= CURRENT_DATE"]
+        # where = ["effective_to >= CURRENT_DATE"]
+        where = ["1 = 1"]
         vendor_id  = params.get("vendor_id")
         freight_type  = params.get("freight_type")
         dc_city = params.get("dc_city")
