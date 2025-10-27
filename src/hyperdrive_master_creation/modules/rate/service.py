@@ -15,8 +15,6 @@ class RateService:
 
     def create(self, payload):
         """
-        Create a new rate entry with file upload to destination bucket and Docuverse registration.
-
         Expected payload:
         {
             "contract_id": 20001,
@@ -37,61 +35,59 @@ class RateService:
             "s3_file_name": "rate_doc_2025.pdf"
         }
         """
+
         payload["updated_by"] = str(self.owner_user_id)
         s3_file_name = payload.get("s3_file_name")
 
         doc_id = None
-        if s3_file_name:
-            source_bucket = secrets.HYPERDRIVE_BUCKET
-            source_key = f"hyperdrive_uat/master/{s3_file_name}"
-            content_type = get_content_type_from_s3(source_bucket, source_key)
-            print("🧾 Content type detected:", content_type)
+        if not s3_file_name:
+            raise Exception("Missing required document (s3_file_name). Please upload before creating rate.")
 
-            dest_post_data = pre_signed_post(payload={"key": s3_file_name, "content_type": content_type})
-            try:
-                upload_result = push_file_from_a_to_b(source_bucket, source_key, dest_post_data)
-            except Exception as e:
-                print(f"🚨 File push failed: {e}")
-                self.c.rollback()
-                raise Exception("Upload to destination bucket failed; aborting rate creation.")
+        source_bucket = secrets.HYPERDRIVE_BUCKET
+        source_key = f"hyperdrive_uat/master/{s3_file_name}"
+        content_type = get_content_type_from_s3(source_bucket, source_key)
+        print("🧾 Content type detected:", content_type)
 
+        dest_post_data = pre_signed_post(payload={"key": s3_file_name, "content_type": content_type})
+        try:
+            upload_result = push_file_from_a_to_b(source_bucket, source_key, dest_post_data)
             print("✅ File moved to destination bucket successfully.")
+        except Exception as e:
+            print(f"🚨 File push failed: {e}")
+            self.c.rollback()
+            raise Exception("Upload to destination bucket failed; aborting rate creation.")
 
-            payload_res = invoke_docuverse_api(s3_file_name)
-            print("🐍 File: rate/service.py | create ~ payload_res", payload_res)
+        payload_res = invoke_docuverse_api(s3_file_name)
+        print("🐍 File: rate/service.py | create ~ payload_res", payload_res)
 
-            if payload_res.get("statusCode") == 200:
-                doc_id = payload_res.get("body").get("result").get("doc_id")[0]
-                print(f"📄 Received doc_id from Docuverse: {doc_id}")
-            else:
-                print("⚠️ Docuverse upload failed, proceeding without doc_id.")
-                doc_id = None
+        if payload_res.get("statusCode") == 200:
+            doc_id = payload_res.get("body", {}).get("result", {}).get("doc_id", [None])[0]
+            print(f"📄 Received doc_id from Docuverse: {doc_id}")
+        else:
+            print("⚠️ Docuverse upload failed, proceeding without doc_id.")
+            doc_id = None
 
         sql = text(f"""
             INSERT INTO {secrets.SCHEMA}.rate_mast
-                (contract_id, vehicle_type_primary, vehicle_type_alternate,
-                payload_capacity_min, payload_capacity_max,
+                (contract_id, payload_capacity_min, payload_capacity_max,
                 trip_rate, trip_rate_route_id, per_km_rate,
                 min_guarantee_km, mg_amount, waiting_charge_per_hour,
                 effective_from, effective_to,
                 pri_fleet_id, sec_fleet_id, updated_by, doc_id)
             VALUES
-                (:contract_id, :vehicle_type_primary, :vehicle_type_alternate,
-                :payload_capacity_min, :payload_capacity_max,
+                (:contract_id, :payload_capacity_min, :payload_capacity_max,
                 :trip_rate, :trip_rate_route_id, :per_km_rate,
                 :min_guarantee_km, :mg_amount, :waiting_charge_per_hour,
                 :effective_from, :effective_to,
                 :pri_fleet_id, :sec_fleet_id, :updated_by, :doc_id)
-            RETURNING rate_id, contract_id, vehicle_type_primary, vehicle_type_alternate,
-                    pri_fleet_id, sec_fleet_id, trip_rate, per_km_rate, mg_amount,
-                    waiting_charge_per_hour, effective_from::varchar, effective_to::varchar,
+            RETURNING rate_id, contract_id, trip_rate, per_km_rate, mg_amount,
+                    waiting_charge_per_hour, pri_fleet_id, sec_fleet_id,
+                    effective_from::varchar, effective_to::varchar,
                     doc_id, created_at::varchar, updated_at::varchar
         """)
 
         params = {
             "contract_id": payload.get("contract_id"),
-            "vehicle_type_primary": payload.get("vehicle_type_primary"),
-            "vehicle_type_alternate": payload.get("vehicle_type_alternate"),
             "payload_capacity_min": payload.get("payload_capacity_min"),
             "payload_capacity_max": payload.get("payload_capacity_max"),
             "trip_rate": payload.get("trip_rate"),
@@ -105,7 +101,7 @@ class RateService:
             "pri_fleet_id": payload.get("pri_fleet_id"),
             "sec_fleet_id": payload.get("sec_fleet_id"),
             "updated_by": payload["updated_by"],
-            "doc_id": doc_id
+            "doc_id": doc_id,
         }
 
         try:
@@ -123,6 +119,7 @@ class RateService:
             print(f"🚨 Error during rate creation: {e}")
             raise e
        
+
     def update(self, payload):
         rate_id = payload.get("rate_id")
         if not rate_id:
