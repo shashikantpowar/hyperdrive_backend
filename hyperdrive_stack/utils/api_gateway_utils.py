@@ -13,6 +13,7 @@ def create_non_proxy_integration(scope: Construct, rest_api: apigw.RestApi, lamb
     return apigw.LambdaIntegration(
         lambda_function, 
         proxy=False,
+        allow_test_invoke=False,
         integration_responses=[
             apigw.IntegrationResponse(
                 status_code="200",
