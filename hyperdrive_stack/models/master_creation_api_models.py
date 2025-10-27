@@ -196,7 +196,7 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
         content_type="application/json",
         schema=apigw.JsonSchema(
             type=apigw.JsonSchemaType.OBJECT,
-            required=["contractId", "vehicleTypePrimary", "tripRate", "effectiveFrom", "effectiveTo"],
+            required=["contractId", "vehicleTypePrimary", "tripRate", "effectiveFrom", "effectiveTo", "name"],
             properties={
                 "contractId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
                 "vehicleTypePrimary": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
@@ -213,7 +213,8 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
                 "effectiveTo": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, format="date"),
                 "priFleetId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
                 "secFleetId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
-                "s3FileName": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING)
+                "s3FileName": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "name": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING)
             }
         )
     )
@@ -240,7 +241,8 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
                 "effectiveTo": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, format="date"),
                 "priFleetId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
                 "secFleetId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
-                "s3FileName": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING)
+                "s3FileName": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "name": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING)
             }
         )
     )
