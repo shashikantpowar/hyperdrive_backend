@@ -254,8 +254,8 @@ def verify_vehicle_details(**kwargs):
 
 def list_gps_vendors(**kwargs):
 
-    res = [{
+    res = {
         "vendors" : ["wheelsEye","alphaTech","compass_transight","fleetx","jtrack","hitecpoint","apmkingstrack","loconav","kttelemetic","navilap","gati","volty","pidge"]
-    }]
+    }
     return success_response(result=res)
 
