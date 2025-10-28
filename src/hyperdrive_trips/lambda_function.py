@@ -281,13 +281,19 @@ def main(event, context):
             return get_trips.update_trip_status(event)
 
         if raw_path == '/v1/trips/irn_generation':
-            payload = get_payload(event)
-            validate(event=payload, schema=schemas.IRN_GENERATION)
+            query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
+            params = {
+            "bolNo": int(query_params.get("bolNo"))
+            }
+            validate(event=params, schema=schemas.IRN_GENERATION)
             return irn_generation.irn_generation(event)
         
         if raw_path == '/v1/trips/dc_generation':
-            payload = get_payload(event)
-            validate(event=payload, schema=schemas.DC_GENERATION)
+            query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
+            params = {
+            "bolNo": int(query_params.get("bolNo"))
+            }
+            validate(event=params, schema=schemas.DC_GENERATION)
             return delivery_challan.generate_challan(event)
 
         else:
