@@ -14,6 +14,7 @@ GOOGLE_MAPS_API_KEY = secrets.GOOGLE_MAPS_API_KEY
 
 def create_route(**kwargs):
     """
+
     Expected body (JSON):
     {
         "contractId": 1223,
@@ -27,30 +28,69 @@ def create_route(**kwargs):
     }
     """
     token_data = kwargs.get("token_data")
-    payload = kwargs.get("payload")
-    start_date = datetime.strptime(payload.get("start_date"), "%Y-%m-%d").date()
-    end_date = datetime.strptime(payload.get("end_date"), "%Y-%m-%d").date()
-
-    if start_date > end_date:
-        return error_response(
-            400,
-            error="Invalid date range. Start date cannot be after end date",
-        )
-
-    with session_scope() as s:
-        service = RouteService(s, 381260)
+    payload = kwargs.get("payload") or {}
 
     try:
-        res, status_code = service.create(payload)
-        msg = "Route created successfully."
-        return success_response(status_code=status_code, msg=msg, result=res)
+        start_date = datetime.strptime(payload.get("start_date"), "%Y-%m-%d").date()
+        end_date = datetime.strptime(payload.get("end_date"), "%Y-%m-%d").date()
+
+        if start_date > end_date:
+            return error_response(
+                400,
+                error="Invalid date range. Start date cannot be after end date."
+            )
+
+        with session_scope() as s:
+            overlap_query = text(f"""
+                SELECT route_id, route_name, start_date, end_date, is_active
+                FROM {secrets.SCHEMA}.route_mast
+                WHERE contract_id = :contract_id
+                  AND is_active = TRUE
+                  AND (
+                      (:start_date, :end_date) OVERLAPS (start_date, end_date)
+                  )
+                LIMIT 1
+            """)
+
+            existing_route = s.execute(overlap_query, {
+                "contract_id": payload.get("contract_id"),
+                "start_date": start_date,
+                "end_date": end_date
+            }).mappings().first()
+
+            if existing_route:
+                existing = {k: v for k, v in existing_route.items()}
+                return success_response(
+                    status_code=409,
+                    msg="Active route already exists for this contract in the given period.",
+                    result=existing
+                )
+
+            service = RouteService(s, token_data["user_id"])
+            res, status_code = service.create(payload)
+
+            if status_code == 200:
+                return success_response(
+                    status_code=200,
+                    msg="Route created successfully.",
+                    result=res
+                )
+            else:
+                return error_response(
+                    status_code=status_code,
+                    error="Unexpected status code from RouteService."
+                )
+
     except RouteNotFound as e:
-        msg = str(e)
-        return error_response(status_code=404, error=msg)
+        return error_response(status_code=404, error=str(e))
+
+    except ValueError as e:
+        return error_response(status_code=400, error=f"Invalid date format: {e}")
+
     except Exception as e:
-        print("🐍 File: route/handler.py | Line: 40 | create_route ~ e",e)
-        msg = "Something went wrong while creating the route."
-        return error_response(status_code=500, error=msg)
+        print("🐍 File: route/handler.py | create_route:", e)
+        traceback.print_exc()
+        return error_response(status_code=500, error="Something went wrong while creating the route.")
 
 def list_routes(**kwargs):
     """

@@ -1,8 +1,13 @@
 from .service import RateService, RateNotFound
 from app_config.session import session_scope
-from utils.helper import error_response, success_response
+from utils.helper import error_response, success_response, snake_to_camel_case
 from datetime import datetime
 import traceback
+from sqlalchemy import text
+from app_config.secrets import secrets
+from sqlalchemy.exc import IntegrityError
+
+
 
 
 def create_rate(**kwargs):
@@ -28,6 +33,7 @@ def create_rate(**kwargs):
     """
     token_data = kwargs.get("token_data")
     payload = kwargs.get("payload")
+
     start_date = datetime.strptime(payload.get("effective_from"), "%Y-%m-%d").date()
     end_date = datetime.strptime(payload.get("effective_to"), "%Y-%m-%d").date()
 
@@ -36,17 +42,67 @@ def create_rate(**kwargs):
             400,
             error="Invalid date range. Start date cannot be after end date",
         )
+
     try:
         with session_scope() as s:
-            svc = RateService(s,  381260)
+            overlap_query = text(f"""
+                SELECT rate_id, contract_id, vehicle_type_primary, trip_rate, effective_from, effective_to, is_active
+                FROM {secrets.SCHEMA}.contract_rate
+                WHERE contract_id = :contract_id
+                AND (
+                    (:start_date, :end_date) OVERLAPS (effective_from, effective_to)
+                )
+                LIMIT 1
+            """)
+            existing_rate = s.execute(
+                overlap_query,
+                {
+                    "contract_id": payload["contract_id"],
+                    "start_date": start_date,
+                    "end_date": end_date,
+                },
+            ).mappings().first()
+
+            if existing_rate:
+                existing = {snake_to_camel_case(k): v for k, v in existing_rate.items()}
+                return success_response(
+                    status_code=409,
+                    msg="Rate already exists for this contract in the given period.",
+                    result=existing,
+                )
+
+            # --- Step 2: If no overlap, proceed with creation
+            svc = RateService(s, token_data["user_id"])
             res, status_code = svc.create(payload)
-            return success_response(status_code=status_code, msg="Rate created successfully.", result=res)
+
+            return success_response(
+                status_code=status_code,
+                msg="Rate created successfully.",
+                result=res,
+            )
+
+    except IntegrityError as e:
+        print("🧱 IntegrityError in create_rate:", e)
+        traceback.print_exc()
+        # Optionally handle a known unique constraint name (if any)
+        if "uniq_contract_vehicle_type_active_rate" in str(e.orig):
+            return error_response(
+                status_code=409,
+                error="Active rate already exists for this contract and vehicle type.",
+            )
+        else:
+            return error_response(
+                status_code=500,
+                error="Database constraint violation while creating rate.",
+            )
 
     except Exception as e:
         print("🐍 rate/handler.py | create_rate:", e)
         traceback.print_exc()
-        return error_response(status_code=500, error="Something went wrong while creating the rate.")
-
+        return error_response(
+            status_code=500,
+            error="Something went wrong while creating the rate.",
+        )
 
 def update_rate(**kwargs):
     """
