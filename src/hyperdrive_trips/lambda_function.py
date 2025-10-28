@@ -16,6 +16,7 @@ import generate_s3_urls
 import location_apis
 import ad_hoc_trips
 import irn_generation
+import delivery_challan
 
 
 # Setup logger
@@ -283,6 +284,11 @@ def main(event, context):
             payload = get_payload(event)
             validate(event=payload, schema=schemas.IRN_GENERATION)
             return irn_generation.irn_generation(event)
+        
+        if raw_path == '/v1/trips/dc_generation':
+            payload = get_payload(event)
+            validate(event=payload, schema=schemas.DC_GENERATION)
+            return delivery_challan.generate_challan(event)
 
         else:
             return response(404, "Endpoint not found", "error")

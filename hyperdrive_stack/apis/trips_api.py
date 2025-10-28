@@ -181,3 +181,14 @@ class TripsApi(Construct):
             },
             method_responses=method_response
         )
+
+        dc_generation_resource = trips_resource.add_resource("dc_generation")
+        dc_generation_resource.add_method(
+            "GET",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            request_parameters={
+                "method.request.querystring.bolNo": True
+            },
+            method_responses=method_response
+        )
