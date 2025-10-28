@@ -69,16 +69,20 @@ def contract_create(**kwargs):
     {
       "vendorId": 111,
       "freightMethod": "FR" | "PKM" | "MGPKM",
-      "effectiveFrom": "2025-09-01"
-      "effectiveTo":   "2025-12-31"
-      "contractDetails": "...", 
+      "effectiveFrom": "2025-09-01",
+      "effectiveTo": "2025-12-31",
+      "contractDetails": "...",
+      "contractName": "...",
+      "dcCity": "...",
+      "s3FileName": "contract_doc.pdf"
     }
     """
     body = kwargs.get("payload")
-    print("🐍 File: contract/handler.py | Line: 18 | contract_create ~ body",body)
+    print("🐍 File: contract/handler.py | Line: 18 | contract_create ~ body", body)
     vendor_id = body.get("vendor_id")
     freight_method = (body.get("freight_method") or "").upper()
     s3_file_name = body.get("s3_file_name")
+
     payload = {
         "vendor_id": vendor_id,
         "freight_method": freight_method,
@@ -90,34 +94,63 @@ def contract_create(**kwargs):
         "s3_file_name": s3_file_name
     }
 
-    current_date = datetime.now().date()
-    effective_from_date = datetime.strptime(payload["effective_from"], "%Y-%m-%d").date()
-    effective_to_date = datetime.strptime(payload["effective_to"], "%Y-%m-%d").date()
+    try:
+        effective_from_date = datetime.strptime(payload["effective_from"], "%Y-%m-%d").date()
+        effective_to_date = datetime.strptime(payload["effective_to"], "%Y-%m-%d").date()
+    except Exception:
+        return success_response(status_code=400, msg="Invalid date format, expected YYYY-MM-DD")
+
+    if effective_to_date < effective_from_date:
+        return success_response(status_code=400, msg="Effective To date cannot be earlier than Effective From date")
 
     current_date = datetime.now().date()
-    if effective_to_date < effective_from_date:
-        return success_response(status_code=404, msg="Effective To date cannot be greater than Effective From date")
-    
-    if effective_from_date <= current_date <= effective_to_date:
-        payload["is_active"] = True
-    else:
-        payload["is_active"] = False
-        
+    payload["is_active"] = effective_from_date <= current_date <= effective_to_date
+
     with session_scope() as s:
         vendor_rows, _ = query_suppliers(s, vendor_id=vendor_id, limit=1, offset=0)
         if not vendor_rows:
             return success_response(status_code=404, msg="Vendor not found or not an FMS vendor")
 
+        overlap_query = text(f"""
+            SELECT contract_id, contract_name, effective_from, effective_to
+            FROM {secrets.SCHEMA}.contract_mast
+            WHERE vendor_id = :vendor_id
+              AND freight_method = :freight_method
+              AND (
+                    (:effective_from BETWEEN effective_from AND effective_to)
+                    OR (:effective_to BETWEEN effective_from AND effective_to)
+                    OR (effective_from BETWEEN :effective_from AND :effective_to)
+                    OR (effective_to BETWEEN :effective_from AND :effective_to)
+                  )
+        """)
+
+        overlap = s.execute(overlap_query, {
+            "vendor_id": vendor_id,
+            "freight_method": freight_method,
+            "effective_from": effective_from_date,
+            "effective_to": effective_to_date
+        }).mappings().first()
+
+        if overlap:
+            existing_from = overlap["effective_from"]
+            existing_to = overlap["effective_to"]
+            msg = (
+                f"Overlapping contract exists for this vendor and freight method "
+                f"({existing_from:%d-%b-%Y} to {existing_to:%d-%b-%Y})."
+            )
+            return success_response(status_code=409, msg=msg)
+
         svc = ContractService(s, 421523)
         res, status_code = svc.create(payload)
+
         if status_code == 409:
             msg = "Active contract already exists for this vendor and freight method."
         elif status_code == 200:
             msg = "Successfully Created"
         else:
-            msg = ""
-            
-        return success_response(status_code=status_code,msg=msg,result=res)
+            msg = "Contract creation failed."
+
+        return success_response(status_code=status_code, msg=msg, result=res)
 
 def list_contracts(**kwargs):
     params = (kwargs.get("params") or {})
