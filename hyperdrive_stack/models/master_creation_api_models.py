@@ -71,15 +71,15 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
         schema=apigw.JsonSchema(
             type=apigw.JsonSchemaType.OBJECT,
             required=[
-                "contractId", "routeName", "stops",
+                "routeName", "stops",
                 "estimatedKm", "tollCost", "frequency",
                 "startDate", "endDate"
             ],
             properties={
-                "contractId": apigw.JsonSchema(
-                    type=apigw.JsonSchemaType.INTEGER,
-                    description="Associated contract ID for this route"
-                ),
+                # "contractId": apigw.JsonSchema(
+                #     type=apigw.JsonSchemaType.INTEGER,
+                #     description="Associated contract ID for this route"
+                # ),
                 "routeName": apigw.JsonSchema(
                     type=apigw.JsonSchemaType.STRING,
                     description="Name of the route"

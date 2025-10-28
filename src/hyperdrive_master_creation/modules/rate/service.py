@@ -201,9 +201,20 @@ class RateService:
             raise
 
     def list(self, params, limit=10, offset=1, search=""):
-
         where = ["1=1"]
         query_params = {}
+        join_sql = ""
+
+        if vendor_id := params.get("vendor_id"):
+            join_sql += f"""
+                INNER JOIN {secrets.SCHEMA}.fleet_mast fm 
+                    ON fm.fleet_id = rm.pri_fleet_id
+                INNER JOIN {secrets.MASTER_SCHEMA}.supplier ms 
+                    ON ms.supplier = fm.vendor_id
+            """
+            where.append("ms.supplier = :vendor_id")
+            query_params["vendor_id"] = vendor_id
+
 
         if contract_id := params.get("contract_id"):
             where.append("rm.contract_id = :contract_id")
@@ -239,6 +250,15 @@ class RateService:
 
         query_params.update({"limit": limit, "offset": (offset - 1) * limit})
 
+        base_joins = f"""
+            INNER JOIN {secrets.SCHEMA}.contract_mast cm 
+                ON cm.contract_id = rm.contract_id
+            LEFT JOIN {secrets.SCHEMA}.route_mast rt 
+                ON rt.route_id = rm.trip_rate_route_id
+        """
+
+        final_joins = base_joins + join_sql
+
         q = text(f"""
             SELECT 
                 rm.name, rm.rate_id, rm.contract_id, cm.contract_name, rt.route_name,
@@ -249,9 +269,9 @@ class RateService:
                 rm.approver_id, rm.pri_fleet_id, rm.sec_fleet_id,
                 rm.doc_id, cm.freight_method, cm.dc_city,
                 rm.created_at::varchar, rm.updated_at::varchar
+                {", ms.supplier_name AS vendor_name" if vendor_id else ""}
             FROM {secrets.SCHEMA}.rate_mast rm
-            INNER JOIN {secrets.SCHEMA}.contract_mast cm ON cm.contract_id = rm.contract_id
-            LEFT JOIN {secrets.SCHEMA}.route_mast rt ON rt.route_id = rm.trip_rate_route_id
+            {final_joins}
             WHERE {where_sql}
             ORDER BY {order_sql}
             LIMIT :limit OFFSET :offset
@@ -260,8 +280,7 @@ class RateService:
         c = text(f"""
             SELECT COUNT(*) 
             FROM {secrets.SCHEMA}.rate_mast rm
-            INNER JOIN {secrets.SCHEMA}.contract_mast cm ON cm.contract_id = rm.contract_id
-            LEFT JOIN {secrets.SCHEMA}.route_mast rt ON rt.route_id = rm.trip_rate_route_id
+            {final_joins}
             WHERE {where_sql}
         """)
 
