@@ -237,3 +237,12 @@ class MasterCreationApi(Construct):
             request_validator=request_validator,
             method_responses=method_response
         )
+
+        verify_gps_device_status = master.add_resource("verifyGpsDeviceStatus")
+        verify_gps_device_status.add_method(
+            "POST",
+            master_lambda_integration,
+            request_validator=request_validator,
+            request_models={"application/json": models["verify_gps_device_status_model"]},
+            method_responses=method_response
+        )        

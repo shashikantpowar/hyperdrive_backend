@@ -49,6 +49,8 @@ class HyperdriveUatStack(Stack):
                 "REGION": "ap-south-1",
                 "ENV": "Uat",
                 "JWT_SECRET_KEY": "hyperdrive",
+                "VERIFY_GPS_DEVICE_STATUS": "TRUE",
+                "HYPERDRIVE_BUCKET": "more-hyperdrive"
             }
         )
         
