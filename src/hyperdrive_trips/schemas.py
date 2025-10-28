@@ -429,3 +429,14 @@ IRN_GENERATION={
   },
   "required": [ "bolNo"]
 }
+
+DC_GENERATION={
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "bolNo": {
+      "type": "number"
+    }
+  },
+  "required": [ "bolNo"]
+}
