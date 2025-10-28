@@ -28,17 +28,6 @@ def _error_response(message, status_code, detail=None):
         'result': detail
     }
 
-
-def _error_response(message, status_code, detail=None):
-    """Standardized error response format."""
-    return {
-        'statusCode': status_code,
-        'body': json.dumps({
-            'msg': 'error',
-            'result': detail or message
-        })
-    }
-
 def update_table(response_payload, bol_no):
     """
     Updates the trip_documents table with the generated challan path.
@@ -92,8 +81,8 @@ def generate_challan(event, claims=None):
                 return _error_response(f"Data not available for BOL No. {bol_no}", 404)
             
             # Prepare location parameters
-            from_loc_code = items_df["from_loc"].iloc[0]
-            to_loc_code = items_df["to_loc"].iloc[0]
+            from_loc_code = int(items_df["from_loc"].iloc[0])
+            to_loc_code = int(items_df["to_loc"].iloc[0])
             
             # 2. SECURE QUERY: From Location Details
             from_loc_details_sql = text("""
