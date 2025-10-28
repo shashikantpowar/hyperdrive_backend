@@ -34,14 +34,14 @@ class RouteService:
             INSERT INTO {secrets.SCHEMA}.route_mast
                 (route_name, est_km, toll_cost, frequency,
                  effective_from, effective_to,
-                 is_active, updated_by, contract_id, source_loc, sink_dest, est_time)
+                 is_active, updated_by, source_loc, sink_dest, est_time)
             VALUES
                 (:route_name, :est_km, :toll_cost, :frequency,
                  :effective_from, :effective_to,
-                 true, :updated_by, :contract_id, :source_loc, :sink_dest, :est_time)
+                 true, :updated_by, :source_loc, :sink_dest, :est_time)
             RETURNING route_id, route_name, est_km, toll_cost,
                       frequency, effective_from::varchar, effective_to::varchar,
-                      is_active, contract_id, source_loc, sink_dest, est_time, created_at::varchar, updated_at::varchar
+                      is_active, source_loc, sink_dest, est_time, created_at::varchar, updated_at::varchar
         """)
 
         try:
@@ -55,7 +55,6 @@ class RouteService:
                     "effective_from": payload.get("start_date"),
                     "effective_to": payload.get("end_date"),
                     "updated_by": payload["updated_by"],
-                    "contract_id": payload["contract_id"],
                     "source_loc": source_loc,
                     "sink_dest": sink_dest,  
                     "est_time":payload.get('estimated_time')
@@ -149,9 +148,9 @@ class RouteService:
             order_sql = "created_at desc"
 
         # --- Filters ---
-        if contract_id:
-            where.append("rm.contract_id = :contract_id")
-            query_params["contract_id"] = contract_id
+        # if contract_id:
+        #     where.append("rm.contract_id = :contract_id")
+        #     query_params["contract_id"] = contract_id
 
         if dc_city:
             where.append("rm.dc_city = :dc_city")
@@ -174,12 +173,12 @@ class RouteService:
             query_params["search"] = f"%{search}%"
 
         # --- Contract / Freight Method Join ---
-        if freight_method:
-            join_sql = f"INNER JOIN {secrets.SCHEMA}.contract_mast cm ON cm.contract_id = rm.contract_id"
-            where.append("cm.freight_method = :freight_method")
-            query_params["freight_method"] = freight_method
-        else:
-            join_sql = ""
+        # if freight_method:
+        #     join_sql = f"INNER JOIN {secrets.SCHEMA}.contract_mast cm ON cm.contract_id = rm.contract_id"
+        #     where.append("cm.freight_method = :freight_method")
+        #     query_params["freight_method"] = freight_method
+        # else:
+        #     join_sql = ""
 
         # --- Stop / Source / Destination Filters ---
         if source_loc or dest_loc or stop_id:
@@ -256,7 +255,7 @@ class RouteService:
                     rm.route_id, rm.route_name, est_km, toll_cost::float, frequency,
                     rm.effective_from::varchar, rm.effective_to::varchar,
                     rm.is_active, rm.created_at::varchar, rm.updated_at::varchar,
-                    rm.updated_by, rm.contract_id, rm.freight_method, est_time
+                    rm.updated_by, rm.freight_method, est_time
                 FROM {secrets.SCHEMA}.route_mast rm
                 {join_sql}
                 WHERE {where_sql}
@@ -365,7 +364,7 @@ class RouteService:
             WHERE route_id = :route_id
             RETURNING route_id, route_name, est_km, toll_cost, frequency,
                     effective_from::varchar, effective_to::varchar,
-                    is_active, contract_id, source_loc, sink_dest,
+                    is_active, source_loc, sink_dest,
                     created_at::varchar, updated_at::varchar
         """)
 
