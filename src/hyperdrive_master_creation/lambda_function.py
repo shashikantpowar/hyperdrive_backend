@@ -5,6 +5,9 @@ import os
 from app_config.secrets import secrets
 from utils.constants import TOKEN_EXPIRED,INVALID_TOKEN,SOMETHING_WENT_WRONG
 from utils.helper import camel_to_snake_case, validate_schema, error_response
+from more_sso import validate_token, JWTValidationError
+from more_sso.exceptions import AccessDeniedError
+from more_sso import auth_required
 
 logger = logging.getLogger(__name__)
 logger.setLevel(secrets.LOG_LEVEL)
@@ -39,6 +42,7 @@ def last_segment_from_event(event):
     return path.strip("/").split("/")[-1]
 
 
+# @auth_required(permission='role',value='admin')
 def main(event, context=None):
     """
     Lambda handler
@@ -70,5 +74,5 @@ def main(event, context=None):
     
 
 
-# a = main({'body-json': {'key': '2021102092.jpg'}, 'params': {'path': {}, 'querystring': {}, 'header': {'Accept': '*/*', 'Accept-Encoding': 'gzip, deflate, br', 'Cache-Control': 'no-cache', 'CloudFront-Forwarded-Proto': 'https', 'CloudFront-Is-Desktop-Viewer': 'true', 'CloudFront-Is-Mobile-Viewer': 'false', 'CloudFront-Is-SmartTV-Viewer': 'false', 'CloudFront-Is-Tablet-Viewer': 'false', 'CloudFront-Viewer-ASN': '55836', 'CloudFront-Viewer-Country': 'IN', 'Content-Type': 'application/json', 'Host': 'd9a4qpxns5.execute-api.ap-south-1.amazonaws.com', 'Postman-Token': 'afcff3a9-3b7d-407d-bca0-53723f6e96d6', 'User-Agent': 'PostmanRuntime/7.49.0', 'Via': '1.1 1322009953622364e2aeebe7f1810218.cloudfront.net (CloudFront)', 'X-Amz-Cf-Id': '3GpvcM_wdB3LfruH5Y4Kl2WPgAtRhUMOxNwpX3GrKwG2uuUr34lwGw==', 'X-Amzn-Trace-Id': 'Root=1-68fb5d92-052119a1642eafb27fd3f075', 'X-Forwarded-For': '137.97.217.246, 15.158.22.181', 'X-Forwarded-Port': '443', 'X-Forwarded-Proto': 'https'}}, 'stage-variables': {}, 'context': {'account-id': '', 'api-id': 'd9a4qpxns5', 'api-key': '', 'authorizer-principal-id': '', 'caller': '', 'cognito-authentication-provider': '', 'cognito-authentication-type': '', 'cognito-identity-id': '', 'cognito-identity-pool-id': '', 'http-method': 'POST', 'stage': 'dev', 'source-ip': '137.97.217.246', 'user': '', 'user-agent': 'PostmanRuntime/7.49.0', 'user-arn': '', 'request-id': '1aef1265-51cd-4f80-96eb-ab5242324034', 'resource-id': 'rgzghz', 'resource-path': '/v1/master/verifyVehicleDetails'}})
+# a = main({'body-json': {}, 'params': {'path': {}, 'querystring': {'page': '1', 'pageSize': '10', 'search': 'rate'}, 'header': {'Accept': 'application/json, text/plain, */*', 'Accept-Encoding': 'gzip, deflate, br, zstd', 'Accept-Language': 'en-GB,en-US;q=0.9,en;q=0.8', 'CloudFront-Forwarded-Proto': 'https', 'CloudFront-Is-Desktop-Viewer': 'true', 'CloudFront-Is-Mobile-Viewer': 'false', 'CloudFront-Is-SmartTV-Viewer': 'false', 'CloudFront-Is-Tablet-Viewer': 'false', 'CloudFront-Viewer-ASN': '55836', 'CloudFront-Viewer-Country': 'IN', 'Host': 'd9a4qpxns5.execute-api.ap-south-1.amazonaws.com', 'origin': 'http://localhost:5173', 'priority': 'u=1, i', 'Referer': 'http://localhost:5173/', 'sec-ch-ua': '"Not)A;Brand";v="8", "Chromium";v="138", "Google Chrome";v="138"', 'sec-ch-ua-mobile': '?0', 'sec-ch-ua-platform': '"macOS"', 'sec-fetch-dest': 'empty', 'sec-fetch-mode': 'cors', 'sec-fetch-site': 'cross-site', 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36', 'Via': '2.0 82fccbbb63aecdd468ad9737a31e6b2c.cloudfront.net (CloudFront)', 'X-Amz-Cf-Id': 'K0h6rPDGpeFcEoAFall8p8uPbsUOnGLk_57ZkLrisgO_9Hy_PJHAKg==', 'X-Amzn-Trace-Id': 'Root=1-68ff573a-323ad7dc5fd347826e64aaaa', 'X-Forwarded-For': '137.97.217.246, 15.158.22.134', 'X-Forwarded-Port': '443', 'X-Forwarded-Proto': 'https'}}, 'stage-variables': {}, 'context': {'account-id': '', 'api-id': 'd9a4qpxns5', 'api-key': '', 'authorizer-principal-id': '', 'caller': '', 'cognito-authentication-provider': '', 'cognito-authentication-type': '', 'cognito-identity-id': '', 'cognito-identity-pool-id': '', 'http-method': 'GET', 'stage': 'dev', 'source-ip': '137.97.217.246', 'user': '', 'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36', 'user-arn': '', 'request-id': 'df42cb7c-dd6f-4f9e-9a98-3d73abaff9f4', 'resource-id': 'k08hah', 'resource-path': '/v1/master/listRates'}})
 # print(a)

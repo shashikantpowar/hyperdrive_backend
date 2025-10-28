@@ -225,7 +225,8 @@ class RateService:
             where.append("""
                 (
                     cm.contract_name ILIKE :search OR
-                    rt.route_name ILIKE :search
+                    rt.route_name ILIKE :search OR
+                    rm.name ILIKE :search
                 )
             """)
             query_params["search"] = f"%{search}%"
@@ -240,7 +241,7 @@ class RateService:
 
         q = text(f"""
             SELECT 
-                rm.rate_id, rm.contract_id, cm.contract_name, rt.route_name,
+                rm.name, rm.rate_id, rm.contract_id, cm.contract_name, rt.route_name,
                 rm.trip_rate, rm.trip_rate_route_id, rm.per_km_rate,
                 rm.payload_capacity_min, rm.payload_capacity_max,
                 rm.min_guarantee_km, rm.mg_amount, rm.waiting_charge_per_hour,

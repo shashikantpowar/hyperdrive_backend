@@ -28,6 +28,7 @@ class Settings():
     # Environment variables
     SECRET_NAME = os.environ.get("SECRET_NAME", "hyperdrive_uat")
     SCHEMA = os.environ.get("SCHEMA", "hyperdrive_dev")
+    FMS_SCHEMA = os.environ.get("FMS_SCHEMA", "fms_prod")
     AWS_REGION = os.environ.get("REGION", "ap-south-1")
     LOG_LEVEL = int(os.environ.get("LOG_LEVEL", "20"))
     ENV = os.environ.get("ENV", "local")
@@ -63,6 +64,7 @@ class Settings():
     GOOGLE_API_KEY = credentials["GOOGLE_API_KEY"]
     SURE_PASS_API_KEY = f"""Bearer {credentials["SURE_PASS_API_KEY"]}"""
     SURE_PASS_API = credentials["SURE_PASS_API"]
-    HYPERDRIVE_BUCKET = "more-hyperdrive"
+    HYPERDRIVE_BUCKET =  os.environ.get("HYPERDRIVE_BUCKET","more-hyperdrive")
+    VERIFY_GPS_DEVICE_STATUS = os.environ.get("VERIFY_GPS_DEVICE_STATUS","TRUE")
 
 secrets = Settings()
