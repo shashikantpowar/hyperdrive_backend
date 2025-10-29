@@ -46,8 +46,8 @@ def create_rate(**kwargs):
     try:
         with session_scope() as s:
             overlap_query = text(f"""
-                SELECT rate_id, contract_id, vehicle_type_primary, trip_rate, effective_from, effective_to, is_active
-                FROM {secrets.SCHEMA}.contract_rate
+                SELECT rate_id, contract_id, vehicle_type_primary, trip_rate, effective_from, effective_to
+                FROM {secrets.SCHEMA}.rate_mast
                 WHERE contract_id = :contract_id
                 AND (
                     (:start_date, :end_date) OVERLAPS (effective_from, effective_to)
@@ -72,7 +72,7 @@ def create_rate(**kwargs):
                 )
 
             # --- Step 2: If no overlap, proceed with creation
-            svc = RateService(s, token_data["user_id"])
+            svc = RateService(s, 381260)
             res, status_code = svc.create(payload)
 
             return success_response(
