@@ -8,7 +8,7 @@ from ..models.trips_api_models import trips_api_models
 from ..utils.api_gateway_utils import create_non_proxy_integration, create_method_response
 
 class TripsApi(Construct):
-    def __init__(self, scope: Construct, id: str, *, rest_api: apigw.RestApi, api_v1_resource: apigw.IResource, request_validator: apigw.RequestValidator, trips_lambda: _lambda.Function):
+    def __init__(self, scope: Construct, id: str, *, rest_api: apigw.RestApi, api_v1_resource: apigw.IResource, request_validator: apigw.RequestValidator, trips_lambda: _lambda.Function, required_api_key: apigw.ApiKey):
         super().__init__(scope, id)
 
         trips_lambda_integration = create_non_proxy_integration(self, rest_api, trips_lambda)
