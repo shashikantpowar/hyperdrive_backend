@@ -30,22 +30,34 @@ def _error_response(message, status_code, detail=None):
 
 def update_table(response_payload, bol_no):
     """
-    Updates the trip_documents table with the generated challan path.
+    UPSERTs (Update or Insert) the delivery challan path into the trip_documents table.
+    It handles both creation of a new record and updating an existing one.
     """
     file_location = response_payload.get('file_location')
     
-    update_query = text(f"""
-        UPDATE {HYPERDRIVE_SCHEMA}.trip_documents
-        SET delivery_challan_path = :file_location
-        WHERE bol_no = :bol_no
-    """)
-    
-    with postgres_c.begin() as connection:
-        connection.execute(
-            update_query,
-            {"file_location": file_location, "bol_no": bol_no}
+    upsert_query = text("""
+        INSERT INTO hyperdrive_dev.trip_documents (
+            bol_no,
+            delivery_challan_path
+        ) VALUES (
+            :bol_no,
+            :file_location
         )
-        logger.info(f"Updated delivery challan path for BOL No: {bol_no}")
+        ON CONFLICT (bol_no) DO UPDATE
+        SET 
+            delivery_challan_path = EXCLUDED.delivery_challan_path
+    """)
+
+    with postgres_c.begin() as connection:
+        try:
+            connection.execute(
+                upsert_query,
+                {"file_location": file_location, "bol_no": bol_no}
+            )
+            logger.info(f"UPSERT complete for BOL No: {bol_no}. Path: {file_location}")
+        except Exception as e:
+            logger.error(f"Failed to execute UPSERT for BOL No {bol_no}: {str(e)}", exc_info=True)
+            return _error_response("Database UPSERT failed.", 500, detail=str(e))
         
     return {'statusCode': 200,
         'msg': 'success',
