@@ -272,11 +272,11 @@ def calculate_route_estimates(**kwargs):
 
                 row = s.execute(sql, {"from_loc": from_loc, "to_loc": to_loc}).mappings().first()
 
-                if not row:
-                    raise Exception(f"⚠️ Missing distance record for {from_loc} → {to_loc}")
+                # if not row:
+                    # raise Exception(f"⚠️ Missing distance record for {from_loc} → {to_loc}")
 
-                distance_km = row["distance_km"] or 0.0
-                duration_min = row["duration_min"] or 0.0
+                distance_km = row.get("distance_km") or 0.0
+                duration_min = row.get("duration_min") or 0.0
 
                 total_km += distance_km
                 total_min += duration_min
@@ -304,4 +304,3 @@ def calculate_route_estimates(**kwargs):
         print("🐍 File: route/handler.py | calculate_route_estimates | Exception:", e)
         traceback.print_exc()
         return error_response(status_code=500, error="Failed to calculate route estimates.")
-
