@@ -204,7 +204,7 @@ class TripsApi(Construct):
             method_responses=method_response
         )
 
-        wms_trips_resource = version.add_resource("wms_trips")
+        wms_trips_resource = trips_resource.add_resource("wms_trips")
         wms_trips_resource.add_method(
             "GET",
             trips_lambda_integration,
