@@ -18,6 +18,7 @@ import ad_hoc_trips
 import delivery_challan
 import eway_bill
 import tax_invoice
+import wms_trips
 
 
 # Setup logger
@@ -304,6 +305,14 @@ def main(event, context):
             }
             validate(event=params, schema=schemas.TAX_INVOICE_GENERATION)
             return tax_invoice.generate_tax_invoice(event)
+
+        if raw_path == '/v1/trips/wms_trips':
+            query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
+            params = {
+            "loc": int(query_params.get("loc"))
+            }
+            validate(event=params, schema=schemas.WMS_TRIPS)
+            return wms_trips.generate_wms_trips(event)
 
         else:
             return response(404, "Endpoint not found", "error")
