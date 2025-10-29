@@ -179,7 +179,7 @@ class RouteService:
         #     query_params["freight_method"] = freight_method
         # else:
         #     join_sql = ""
-
+        join_sql = ""
         # --- Stop / Source / Destination Filters ---
         if source_loc or dest_loc or stop_id:
             join_sql += f" INNER JOIN {secrets.SCHEMA}.store_sequence_mast sfilter ON sfilter.route_id = rm.route_id"
