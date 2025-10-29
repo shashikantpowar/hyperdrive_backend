@@ -17,6 +17,32 @@ class HyperdriveUatStack(Stack):
     def __init__(self, app: cdk.App, construct_id: str, **kwargs) -> None:
         super().__init__(app, construct_id, **kwargs)
 
+        wms_api_key = apigw.ApiKey(self, "WmsApiKey",
+            api_key_name="HyperdriveWmsKey",
+            description="Key for WMS access to specific endpoints"
+        )
+
+        wms_usage_plan = apigw.UsagePlan(self, "WmsUsagePlan",
+            name="WmsAccessPlan",
+            throttle=apigw.ThrottleSettings(
+                rate_limit=100,  # 100 requests per second
+                burst_limit=30,  # 30 requests burst capacity
+            ),
+            quota=apigw.QuotaSettings(
+                limit=500000,  # 500,000 requests per month
+                period=apigw.Period.MONTH,
+            ),
+            api_stages=[
+                apigw.UsagePlanPerApiStage(
+                    api=hyperdrive_uat_api,
+                    stage=hyperdrive_uat_api.deployment_stage
+                )
+            ]
+        )
+
+        # Associate the key with the plan
+        wms_usage_plan.add_api_key(wms_api_key)
+
         vpc_id = self.node.try_get_context("vpc_id")
         security_group_id = self.node.try_get_context("security_group_id")
         lambda_role_arn = self.node.try_get_context("lambda_role_arn")
@@ -143,7 +169,8 @@ class HyperdriveUatStack(Stack):
             rest_api=hyperdrive_uat_api,
             api_v1_resource=api_v1_resource,
             request_validator=api_request_validator,
-            trips_lambda=hyperdrive_trips_uat_lambda
+            trips_lambda=hyperdrive_trips_uat_lambda,
+            required_api_key=wms_api_key
         )
 
         LocationsApi(self, "LocationsApi",

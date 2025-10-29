@@ -451,3 +451,13 @@ TAX_INVOICE_GENERATION={
   },
   "required": [ "bolNo"]
 }
+
+WMS_TRIPS={
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "loc": {
+      "type": "number"
+    }
+  }
+}
