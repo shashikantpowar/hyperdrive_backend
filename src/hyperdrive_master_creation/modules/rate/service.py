@@ -1,12 +1,25 @@
+
 from sqlalchemy import text
-from utils.helper import snake_to_camel_case, camel_to_snake_case,  push_file_from_a_to_b, pre_signed_post, get_content_type_from_s3, invoke_docuverse_api
+from sqlalchemy.exc import IntegrityError
+from utils.helper import (
+    snake_to_camel_case,
+    camel_to_snake_case,
+    push_file_from_a_to_b,
+    pre_signed_post,
+    get_content_type_from_s3,
+    invoke_docuverse_api,
+)
 from app_config.secrets import secrets
 import json
-
 
 class RateNotFound(Exception):
     pass
 
+
+
+
+class RateNotFound(Exception):
+    pass
 
 class RateService:
     def __init__(self, conn, owner_user_id):
@@ -21,7 +34,6 @@ class RateService:
             "vehicle_type_primary": "TATA ACE GOLD",
             "vehicle_type_alternate": "EICHER 14FT",
             "pri_fleet_id": 1001,
-            "sec_fleet_id": 1002,
             "payload_capacity_min": 5.0,
             "payload_capacity_max": 10.0,
             "trip_rate": 12500.50,
@@ -39,7 +51,6 @@ class RateService:
         payload["updated_by"] = str(self.owner_user_id)
         s3_file_name = payload.get("s3_file_name")
 
-        doc_id = None
         if not s3_file_name:
             raise Exception("Missing required document (s3_file_name). Please upload before creating rate.")
 
@@ -50,7 +61,7 @@ class RateService:
 
         dest_post_data = pre_signed_post(payload={"key": s3_file_name, "content_type": content_type})
         try:
-            upload_result = push_file_from_a_to_b(source_bucket, source_key, dest_post_data)
+            push_file_from_a_to_b(source_bucket, source_key, dest_post_data)
             print("✅ File moved to destination bucket successfully.")
         except Exception as e:
             print(f"🚨 File push failed: {e}")
@@ -70,20 +81,20 @@ class RateService:
         sql = text(f"""
             INSERT INTO {secrets.SCHEMA}.rate_mast
                 (contract_id, payload_capacity_min, payload_capacity_max,
-                trip_rate, trip_rate_route_id, per_km_rate,
-                min_guarantee_km, mg_amount, waiting_charge_per_hour,
-                effective_from, effective_to,
-                pri_fleet_id, sec_fleet_id, updated_by, doc_id, name)
+                 trip_rate, trip_rate_route_id, per_km_rate,
+                 min_guarantee_km, mg_amount, waiting_charge_per_hour,
+                 effective_from, effective_to,
+                 pri_fleet_id, updated_by, doc_id, name)
             VALUES
                 (:contract_id, :payload_capacity_min, :payload_capacity_max,
-                :trip_rate, :trip_rate_route_id, :per_km_rate,
-                :min_guarantee_km, :mg_amount, :waiting_charge_per_hour,
-                :effective_from, :effective_to,
-                :pri_fleet_id, :sec_fleet_id, :updated_by, :doc_id, :name)
+                 :trip_rate, :trip_rate_route_id, :per_km_rate,
+                 :min_guarantee_km, :mg_amount, :waiting_charge_per_hour,
+                 :effective_from, :effective_to,
+                 :pri_fleet_id, :updated_by, :doc_id, :name)
             RETURNING name, rate_id, contract_id, trip_rate, per_km_rate, mg_amount,
-                    waiting_charge_per_hour, pri_fleet_id, sec_fleet_id,
-                    effective_from::varchar, effective_to::varchar,
-                    doc_id, created_at::varchar, updated_at::varchar, name
+                      waiting_charge_per_hour, pri_fleet_id,
+                      effective_from::varchar, effective_to::varchar,
+                      doc_id, created_at::varchar, updated_at::varchar, name
         """)
 
         params = {
@@ -100,7 +111,6 @@ class RateService:
             "effective_from": payload.get("effective_from"),
             "effective_to": payload.get("effective_to"),
             "pri_fleet_id": payload.get("pri_fleet_id"),
-            "sec_fleet_id": payload.get("sec_fleet_id"),
             "updated_by": payload["updated_by"],
             "doc_id": doc_id,
         }
@@ -115,6 +125,38 @@ class RateService:
             print(f"✅ Successfully created Rate ID: {rate_result['rateId']}")
             return rate_result, 200
 
+        except IntegrityError as e:
+            self.c.rollback()
+            err_msg = str(e.orig)
+            print(f"❌ IntegrityError: {err_msg}")
+
+            if "uniq_contract_fleet_payload" in err_msg:
+                conflict_q = text(f"""
+                    SELECT rate_id, contract_id, pri_fleet_id, payload_capacity_min,
+                           trip_rate, per_km_rate, mg_amount,
+                           effective_from::varchar, effective_to::varchar, created_at::varchar
+                    FROM {secrets.SCHEMA}.rate_mast
+                    WHERE contract_id = :contract_id
+                      AND pri_fleet_id = :pri_fleet_id
+                      AND payload_capacity_min = :payload_capacity_min
+                    LIMIT 1
+                """)
+                existing = self.c.execute(conflict_q, {
+                    "contract_id": payload.get("contract_id"),
+                    "pri_fleet_id": payload.get("pri_fleet_id"),
+                    "payload_capacity_min": payload.get("payload_capacity_min"),
+                }).mappings().first()
+
+                if existing:
+                    existing_rate = {snake_to_camel_case(k): v for k, v in existing.items()}
+                    print("⚠️ Duplicate rate detected; returning existing record.")
+                    return existing_rate, 409
+
+                raise Exception("Duplicate rate exists with same contract, fleet, and payload capacity.")
+
+            else:
+                raise Exception(f"Database integrity violation: {err_msg}")
+
         except Exception as e:
             self.c.rollback()
             print(f"🚨 Error during rate creation: {e}")
@@ -127,7 +169,6 @@ class RateService:
             raise Exception("rate_id is required for update.")
 
         payload["updated_by"] = str(self.owner_user_id)
-
         excluded = {"rate_id", "created_at", "s3_file_name"}
         update_fields = [f"{k} = :{k}" for k in payload.keys() if k not in excluded]
 
@@ -142,7 +183,7 @@ class RateService:
                     WHERE rate_id = :rate_id
                     RETURNING rate_id, contract_id, vehicle_type_primary, vehicle_type_alternate,
                             trip_rate, per_km_rate, mg_amount, waiting_charge_per_hour,
-                            pri_fleet_id, sec_fleet_id, doc_id, updated_at::varchar
+                            pri_fleet_id, doc_id, updated_at::varchar
                 """)
                 row = self.c.execute(sql, payload).mappings().first()
                 if not row:
@@ -155,19 +196,13 @@ class RateService:
             s3_file_name = payload.get("s3_file_name")
             if s3_file_name:
                 print(f"📄 File received for rate update: {s3_file_name}")
-
                 source_bucket = secrets.HYPERDRIVE_BUCKET
                 source_key = f"hyperdrive_uat/master/{s3_file_name}"
-
-                # Get file content type
                 content_type = get_content_type_from_s3(source_bucket, source_key)
-                print("🧾 Content type detected:", content_type)
-
-                # Generate presigned POST for destination bucket
                 dest_post_data = pre_signed_post(payload={"key": s3_file_name, "content_type": content_type})
 
                 try:
-                    upload_result = push_file_from_a_to_b(source_bucket, source_key, dest_post_data)
+                    push_file_from_a_to_b(source_bucket, source_key, dest_post_data)
                     print("✅ File successfully pushed to destination bucket.")
                 except Exception as e:
                     print(f"🚨 File push failed: {e}")
@@ -178,8 +213,6 @@ class RateService:
 
                 if payload_res.get("statusCode") == 200:
                     doc_id = payload_res.get("body", {}).get("result", {}).get("doc_id", [None])[0]
-                    print(f"📎 Received doc_id from Docuverse: {doc_id}")
-
                     upd_q = text(f"""
                         UPDATE {secrets.SCHEMA}.rate_mast
                         SET doc_id = :doc_id, updated_at = NOW()
@@ -187,7 +220,6 @@ class RateService:
                     """)
                     self.c.execute(upd_q, {"doc_id": doc_id, "rate_id": rate_id})
                     self.c.commit()
-
                     rate["docId"] = doc_id
                 else:
                     print("⚠️ Docuverse registration failed; doc_id not updated.")
@@ -195,11 +227,42 @@ class RateService:
 
             return rate, 200
 
+        # ---- Handle unique constraint violation
+        except IntegrityError as e:
+            self.c.rollback()
+            err_msg = str(e.orig)
+            print(f"❌ IntegrityError during rate update: {err_msg}")
+
+            if "uniq_contract_fleet_payload" in err_msg:
+                conflict_q = text(f"""
+                    SELECT rate_id, contract_id, pri_fleet_id, payload_capacity_min,
+                        trip_rate, per_km_rate, mg_amount,
+                        effective_from::varchar, effective_to::varchar, created_at::varchar
+                    FROM {secrets.SCHEMA}.rate_mast
+                    WHERE contract_id = :contract_id
+                    AND pri_fleet_id = :pri_fleet_id
+                    AND payload_capacity_min = :payload_capacity_min
+                    LIMIT 1
+                """)
+                existing = self.c.execute(conflict_q, {
+                    "contract_id": payload.get("contract_id"),
+                    "pri_fleet_id": payload.get("pri_fleet_id"),
+                    "payload_capacity_min": payload.get("payload_capacity_min"),
+                }).mappings().first()
+
+                if existing:
+                    existing_rate = {snake_to_camel_case(k): v for k, v in existing.items()}
+                    print("⚠️ Duplicate rate detected on update; returning existing record.")
+                    return existing_rate, 409
+
+                raise Exception("Duplicate rate exists with same contract, fleet, and payload capacity.")
+            else:
+                raise Exception(f"Database integrity violation: {err_msg}")
+
         except Exception as e:
             self.c.rollback()
             print("❌ Exception during rate update:", e)
             raise
-
     def list(self, params, limit=10, offset=1, search=""):
         where = ["1=1"]
         query_params = {}
@@ -266,7 +329,7 @@ class RateService:
                 rm.payload_capacity_min, rm.payload_capacity_max,
                 rm.min_guarantee_km, rm.mg_amount, rm.waiting_charge_per_hour,
                 rm.effective_from::varchar, rm.effective_to::varchar,
-                rm.approver_id, rm.pri_fleet_id, rm.sec_fleet_id,
+                rm.approver_id, rm.pri_fleet_id,
                 rm.doc_id, cm.freight_method, cm.dc_city,
                 rm.created_at::varchar, rm.updated_at::varchar
                 {", ms.supplier_name AS vendor_name" if vendor_id else ""}
