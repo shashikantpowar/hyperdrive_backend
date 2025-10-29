@@ -17,6 +17,8 @@ import location_apis
 import ad_hoc_trips
 import irn_generation
 import delivery_challan
+import eway_bill
+import tax_invoice
 
 
 # Setup logger
@@ -295,6 +297,22 @@ def main(event, context):
             }
             validate(event=params, schema=schemas.DC_GENERATION)
             return delivery_challan.generate_challan(event)
+
+        if raw_path == '/v1/trips/ewaybill_generation':
+            query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
+            params = {
+            "bolNo": int(query_params.get("bolNo"))
+            }
+            validate(event=params, schema=schemas.EWAYBILL_GENERATION)
+            return eway_bill.generate_ewaybill(event)
+
+        if raw_path == '/v1/trips/tax_invoice_generation':
+            query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
+            params = {
+            "bolNo": int(query_params.get("bolNo"))
+            }
+            validate(event=params, schema=schemas.TAX_INVOICE_GENERATION)
+            return tax_invoice.generate_tax_invoice(event)
 
         else:
             return response(404, "Endpoint not found", "error")

@@ -192,3 +192,25 @@ class TripsApi(Construct):
             },
             method_responses=method_response
         )
+
+        ewaybill_generation_resource = trips_resource.add_resource("ewaybill_generation")
+        ewaybill_generation_resource.add_method(
+            "GET",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            request_parameters={
+                "method.request.querystring.bolNo": True
+            },
+            method_responses=method_response
+        )
+
+        tax_invoice_generation_resource = trips_resource.add_resource("tax_invoice_generation")
+        tax_invoice_generation_resource.add_method(
+            "GET",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            request_parameters={
+                "method.request.querystring.bolNo": True
+            },
+            method_responses=method_response
+        )
