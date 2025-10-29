@@ -419,17 +419,6 @@ UPDATE_TRIP_STATUS={
   "required": [ "tripId", "status"]
 }
 
-IRN_GENERATION={
-  "$schema": "http://json-schema.org/draft-07/schema#",
-  "type": "object",
-  "properties": {
-    "bolNo": {
-      "type": "number"
-    }
-  },
-  "required": [ "bolNo"]
-}
-
 DC_GENERATION={
   "$schema": "http://json-schema.org/draft-07/schema#",
   "type": "object",

@@ -107,8 +107,6 @@ def generate_ewaybill(event, claims=None):
         #irn = 'UP14RT1291'
         irn = ''
 
-        finalJson = []
-
         with postgres_c.begin() as connection:
             rms_query = f"""select s.shipment,s.bol_no,s.ship_date,s.to_loc,s.from_loc, s.item,s.unit_cost,s.expected_qty,i.item_desc as product_name
                 from tran.shipment s
@@ -135,11 +133,11 @@ def generate_ewaybill(event, claims=None):
 
         if seller_state == buyer_state:
             subtype = "Others"
-            doc_type = "e-way bill"
+            doc_type = "CHL"
             sub_supply_reason = "For Own Used"
         else:
             subtype = "Supply"
-            doc_type = "Invoice"
+            doc_type = "INV"
             sub_supply_reason = "For Own Used"
             
         seller_df.rename(columns = {'from_loc':'FROM_LOC'}, inplace = True)
@@ -284,13 +282,13 @@ def generate_ewaybill(event, claims=None):
         
         payload = {}
         payload["ewb_payload"] = ewb_payload
-        payload["user_id"] = int(419287)
+        payload["user_id"] = int(419287) #Update with dynamic user id before production
         payload["action"] = "generate_ewb"
         payload["module_name"] = "hyperdrive_uat"
         payload["to_no"] = bol_no
 
         response = lambda_client.invoke(
-            FunctionName='supertax',          # Replace with your Lambda function name
+            FunctionName=f'{SUPERTAX_LAMBDA}',          # Replace with your Lambda function name
             InvocationType='RequestResponse', # Wait for result
             Payload=json.dumps(payload)
         )
@@ -303,7 +301,7 @@ def generate_ewaybill(event, claims=None):
         if response_payload.get('status') == 'success':
             return update_table(response_payload, bol_no)
         else:
-            return _error_response("Failed to generate e-way bill", response_payload.get('statusCode', 500), response_payload.get('result'))
+            return _error_response("Failed to generate e-way bill", 500, response_payload)
 
     except Exception as e:
         logger.error(f"Error in generate_eway_bill: {str(e)}", exc_info=True)

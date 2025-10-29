@@ -295,7 +295,7 @@ def generate_tax_invoice(event, claims=None):
 
         invoice_payload = {
         "action": "generate_tax_invoice",
-        "user_id": int(419287),
+        "user_id": int(419287), #Update with dynamic user id before production
         "module_name": "hyperdrive_uat",
         "pdf_data": pdf_data,
         "stax_payload": {
@@ -325,7 +325,7 @@ def generate_tax_invoice(event, claims=None):
         if response_payload.get('status') == 'success':
             return update_table(response_payload, bol_no)
         else:
-            return _error_response("Failed to generate e-way bill", response_payload.get('statusCode', 500), response_payload.get('result'))
+            return _error_response("Failed to generate tax invoice", 500, response_payload)
 
     except Exception as e:
         logger.exception("Error generating tax invoice")

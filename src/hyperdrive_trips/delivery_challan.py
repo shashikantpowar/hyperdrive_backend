@@ -129,7 +129,7 @@ def generate_challan(event, claims=None):
         # Prepare PDF payload dictionary (using safe .iloc[0] access after checking for empty df earlier)
         dc_payload = {
             "action": "generate_challan",
-            "user_id": int(419287),
+            "user_id": int(419287), #Update with dynamic user id before production
             "module_name": "hyperdrive_uat",
             "pdf_data": {
                 "items": ItemList,
@@ -163,11 +163,11 @@ def generate_challan(event, claims=None):
         
         # Invoke the Supertax Lambda
         response = lambda_client.invoke(
-            FunctionName='supertax',
+            FunctionName=f'{SUPERTAX_LAMBDA}',
             InvocationType='RequestResponse', 
             Payload=json.dumps(dc_payload, indent=4, default=str)
         )
-        
+
         response_payload = json.loads(response['Payload'].read().decode('utf-8'))
 
         print(json.dumps(response_payload, indent=2))
@@ -175,7 +175,7 @@ def generate_challan(event, claims=None):
         if response_payload.get('status') == 'success':
             return update_table(response_payload, bol_no)
         else:
-            return _error_response("Failed to generate delivery challan", response_payload.get('statusCode', 500), response_payload.get('result'))
+            return _error_response("Failed to generate delivery challan", 500, response_payload)
 
     except Exception as e:
         logger.error(f"Error in generate_challan: {str(e)}", exc_info=True)
