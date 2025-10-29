@@ -33,22 +33,22 @@ def update_table(response_payload, bol_no):
     UPSERTs (Update or Insert) the e-way bill path into the trip_documents table.
     It handles both creation of a new record and updating an existing one.
     """
-    irn = response_payload.get('irn')
+    irn_no = response_payload.get('irn')
     tax_invoice_path = response_payload.get('file_location')
     
     upsert_query = text("""
         INSERT INTO hyperdrive_dev.trip_documents (
             bol_no,
-            irn,
+            irn_no,
             tax_invoice_path
         ) VALUES (
             :bol_no,
-            :irn,
+            :irn_no,
             :tax_invoice_path
         )
         ON CONFLICT (bol_no) DO UPDATE
         SET
-            irn = EXCLUDED.irn,
+            irn_no = EXCLUDED.irn_no,
             tax_invoice_path = EXCLUDED.tax_invoice_path
     """)
 
@@ -56,7 +56,7 @@ def update_table(response_payload, bol_no):
         try:
             connection.execute(
                 upsert_query,
-                {"tax_invoice_path": tax_invoice_path, "bol_no": bol_no, "irn": irn}
+                {"tax_invoice_path": tax_invoice_path, "bol_no": bol_no, "irn_no": irn_no}
             )
             logger.info(f"UPSERT IRN and Tax Invoice complete for BOL No: {bol_no}. Path: {tax_invoice_path}")
         except Exception as e:

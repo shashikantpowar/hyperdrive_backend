@@ -15,7 +15,6 @@ import get_trips
 import generate_s3_urls
 import location_apis
 import ad_hoc_trips
-import irn_generation
 import delivery_challan
 import eway_bill
 import tax_invoice
