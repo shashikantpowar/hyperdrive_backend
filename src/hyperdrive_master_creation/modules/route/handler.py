@@ -42,12 +42,12 @@ def create_route(**kwargs):
 
         with session_scope() as s:
             overlap_query = text(f"""
-                SELECT route_id, route_name, start_date, end_date, is_active
+                SELECT route_id, route_name, effective_from, effective_to, is_active
                 FROM {secrets.SCHEMA}.route_mast
                 WHERE contract_id = :contract_id
                   AND is_active = TRUE
                   AND (
-                      (:start_date, :end_date) OVERLAPS (start_date, end_date)
+                      (:start_date, :end_date) OVERLAPS (effective_from, effective_to)
                   )
                 LIMIT 1
             """)
@@ -66,7 +66,7 @@ def create_route(**kwargs):
                     result=existing
                 )
 
-            service = RouteService(s, token_data["user_id"])
+            service = RouteService(s, 381260)
             res, status_code = service.create(payload)
 
             if status_code == 200:
