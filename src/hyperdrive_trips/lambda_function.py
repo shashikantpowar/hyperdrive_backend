@@ -281,14 +281,6 @@ def main(event, context):
             payload = get_payload(event)
             validate(event=payload, schema=schemas.UPDATE_TRIP_STATUS)
             return get_trips.update_trip_status(event)
-
-        if raw_path == '/v1/trips/irn_generation':
-            query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
-            params = {
-            "bolNo": int(query_params.get("bolNo"))
-            }
-            validate(event=params, schema=schemas.IRN_GENERATION)
-            return irn_generation.irn_generation(event)
         
         if raw_path == '/v1/trips/dc_generation':
             query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
