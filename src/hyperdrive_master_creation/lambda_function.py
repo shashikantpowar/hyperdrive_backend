@@ -5,12 +5,18 @@ import os
 from app_config.secrets import secrets
 from utils.constants import TOKEN_EXPIRED,INVALID_TOKEN,SOMETHING_WENT_WRONG
 from utils.helper import camel_to_snake_case, validate_schema, error_response
-from more_sso import validate_token, JWTValidationError
-from more_sso.exceptions import AccessDeniedError
-from more_sso import auth_required
+from more_sso import auth_required, init_sso_config, root_auth_required
+from modules.auth.authentication import is_authorized
 
 logger = logging.getLogger(__name__)
 logger.setLevel(secrets.LOG_LEVEL)
+
+
+init_sso_config(
+ public_key_uri="ea308b8b-4356-490d-bef9-f328abead6e1",
+ audience="fleet_uat"
+)
+
 
 HANDLER_MAP = {
     "contract_create"               :   "modules.contract.handler",
@@ -35,6 +41,8 @@ HANDLER_MAP = {
 }
 
 
+
+
 def last_segment_from_event(event):
     ctx = event.get("context") or {}
     path = ctx.get("path") or ctx.get("resource-path") or ctx.get("resourcePath")
@@ -48,6 +56,15 @@ def main(event, context=None):
     """
     Lambda handler
     """
+
+    if event.get("resolverContext"):
+        user = {"role":"default",**event.get("resolverContext")}
+    else:
+        user = is_authorized(event['headers'].get('access'))
+    
+    print("🐍 File: hyperdrive_master_creation/lambda_function.py | Line: 64 | main ~ user",user)
+
+
     logger.info(event)
     print("🐍 File: hyperdrive_master_creation/lambda_function.py | Line: 31 | main ~ event",event)
     try:
