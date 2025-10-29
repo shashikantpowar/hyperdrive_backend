@@ -275,8 +275,8 @@ def calculate_route_estimates(**kwargs):
                 # if not row:
                     # raise Exception(f"⚠️ Missing distance record for {from_loc} → {to_loc}")
 
-                distance_km = row.get("distance_km") or 0.0
-                duration_min = row.get("duration_min") or 0.0
+                distance_km = row["distance_km"] if row else 0.0
+                duration_min = row["duration_min"] if row else 0.0
 
                 total_km += distance_km
                 total_min += duration_min
