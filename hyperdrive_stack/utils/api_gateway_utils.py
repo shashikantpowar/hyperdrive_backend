@@ -39,21 +39,41 @@ def create_non_proxy_integration(scope: Construct, rest_api: apigw.RestApi, lamb
                 response_templates={"application/json": "$input.body"}
             ),
 
-            # Error paths (Lambda raised an error; match by errorMessage prefix)
-            apigw.IntegrationResponse(status_code="400", selection_pattern="^400:.*",
-                                      response_parameters=cors_params, response_templates=error_template),
-            apigw.IntegrationResponse(status_code="401", selection_pattern="^401:.*",
-                                      response_parameters=cors_params, response_templates=error_template),
-            apigw.IntegrationResponse(status_code="403", selection_pattern="^403:.*",
-                                      response_parameters=cors_params, response_templates=error_template),
-            apigw.IntegrationResponse(status_code="404", selection_pattern="^404:.*",
-                                      response_parameters=cors_params, response_templates=error_template),
-            apigw.IntegrationResponse(status_code="409", selection_pattern="^409:.*",
-                                      response_parameters=cors_params, response_templates=error_template),
-            apigw.IntegrationResponse(status_code="422", selection_pattern="^422:.*",
-                                      response_parameters=cors_params, response_templates=error_template),
-            apigw.IntegrationResponse(status_code="500", selection_pattern="^5\\d\\d:.*",
-                                      response_parameters=cors_params, response_templates=error_template),
+            apigw.IntegrationResponse(status_code="401",
+                selection_pattern=".*\\b401:.*",   # was ^401:.*
+                response_parameters=cors_params,
+                response_templates=error_template
+            ),
+            apigw.IntegrationResponse(status_code="400",
+                selection_pattern=".*\\b400:.*",
+                response_parameters=cors_params,
+                response_templates=error_template
+            ),
+            apigw.IntegrationResponse(status_code="403",
+                selection_pattern=".*\\b403:.*",
+                response_parameters=cors_params,
+                response_templates=error_template
+            ),
+            apigw.IntegrationResponse(status_code="404",
+                selection_pattern=".*\\b404:.*",
+                response_parameters=cors_params,
+                response_templates=error_template
+            ),
+            apigw.IntegrationResponse(status_code="409",
+                selection_pattern=".*\\b409:.*",
+                response_parameters=cors_params,
+                response_templates=error_template
+            ),
+            apigw.IntegrationResponse(status_code="422",
+                selection_pattern=".*\\b422:.*",
+                response_parameters=cors_params,
+                response_templates=error_template
+            ),
+            apigw.IntegrationResponse(status_code="500",
+                selection_pattern=".*\\b5\\d\\d:.*",
+                response_parameters=cors_params,
+                response_templates=error_template
+            ),
         ],
         request_templates={
             "application/json": '''#set($allParams = $input.params())
