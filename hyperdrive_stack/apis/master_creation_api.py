@@ -5,13 +5,14 @@ from aws_cdk import (
 from constructs import Construct
 
 from ..models.master_creation_api_models import master_creation_models
-from ..utils.api_gateway_utils import create_non_proxy_integration, create_method_response
+from ..utils.api_gateway_utils import create_non_proxy_integration, create_method_response, create_proxy_integration
 
 class MasterCreationApi(Construct):
     def __init__(self, scope: Construct, id: str, *, rest_api: apigw.RestApi, api_v1_resource: apigw.IResource, request_validator: apigw.RequestValidator, master_lambda: _lambda.Function):
         super().__init__(scope, id)
 
-        master_lambda_integration = create_non_proxy_integration(self, rest_api, master_lambda)
+        # master_lambda_integration = create_non_proxy_integration(self, rest_api, master_lambda)
+        master_lambda_integration = create_proxy_integration(master_lambda)
         method_response = create_method_response()
 
         # Create models once and store them
