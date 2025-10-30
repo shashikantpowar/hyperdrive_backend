@@ -67,8 +67,12 @@ STATUS_PREFIX = {
 }
 class ApiError(Exception):
     def __init__(self, code: int, message: str):
-        super().__init__(f"{code}:{message}")
-        self.code = code
+        self.code = int(code)
+        self.message = str(message)
+        # errorMessage that API GW sees will be exactly "401:Invalid ..."
+        super().__init__(f"{self.code}:{self.message}")
+    def __str__(self):
+        return f"{self.code}:{self.message}"
 
 def raise_error_response(msg: str, *, status_code: int = 400, result: dict | None = None):
     body = {"msg": msg, "result": (result or {})}
