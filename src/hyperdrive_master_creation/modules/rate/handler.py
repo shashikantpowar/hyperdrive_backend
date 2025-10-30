@@ -137,7 +137,7 @@ def update_rate(**kwargs):
         traceback.print_exc()
         return error_response(status_code=500, error="Something went wrong while updating the rate.")
 
-@require_scope([VIEW_RATE, WRITE_RATE, APPROVE_RATE])
+@require_scope([VIEW_RATE, WRITE_RATE])
 def list_rates(**kwargs):
     """
     Query Params:
