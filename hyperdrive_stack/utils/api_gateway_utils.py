@@ -17,9 +17,14 @@ def create_non_proxy_integration(scope: Construct, rest_api: apigw.RestApi, lamb
     error_template = {
         "application/json": """
 #set($msg = $input.path('$.errorMessage'))
-#set($firstColon = $msg.indexOf(':'))
-#set($code = $msg.substring(0, $firstColon))
-#set($text = $msg.substring($firstColon + 1))
+#if($msg.contains(':'))
+  #set($firstColon = $msg.indexOf(':'))
+  #set($code = $msg.substring(0, $firstColon))
+  #set($text = $msg.substring($firstColon + 1))
+#else
+  #set($code = "500")
+  #set($text = $msg)
+#end
 {
   "error": "$util.escapeJavaScript($text.trim())",
   "code": "$code"
