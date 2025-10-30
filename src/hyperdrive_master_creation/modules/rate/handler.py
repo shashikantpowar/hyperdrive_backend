@@ -6,10 +6,16 @@ import traceback
 from sqlalchemy import text
 from app_config.secrets import secrets
 from sqlalchemy.exc import IntegrityError
+from utils.constants import (
+    WRITE_CONTRACT, VIEW_CONTRACT, 
+    WRITE_RATE, VIEW_RATE,
+    WRITE_VEHICLE, VIEW_VEHICLE,
+    WRITE_ROUTE, VIEW_ROUTE,
+    APPROVE_CONTRACT, APPROVE_RATE, APPROVE_ROUTE, APPROVE_VEHICLE)
+from auth.authentication import require_scope
 
 
-
-
+@require_scope([WRITE_RATE])
 def create_rate(**kwargs):
     """
     Expected body (JSON):
@@ -104,6 +110,7 @@ def create_rate(**kwargs):
             error="Something went wrong while creating the rate.",
         )
 
+@require_scope([WRITE_RATE])
 def update_rate(**kwargs):
     """
     Expected body:
@@ -130,7 +137,7 @@ def update_rate(**kwargs):
         traceback.print_exc()
         return error_response(status_code=500, error="Something went wrong while updating the rate.")
 
-
+@require_scope([VIEW_RATE, WRITE_RATE, APPROVE_RATE])
 def list_rates(**kwargs):
     """
     Query Params:

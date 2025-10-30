@@ -51,7 +51,6 @@ class Settings():
     else:
         credentials_str = base64.b64decode(secret["SecretBinary"])
     credentials = json.loads(credentials_str)
-    print("🐍 File: app_config/secrets.py | Line: 53 | Settings ~ credentials",credentials)
 
     DB_USER = credentials["DB_USER"]
     DB_PASS = credentials["DB_PASS"]
