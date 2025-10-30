@@ -211,7 +211,7 @@ class TripsApi(Construct):
             request_validator=request_validator,
             api_key_required=True,
             request_parameters={
-                "method.request.querystring.loc": True
+                "method.request.querystring.loc": False
             },
             method_responses=method_response
         )

@@ -24,54 +24,81 @@ def _error_response(message, status_code, detail=None):
         'result': detail
         }
 
-def get_locs(event):
+def get_trips(event):
     """
-    Retrieves a list of active locations with optional filtering.
-    The function is now secure and uses proper parameterization.
+    Retrieves a list of active trips with optional filtering.
     """
     try:
         query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
 
         loc = query_params.get("loc")
         
-        # FIX 1: Initialize params dictionary immediately
         params = {}
-        where_clauses = ["l.close_date IS NULL AND l.inactive_date IS NULL AND open_date::DATE < CURRENT_DATE"]
-        
-        # FIX 2: Apply optional filter using named parameters
+        # Initial condition: must be an active trip status
+        where_clauses = ["t.trip_status = 'Created'"] 
+
+        # Apply optional filters
         if loc:
-            where_clauses.append("l.loc = :loc_param")
-            params['loc_param'] = loc
+            # Filtering on the JSON string output (ILIKE for case-insensitive partial match)
+            where_clauses.append("stops_details ILIKE :loc_param") 
+            params['loc_param'] = f"%{loc}%"
 
         where_clause_str = " AND ".join(where_clauses)
         
-        # FIX 3: Use a plain string for SQL and dynamic WHERE clause
-        loc_sql = text(f"""
-        SELECT
-            l.loc AS loc_code,
-            l.loc_name AS loc_name
-        FROM
-            master.loc l
-        WHERE
-            {where_clause_str}
-        LIMIT 10
-        """) 
+        final_sql = f"""
+        WITH TripsData AS (
+            SELECT
+                t.trip_id,
+                t.trip_reference,
+                t.trip_date,
+                t.trip_start_time,
+                t.trip_status,
+                ru.route_name,
+                t.trip_locked_by,
+                ad.name AS trip_locked_by_name,
+                COUNT(DISTINCT ssm.sequence_id) AS stops_count,
+                COUNT(DISTINCT sno.store_nonops_id) AS non_ops_count,
+                (
+                    SELECT json_agg(jsonb_build_object(
+                        'locCode', ssm.loc,
+                        'locName', ml.loc_name
+                    ) ORDER BY ssm.sequence_order)
+                    FROM hyperdrive_dev.store_sequence_mast ssm
+                    INNER JOIN master.loc ml ON ssm.loc = ml.loc
+                    WHERE ssm.route_id = ru.route_id 
+                )::TEXT AS stops_details -- This is the JSON string we filter on
+            FROM
+                hyperdrive_dev.trip t
+            INNER JOIN hyperdrive_dev.route_mast ru ON (t.route_id = ru.route_id)
+            LEFT JOIN master.ad ad ON (t.trip_locked_by = ad.employeeid)
+            LEFT JOIN hyperdrive_dev.store_sequence_mast ssm ON (ru.route_id = ssm.route_id)
+            LEFT JOIN hyperdrive_dev.store_nonops sno ON (sno.trip_id = t.trip_id)
+            GROUP BY
+                t.trip_id, t.trip_reference, t.trip_date, t.trip_start_time, t.trip_status,
+                ru.route_name, t.trip_locked_by, ad.name
+        )
+        SELECT *
+        FROM TripsData
+        WHERE {where_clause_str}
+        """
+        loc_sql = text(final_sql)
 
-        logger.info(f"Executing location retrieval query with params: {params}")
+        logger.info(f"Executing trips retrieval query with params: {params}")
 
         with postgres_c.begin() as connection:
-            # FIX 4: Pass params dictionary to pd.read_sql
             locs_df = pd.read_sql(loc_sql, con=connection, params=params)
 
         if locs_df.empty:
-            logger.warning("No active locations found based on criteria.")
-            return _error_response("No active locations found", 404)
+            logger.warning("No active trips found based on criteria.")
+            return _error_response("No active trips found", 404)
+
+        # Handle JSON serialization for the stops_details column
+        locs_df['stops_details'] = locs_df['stops_details'].apply(lambda x: json.loads(x) if x else [])
 
         locs_df.columns = [snack_to_camel_case(col) for col in locs_df.columns]
-
         response_data = locs_df.to_dict("records")
 
-        logger.info(f"Successfully retrieved {len(response_data)} locations")
+        logger.info(f"Successfully retrieved {len(response_data)} trips")
 
         return {
             "statusCode": 200,
@@ -80,5 +107,5 @@ def get_locs(event):
             }
 
     except Exception as e:
-        logger.error(f"Error retrieving locations: {str(e)}")
+        logger.error(f"Error retrieving trips: {str(e)}")
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")

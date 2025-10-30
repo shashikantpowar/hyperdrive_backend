@@ -457,7 +457,7 @@ WMS_TRIPS={
   "type": "object",
   "properties": {
     "loc": {
-      "type": "number"
+      "type": "string"
     }
   }
 }
