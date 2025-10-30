@@ -7,6 +7,7 @@ from utils.constants import TOKEN_EXPIRED,INVALID_TOKEN,SOMETHING_WENT_WRONG
 from utils.helper import camel_to_snake_case, validate_schema, error_response, ApiError
 from more_sso import auth_required, init_sso_config, root_auth_required
 from modules.auth.authentication import is_authorized
+from utils.http_response import ok, fail
 
 logger = logging.getLogger(__name__)
 logger.setLevel(secrets.LOG_LEVEL)
@@ -51,12 +52,55 @@ def last_segment_from_event(event):
     return path.strip("/").split("/")[-1]
 
 
+def _to_proxy_response(resp):
+    """
+    Accepts:
+      - already-proxy dict: {statusCode, headers, body} -> return as-is
+      - legacy success_response/error_response dict with keys like:
+           {"status_code": 409, "error": "...", "msg": "...", "result": {...}}
+      - plain object -> wrap as 200 OK
+    """
+    if isinstance(resp, dict) and "statusCode" in resp and "body" in resp:
+        # assume already proxy-shaped
+        # ensure body is str
+        if not isinstance(resp["body"], str):
+            import json as _json
+            resp["body"] = _json.dumps(resp["body"])
+        return resp
+
+    # legacy dict
+    if isinstance(resp, dict):
+        code = resp.get("status_code") or resp.get("statusCode") or 200
+        msg = resp.get("msg") or resp.get("message")
+        err = resp.get("error")
+        result = resp.get("result")
+
+        if int(code) >= 400:
+            return fail(status=int(code), error=err or msg or "Request failed", details=result)
+        else:
+            return ok(result=result if result is not None else resp, msg=msg or "OK", status=int(code))
+
+    # anything else -> 200 with serialised body
+    import json as _json
+    return {
+        "statusCode": 200,
+        "headers": {
+            "Access-Control-Allow-Origin": "*",
+            "Access-Control-Allow-Headers": "Content-Type,X-Api-Key,Authorization",
+            "Access-Control-Allow-Methods": "OPTIONS,POST,GET,PUT,PATCH,DELETE",
+        },
+        "body": _json.dumps(resp),
+    }
+
 def main(event, context=None):
     logger.info(event)
     try:
         token_data = is_authorized(event.get("headers").get("Authorization"))
         if not token_data:
-            return error_response(INVALID_TOKEN)
+            return fail(status=401, error="Invalid or missing token")
+
+        # if not token_data:
+        #     return error_response(INVALID_TOKEN)
 
         headers = event.get('headers', {}) or {} 
         # raw_path = event["context"]["resource-path"]
@@ -81,18 +125,14 @@ def main(event, context=None):
 
         module = importlib.import_module(module_name)
         response = getattr(module, fun_name)(payload=payload, token_data=token_data, params=params)
+        return _to_proxy_response(response)
 
-        if isinstance(response, dict):
-            code = response.get("status_code") or response.get("statusCode")
-            if code and int(code) >= 400:
-                msg = response.get("error") or response.get("message") or "Request failed"
-                raise ApiError(int(code), msg)
 
-        return response
+        # return response
 
     except Exception as err:
         logger.exception(err)
-        return error_response(SOMETHING_WENT_WRONG)
+        return fail(status=500, error="Something went wrong")
 
-# a = main({'resource': '/v1/master/verifyGpsDeviceStatus', 'path': '/v1/master/verifyGpsDeviceStatus', 'httpMethod': 'POST', 'headers': {'Accept': '*/*', 'Accept-Encoding': 'gzip, deflate, br', 'Cache-Control': 'no-cache', 'CloudFront-Forwarded-Proto': 'https', 'CloudFront-Is-Desktop-Viewer': 'true', 'CloudFront-Is-Mobile-Viewer': 'false', 'CloudFront-Is-SmartTV-Viewer': 'false', 'CloudFront-Is-Tablet-Viewer': 'false', 'CloudFront-Viewer-ASN': '24560', 'CloudFront-Viewer-Country': 'IN', 'Content-Type': 'application/json', 'Host': 'd9a4qpxns5.execute-api.ap-south-1.amazonaws.com', 'Postman-Token': '84eff3e1-7085-43b3-956f-329a375965e4', 'User-Agent': 'PostmanRuntime/7.49.0', 'Via': '1.1 719a8a3051824d9bf82ea46b74aff862.cloudfront.net (CloudFront)', 'X-Amz-Cf-Id': 'ueKlCH4fJS1D8QiwFy2Pj85MAwCSU-2McsyEsUdjsdBiNEaO0mLYTw==', 'X-Amzn-Trace-Id': 'Root=1-690376ba-0cbc59fc70f7e07d1dcebd18', 'X-Forwarded-For': '106.222.205.93, 15.158.22.150', 'X-Forwarded-Port': '443', 'X-Forwarded-Proto': 'https'}, 'multiValueHeaders': {'Accept': ['*/*'], 'Accept-Encoding': ['gzip, deflate, br'], 'Cache-Control': ['no-cache'], 'CloudFront-Forwarded-Proto': ['https'], 'CloudFront-Is-Desktop-Viewer': ['true'], 'CloudFront-Is-Mobile-Viewer': ['false'], 'CloudFront-Is-SmartTV-Viewer': ['false'], 'CloudFront-Is-Tablet-Viewer': ['false'], 'CloudFront-Viewer-ASN': ['24560'], 'CloudFront-Viewer-Country': ['IN'], 'Content-Type': ['application/json'], 'Host': ['d9a4qpxns5.execute-api.ap-south-1.amazonaws.com'], 'Postman-Token': ['84eff3e1-7085-43b3-956f-329a375965e4'], 'User-Agent': ['PostmanRuntime/7.49.0'], 'Via': ['1.1 719a8a3051824d9bf82ea46b74aff862.cloudfront.net (CloudFront)'], 'X-Amz-Cf-Id': ['ueKlCH4fJS1D8QiwFy2Pj85MAwCSU-2McsyEsUdjsdBiNEaO0mLYTw=='], 'X-Amzn-Trace-Id': ['Root=1-690376ba-0cbc59fc70f7e07d1dcebd18'], 'X-Forwarded-For': ['106.222.205.93, 15.158.22.150'], 'X-Forwarded-Port': ['443'], 'X-Forwarded-Proto': ['https']}, 'queryStringParameters': None, 'multiValueQueryStringParameters': None, 'pathParameters': None, 'stageVariables': None, 'requestContext': {'resourceId': 'x3isj0', 'resourcePath': '/v1/master/verifyGpsDeviceStatus', 'httpMethod': 'POST', 'extendedRequestId': 'TQ99RGsGBcwEbfg=', 'requestTime': '30/Oct/2025:14:31:22 +0000', 'path': '/dev/v1/master/verifyGpsDeviceStatus', 'accountId': '174241535978', 'protocol': 'HTTP/1.1', 'stage': 'dev', 'domainPrefix': 'd9a4qpxns5', 'requestTimeEpoch': 1761834682918, 'requestId': '9c641896-21a5-4efb-9f7c-5961426dd52f', 'identity': {'cognitoIdentityPoolId': None, 'accountId': None, 'cognitoIdentityId': None, 'caller': None, 'sourceIp': '106.222.205.93', 'principalOrgId': None, 'accessKey': None, 'cognitoAuthenticationType': None, 'cognitoAuthenticationProvider': None, 'userArn': None, 'userAgent': 'PostmanRuntime/7.49.0', 'user': None}, 'domainName': 'd9a4qpxns5.execute-api.ap-south-1.amazonaws.com', 'deploymentId': '7hcntr', 'apiId': 'd9a4qpxns5'}, 'body': '{\n    "vehicleNum": "WB11E4244",\n    "gpsProvider": "fleetx"\n}', 'isBase64Encoded': False})
-# print(a)
+a = main({'resource': '/v1/master/verifyGpsDeviceStatus', 'path': '/v1/master/verifyGpsDeviceStatus', 'httpMethod': 'POST', 'headers': {'Accept': '*/*', 'Accept-Encoding': 'gzip, deflate, br', 'Cache-Control': 'no-cache', 'CloudFront-Forwarded-Proto': 'https', 'CloudFront-Is-Desktop-Viewer': 'true', 'CloudFront-Is-Mobile-Viewer': 'false', 'CloudFront-Is-SmartTV-Viewer': 'false', 'CloudFront-Is-Tablet-Viewer': 'false', 'CloudFront-Viewer-ASN': '24560', 'CloudFront-Viewer-Country': 'IN', 'Content-Type': 'application/json', 'Host': 'd9a4qpxns5.execute-api.ap-south-1.amazonaws.com', 'Postman-Token': '199fab55-a539-47b7-889d-365f898661a8', 'User-Agent': 'PostmanRuntime/7.49.0', 'Via': '1.1 020873db1c43b536009b06ed5b89f9fc.cloudfront.net (CloudFront)', 'X-Amz-Cf-Id': 'iYPMVN1ap-D0fRDbKyEt3cAKmXZ7KHZ98E9-OYlRMJpcW8izFOx0Ow==', 'X-Amzn-Trace-Id': 'Root=1-6903795b-0bf6ee500b737eff51a165f6', 'X-Forwarded-For': '106.222.205.93, 15.158.22.138', 'X-Forwarded-Port': '443', 'X-Forwarded-Proto': 'https'}, 'multiValueHeaders': {'Accept': ['*/*'], 'Accept-Encoding': ['gzip, deflate, br'], 'Cache-Control': ['no-cache'], 'CloudFront-Forwarded-Proto': ['https'], 'CloudFront-Is-Desktop-Viewer': ['true'], 'CloudFront-Is-Mobile-Viewer': ['false'], 'CloudFront-Is-SmartTV-Viewer': ['false'], 'CloudFront-Is-Tablet-Viewer': ['false'], 'CloudFront-Viewer-ASN': ['24560'], 'CloudFront-Viewer-Country': ['IN'], 'Content-Type': ['application/json'], 'Host': ['d9a4qpxns5.execute-api.ap-south-1.amazonaws.com'], 'Postman-Token': ['199fab55-a539-47b7-889d-365f898661a8'], 'User-Agent': ['PostmanRuntime/7.49.0'], 'Via': ['1.1 020873db1c43b536009b06ed5b89f9fc.cloudfront.net (CloudFront)'], 'X-Amz-Cf-Id': ['iYPMVN1ap-D0fRDbKyEt3cAKmXZ7KHZ98E9-OYlRMJpcW8izFOx0Ow=='], 'X-Amzn-Trace-Id': ['Root=1-6903795b-0bf6ee500b737eff51a165f6'], 'X-Forwarded-For': ['106.222.205.93, 15.158.22.138'], 'X-Forwarded-Port': ['443'], 'X-Forwarded-Proto': ['https']}, 'queryStringParameters': None, 'multiValueQueryStringParameters': None, 'pathParameters': None, 'stageVariables': None, 'requestContext': {'resourceId': 'x3isj0', 'resourcePath': '/v1/master/verifyGpsDeviceStatus', 'httpMethod': 'POST', 'extendedRequestId': 'TQ_mSHJnhcwEfVg=', 'requestTime': '30/Oct/2025:14:42:35 +0000', 'path': '/dev/v1/master/verifyGpsDeviceStatus', 'accountId': '174241535978', 'protocol': 'HTTP/1.1', 'stage': 'dev', 'domainPrefix': 'd9a4qpxns5', 'requestTimeEpoch': 1761835355013, 'requestId': '3e96bf90-ee82-4428-9b2a-11e1be71832d', 'identity': {'cognitoIdentityPoolId': None, 'accountId': None, 'cognitoIdentityId': None, 'caller': None, 'sourceIp': '106.222.205.93', 'principalOrgId': None, 'accessKey': None, 'cognitoAuthenticationType': None, 'cognitoAuthenticationProvider': None, 'userArn': None, 'userAgent': 'PostmanRuntime/7.49.0', 'user': None}, 'domainName': 'd9a4qpxns5.execute-api.ap-south-1.amazonaws.com', 'deploymentId': '7hcntr', 'apiId': 'd9a4qpxns5'}, 'body': '{\n    "vehicleNum": "WB11E4244",\n    "gpsProvider": "fleetx"\n}', 'isBase64Encoded': False})
+print(a)
