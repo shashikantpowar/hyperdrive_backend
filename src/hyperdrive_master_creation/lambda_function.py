@@ -51,26 +51,17 @@ def last_segment_from_event(event):
     return path.strip("/").split("/")[-1]
 
 
-# @auth_required(permission='role',value='admin')
 def main(event, context=None):
     """
     Lambda handler
     """
     logger.info(event)
-    print("🐍 File: hyperdrive_master_creation/lambda_function.py | Line: 31 | main ~ event",event)
 
     try:
-        if event.get("resolverContext"):
-            user = {"role":"default",**event.get("resolverContext")}
-        else:
-            user = is_authorized(event.get('params').get('header').get('Authorization'))
-        print("🐍 File: hyperdrive_master_creation/lambda_function.py | Line: 64 | main ~ user",user)
+        token_data = is_authorized(event.get('params').get('header').get('Authorization'))
+        if not token_data:
+            return error_response(INVALID_TOKEN)
 
-    except:
-        pass    
-
-
-    try:
         headers = event.get('headers', {})
         token = headers.get('authorization') or headers.get('Authorization', '')
 
@@ -85,7 +76,7 @@ def main(event, context=None):
         
         module_name = HANDLER_MAP.get(fun_name)
         module = importlib.import_module(module_name)
-        response = getattr(module, fun_name)(payload=payload, token_data=None, params=params)
+        response = getattr(module, fun_name)(payload=payload, token_data=token_data, params=params)
         logger.info(response)
 
         return response
@@ -95,5 +86,5 @@ def main(event, context=None):
     
 
 
-# a = main({'body-json': {}, 'params': {'path': {}, 'querystring': {'limit': '1'}, 'header': {'Accept': '*/*', 'Accept-Encoding': 'gzip, deflate, br', 'Authorization': 'Bearer eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImVhMzA4YjhiLTQzNTYtNDkwZC1iZWY5LWYzMjhhYmVhZDZlMSJ9.eyJ1c2VyX2lkIjoiM2Q2MzIwOGMtZjBiYy00ZjFkLWJkOGMtZmZlMTBlMzA5MDE3IiwiaWRlbnRpZmllciI6IjQyMTUyMyIsImRvbWFpbl9pZCI6IjQyMTUyMyIsImVtcGxveWVlX2lkIjoiNDIxNTIzIiwibWFuYWdlcl9pZCI6IjM2OTg3MiIsImRlc2lnbmF0aW9uIjoiU0RFIElJICIsImpvYl9iYW5kIjoiMTEiLCJidXNpbmVzc191bml0IjoiVGVjaCAmIFByb2R1Y3QiLCJlbWFpbCI6InJhaHVsLmthbGxpbEBtb3JlcmV0YWlsLmluIiwicGVybWlzc2lvbnMiOnt9LCJhdWQiOiJzc28iLCJzZXNzaW9uIjoiOTU1YzMwY2MtMTU1ZS00N2JjLWI2MjctNGRjMGZmMGJmNDgxIiwic2Vzc2lvbl9pZCI6IjU3YzU5YjZmLWIzZjYtNDY1Mi1iMzFkLWFmMjY2M2QxYjgxOCIsImlzcyI6ImlkLmRldi5tb3JlLmluIiwiZXhwIjoxNzYxNzEzODIxLCJpYXQiOjE3NjE3MTI5MjEsInRva2VuX3R5cGUiOiJhY2Nlc3MifQ.ZMYIehxrRxTJgya9bmaHCupG95zl-OCQNaHVvAdU7K_1OgrhP-DcSWm-nexjnHhSHOrK9nsbnzC_frSj3cbK856fnazX533aYg2Fsh8OfvRNOPG8Iw18C7HyYeA0X71QgT3QzykrHdPBSEAPG7Kn_ytyDz1vrL67JHzDYumLN1cO9M9NWj9-fiLk4xtIU0taS8ck2B8I-vxweDnrCVkndSEZiKSDfeMsHPTAbQbvcKBQtdQSrluL87nIN1wGMDPTI5PR_1beszWZRkIYmTF5ud-kT7VhLs7cpIsw0TJ-JPCD2ZLD6gZU7z5nQx5DyaVnAFUcJLbZomL39FAKLYl614oQvzMsKmV-F73KvPrTcP_aOIS1STy5gLl5xcJZI0Gumk25WgaQ4LwoDi_zaCkhcyRLCfXI13LKrunNlm8oWueMVGMUaXAkQKhjeJcLmtlTZ9IiatOuidjl8k69GXFjj2iL5C_pr5-o3FigzM0wk30Ax-pM4TugR3S2QvFjzJD2kwZZBoTaEbc_5e_YJSaMJYwnIXMP3dfypIcO4xf4sVBaFMav7o3Co9wPc-9UkvvX_v3AQtmZr46VhWFZrhN0vWXbAWm7vfedhRYP4vFoJfvQ37516TtqEwn40bsZYa0BcJ0QGEAhGxjIKnV7WhP5JRbrD8Hy8MChLYoAbOajx-I', 'Cache-Control': 'no-cache', 'CloudFront-Forwarded-Proto': 'https', 'CloudFront-Is-Desktop-Viewer': 'true', 'CloudFront-Is-Mobile-Viewer': 'false', 'CloudFront-Is-SmartTV-Viewer': 'false', 'CloudFront-Is-Tablet-Viewer': 'false', 'CloudFront-Viewer-ASN': '55836', 'CloudFront-Viewer-Country': 'IN', 'Host': 'd9a4qpxns5.execute-api.ap-south-1.amazonaws.com', 'Postman-Token': '17ba5899-7662-4266-8914-8610a6dca54a', 'User-Agent': 'PostmanRuntime/7.49.0', 'Via': '1.1 020873db1c43b536009b06ed5b89f9fc.cloudfront.net (CloudFront)', 'X-Amz-Cf-Id': 'FAop5Z_vLuzZbAq7TbIFcMigmi0NoL7BaAmpfEpFIYNiqcfKtkKBhA==', 'X-Amzn-Trace-Id': 'Root=1-6901aca6-590fbf641e85ac0650d375f8', 'X-Forwarded-For': '137.97.217.246, 15.158.22.140', 'X-Forwarded-Port': '443', 'X-Forwarded-Proto': 'https'}}, 'stage-variables': {}, 'context': {'account-id': '', 'api-id': 'd9a4qpxns5', 'api-key': '', 'authorizer-principal-id': '', 'caller': '', 'cognito-authentication-provider': '', 'cognito-authentication-type': '', 'cognito-identity-id': '', 'cognito-identity-pool-id': '', 'http-method': 'GET', 'stage': 'dev', 'source-ip': '137.97.217.246', 'user': '', 'user-agent': 'PostmanRuntime/7.49.0', 'user-arn': '', 'request-id': '2ff5afb8-680e-4c67-86a5-c65eb9e80de0', 'resource-id': '2yvih4', 'resource-path': '/v1/master/supplierList'}})
+# a = main({'body-json': {}, 'params': {'path': {}, 'querystring': {'page': '1', 'pageSize': '10'}, 'header': {'Accept': 'application/json, text/plain, */*', 'Accept-Encoding': 'gzip, deflate, br, zstd', 'Accept-Language': 'en-GB,en;q=0.9', 'Authorization': 'eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImVhMzA4YjhiLTQzNTYtNDkwZC1iZWY5LWYzMjhhYmVhZDZlMSJ9.eyJ1c2VyX2lkIjoiM2Q2MzIwOGMtZjBiYy00ZjFkLWJkOGMtZmZlMTBlMzA5MDE3IiwiaWRlbnRpZmllciI6IjQyMTUyMyIsImRvbWFpbl9pZCI6IjQyMTUyMyIsImVtcGxveWVlX2lkIjoiNDIxNTIzIiwibWFuYWdlcl9pZCI6IjM2OTg3MiIsImRlc2lnbmF0aW9uIjoiU0RFIElJICIsImpvYl9iYW5kIjoiMTEiLCJidXNpbmVzc191bml0IjoiVGVjaCAmIFByb2R1Y3QiLCJlbWFpbCI6InJhaHVsLmthbGxpbEBtb3JlcmV0YWlsLmluIiwiYXVkIjoiZmxlZXRfdWF0IiwicGVybWlzc2lvbnMiOnsicmVzb3VyY2VzIjpbInZpZXdfY29udHJhY3QiLCJ2aWV3X3ZlaGljbGUiLCJ2aWV3X3JvdXRlIiwidmlld19yYXRlIiwiYXBwcm92ZV9jb250cmFjdCIsImFwcHJvdmVfdmVoaWNsZSIsImFwcHJvdmVfcm91dGUiLCJhcHByb3ZlX3JhdGUiXX0sInNlc3Npb24iOiI3YzVlMjQ3ZC03NGRiLTRkNDYtODBmNS1jY2JiNDIzNDhjNjgiLCJzZXNzaW9uX2lkIjoiODIwNDlhN2ItNjU5Ni00ZDI2LWIxMzEtMzdiY2UwYzc5NThiIiwiaXNzIjoiaWQuZGV2Lm1vcmUuaW4iLCJleHAiOjE3NjE4MTIyMzQsImlhdCI6MTc2MTgxMTMzNCwidG9rZW5fdHlwZSI6ImFjY2VzcyJ9.NQbEI5FzMAkwR05VlufFBSY4fgTtDQSScyYWCm399sp5Xddy-Wo0YfSsX0CkOXdS8dZib5dnOTWmcNJ6_GfJN7HpS9VHhrxJloZl9l1dm2pa7VTIUXTcE8SCPNJkEHVXJq5A9VYjpjUp3eiyK3or3VR9vrl9QT7sApqTEzTYLo8VTpNhhB9a7c0_37HjnYc16MQa-X72fXCEsua10HxVE05Xf8VV3CdLNTC88IO6_KgdLYnsyMqor835MYYiYW6aL4q5Jcko42abvZh0MAN37HWpJm23MWXayAhjTC1HL7HqdE2IynGg7IAvFO2hpoOHdV2MVHOG0RN7ZC8OqjGqC_pE8DhCRC6k7Xxfmmsb6-WHvD8bTzg8Mh46VSkQlTv-6O4bGuVCmyeyPaNiRmDlH5bkBL0-vUxC5_gxKAe2PSoaL8YhMZV3EjID7izHZWVngbGv0nr9VCIijdmpDLHgj3ZEXhjI02EbS1JEj6J6s3oE6GP0ML4ffODe4QX2tEEBh1fxwFZgdRFGSG_t9ZFR6EeTsCKhSx7JR4biKEi7KP59YfHgVDY1DTX_ED5PUlGtPdvLFL4wvAc8oHktownkFm27FqaO21mbwaAK9b8yfGK0iQkLet0F7Ho-Ruyh971WdfYcZTNE93Ynq0IjjCP1YKSux8bM5hhkBb-IFYhFhAo', 'CloudFront-Forwarded-Proto': 'https', 'CloudFront-Is-Desktop-Viewer': 'true', 'CloudFront-Is-Mobile-Viewer': 'false', 'CloudFront-Is-SmartTV-Viewer': 'false', 'CloudFront-Is-Tablet-Viewer': 'false', 'CloudFront-Viewer-ASN': '45609', 'CloudFront-Viewer-Country': 'IN', 'Host': 'd9a4qpxns5.execute-api.ap-south-1.amazonaws.com', 'origin': 'https://fleet.dev.more.in', 'priority': 'u=1, i', 'Referer': 'https://fleet.dev.more.in/', 'sec-ch-ua': '"Google Chrome";v="141", "Not?A_Brand";v="8", "Chromium";v="141"', 'sec-ch-ua-mobile': '?0', 'sec-ch-ua-platform': '"macOS"', 'sec-fetch-dest': 'empty', 'sec-fetch-mode': 'cors', 'sec-fetch-site': 'cross-site', 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36', 'Via': '2.0 8623b5c13db2419c6cab143e4240ddc0.cloudfront.net (CloudFront)', 'X-Amz-Cf-Id': 'Jz64TnRkKGDgTNZQi12iGbLFUZfxg1oV8OrMq3m8xvtrljL1WaPsmg==', 'X-Amzn-Trace-Id': 'Root=1-69031b97-16fac5661e015c5e33a27e5d', 'X-Forwarded-For': '223.228.48.1, 15.158.22.138', 'X-Forwarded-Port': '443', 'X-Forwarded-Proto': 'https'}}, 'stage-variables': {}, 'context': {'account-id': '', 'api-id': 'd9a4qpxns5', 'api-key': '', 'authorizer-principal-id': '', 'caller': '', 'cognito-authentication-provider': '', 'cognito-authentication-type': '', 'cognito-identity-id': '', 'cognito-identity-pool-id': '', 'http-method': 'GET', 'stage': 'dev', 'source-ip': '223.228.48.1', 'user': '', 'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36', 'user-arn': '', 'request-id': '04f825b4-1ca9-42a7-b9cf-24d145d0b6f2', 'resource-id': 'cj5597', 'resource-path': '/v1/master/listContracts'}})
 # print(a)

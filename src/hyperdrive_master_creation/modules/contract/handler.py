@@ -6,6 +6,14 @@ from sqlalchemy import text
 from app_config.secrets import secrets
 import json
 import boto3
+from utils.constants import (
+    WRITE_CONTRACT, VIEW_CONTRACT, 
+    WRITE_RATE, VIEW_RATE,
+    WRITE_VEHICLE, VIEW_VEHICLE,
+    WRITE_ROUTE, VIEW_ROUTE,
+    APPROVE_CONTRACT, APPROVE_RATE, APPROVE_ROUTE, APPROVE_VEHICLE)
+from modules.auth.authentication import require_scope
+
 
 def query_suppliers(session, *, vendor_id=None, limit=10, offset=0, search=""):
     """
@@ -42,7 +50,7 @@ def query_suppliers(session, *, vendor_id=None, limit=10, offset=0, search=""):
     total = session.execute(count_sql, params).scalar() or 0
     return rows, total
 
-
+@require_scope([VIEW_CONTRACT, WRITE_CONTRACT, VIEW_RATE, WRITE_RATE, VIEW_ROUTE, WRITE_ROUTE, VIEW_VEHICLE, WRITE_VEHICLE, APPROVE_CONTRACT, APPROVE_RATE, APPROVE_ROUTE, APPROVE_VEHICLE])
 def supplier_list(**kwargs):
     params = (kwargs.get("params") or {})
     vendor_id = params.get("vendor_id")
@@ -63,6 +71,7 @@ def supplier_list(**kwargs):
             result={"supplierList": supplier_list_payload, "count": int(total)}
         )
 
+@require_scope([WRITE_CONTRACT])
 def contract_create(**kwargs):
     """
     Expected body (JSON):
@@ -152,6 +161,7 @@ def contract_create(**kwargs):
 
         return success_response(status_code=status_code, msg=msg, result=res)
 
+@require_scope([VIEW_CONTRACT, WRITE_CONTRACT, APPROVE_CONTRACT])
 def list_contracts(**kwargs):
     params = (kwargs.get("params") or {})
     limit = params.get("pageSize", 10)
@@ -167,6 +177,7 @@ def list_contracts(**kwargs):
             result=res
         )
     
+@require_scope([WRITE_CONTRACT])
 def update_contract(**kwargs):
     body = kwargs.get("payload", {})
     print("🐍 File: contract/handler.py | update_contract ~ body", body)
@@ -223,6 +234,7 @@ def update_contract(**kwargs):
             msg=msg
         )
 
+@require_scope([VIEW_CONTRACT, WRITE_CONTRACT, VIEW_RATE, WRITE_RATE, VIEW_ROUTE, WRITE_ROUTE, VIEW_VEHICLE, WRITE_VEHICLE, APPROVE_CONTRACT, APPROVE_RATE, APPROVE_ROUTE, APPROVE_VEHICLE])
 def dc_city_list(**kwargs):
     params = (kwargs.get("params") or {})
     search = params.get("search", "")
@@ -250,6 +262,7 @@ def dc_city_list(**kwargs):
             result={"cityList": dc_city_list_payload}
         )
 
+@require_scope([WRITE_CONTRACT, WRITE_RATE, WRITE_VEHICLE ])
 def pre_signed_post(**kwargs):
     payload = kwargs.get("payload")
     key = payload.get("key")
