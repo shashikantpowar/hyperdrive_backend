@@ -59,12 +59,21 @@ def main(event, context=None):
             raise ApiError(401, "Invalid or missing token")
 
         headers = event.get('headers', {}) or {} 
-        raw_path = event["context"]["resource-path"]
-        endpoint = last_segment_from_event(event)
+        # raw_path = event["context"]["resource-path"]
+        raw_path = event.get("resource")  # e.g., "/v1/master/createRate"
+        endpoint = raw_path.strip("/").split("/")[-1] if raw_path else None        
+        # endpoint = last_segment_from_event(event)
         fun_name = camel_to_snake_case(endpoint)
 
-        payload = {camel_to_snake_case(k): v for k, v in (event.get("body-json") or {}).items()}
-        params = {camel_to_snake_case(k): v for k, v in (event.get("params") or {}).get("querystring", {}).items()}
+        body = event.get("body")
+        json_body = json.loads(body) if body else {}
+        payload = {camel_to_snake_case(k): v for k, v in json_body.items()}
+
+        qs = event.get("queryStringParameters") or {}
+        params = {camel_to_snake_case(k): v for k, v in qs.items()}
+
+        # payload = {camel_to_snake_case(k): v for k, v in (event.get("body-json") or {}).items()}
+        # params = {camel_to_snake_case(k): v for k, v in (event.get("params") or {}).get("querystring", {}).items()}
 
         module_name = HANDLER_MAP.get(fun_name)
         if not module_name:
