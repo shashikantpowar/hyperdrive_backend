@@ -6,6 +6,15 @@ from app_config.secrets import secrets
 from utils.constants import TOKEN_EXPIRED
 from typing import Dict, List, Optional, Tuple, Set
 
+
+def is_authorized(access_token:str)->str:
+    try:
+        user = validate_token(access_token)
+        return user
+    except JWTValidationError as e:
+        return None
+
+
 def _norm_scopes(scopes) -> Set[str]:
     return set(map(lambda s: str(s).lower(), scopes or []))
 

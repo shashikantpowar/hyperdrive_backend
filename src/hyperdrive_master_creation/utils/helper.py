@@ -65,13 +65,10 @@ STATUS_PREFIX = {
     409: "Conflict",
     500: "InternalError",
 }
-
 class ApiError(Exception):
-    def __init__(self, status_code: int, body: dict):
-        self.status_code = int(status_code)
-        self.body = body or {}
-        self.prefix = STATUS_PREFIX.get(self.status_code, "InternalError")
-        super().__init__(json.dumps(self.body))
+    def __init__(self, code: int, message: str):
+        super().__init__(f"{code}:{message}")
+        self.code = code
 
 def raise_error_response(msg: str, *, status_code: int = 400, result: dict | None = None):
     body = {"msg": msg, "result": (result or {})}
