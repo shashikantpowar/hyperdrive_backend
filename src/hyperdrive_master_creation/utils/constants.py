@@ -1,6 +1,4 @@
 # Error message constants
-ERROR = "error"
-ACCESS_TOKEN_NOT_PROVIDED = "Access token not provided."
 INVALID_TOKEN = "Invalid token."
 TOKEN_EXPIRED = "Token has expired."
 SOMETHING_WENT_WRONG = "Technical Issue. Please contact IT support."
@@ -11,18 +9,25 @@ MAINTENANCE_ERROR = "We are under maintenance"
 STATUS = "status"
 RESULT = "result"
 BODY = "body"
-HEADERS = "headers"
 MSG = "msg"
 SUCCESS = "Success"
-NEXT_OFFSET = "next_offset"
-PREVIOUS_OFFSET = "previous_offset"
-COUNT = "count"
 STATUS_CODE = "statusCode"
-LOGOUT = "Logout successfully"
-ALREADY_LOGOUT = "User already logout"
 
 
 ## SCOPES
-DV_VIEW_SCOPE = "view_document"
-DV_UPLOAD_SCOPE = "doc_upload"
-ADMIN_SCOPE = "admin"
+
+
+WRITE_CONTRACT      =   "write_contract"
+WRITE_VEHICLE       =   "write_vehicle"
+WRITE_ROUTE         =   "write_route"
+WRITE_RATE          =   "write_rate"
+
+VIEW_CONTRACT       =   "view_contract"
+VIEW_VEHICLE        =   "view_vehicle"
+VIEW_ROUTE          =   "view_route"
+VIEW_RATE           =   "view_rate"
+
+APPROVE_CONTRACT    =   "approve_contract"
+APPROVE_VEHICLE     =   "approve_vehicle"
+APPROVE_ROUTE       =   "approve_route"
+APPROVE_RATE        =   "approve_rate"

@@ -11,7 +11,15 @@ import base64
 from sqlalchemy import text
 import json
 from datetime import datetime, timedelta, timezone
+from utils.constants import (
+    WRITE_CONTRACT, VIEW_CONTRACT, 
+    WRITE_RATE, VIEW_RATE,
+    WRITE_VEHICLE, VIEW_VEHICLE,
+    WRITE_ROUTE, VIEW_ROUTE,
+    APPROVE_CONTRACT, APPROVE_RATE, APPROVE_ROUTE, APPROVE_VEHICLE)
+from auth.authentication import require_scope
 
+@require_scope([WRITE_VEHICLE])
 def create_fleet(**kwargs):
     """
     Expected body:
@@ -46,7 +54,7 @@ def create_fleet(**kwargs):
         traceback.print_exc()
         return error_response(status_code=500, error="Something went wrong while creating the fleet.")
 
-
+@require_scope([WRITE_VEHICLE])
 def update_fleet(**kwargs):
     """
     Expected body:
@@ -75,7 +83,7 @@ def update_fleet(**kwargs):
         traceback.print_exc()
         return error_response(status_code=500, error="Something went wrong while updating the fleet.")
 
-
+@require_scope([VIEW_VEHICLE, WRITE_VEHICLE, APPROVE_VEHICLE])
 def list_fleet(**kwargs):
     """
     Query Params:
@@ -104,30 +112,7 @@ def list_fleet(**kwargs):
         return error_response(status_code=500, error="Something went wrong while fetching fleet list.")
 
 
-# def delete_fleet(**kwargs):
-#     """
-#     Expected body:
-#     {
-#         "fleetId": 3051,
-#         "isActive": false
-#     }
-#     """
-#     token_data = kwargs.get("token_data")
-#     payload = kwargs.get("payload")
-
-#     try:
-#         with session_scope() as s:
-#             svc = FleetService(s, 381260)
-#             res, status_code = svc.delete(payload)
-#             return success_response(status_code=status_code, msg="Fleet deleted successfully.", result=res)
-#     except FleetNotFound as e:
-#         return error_response(status_code=404, msg=str(e))
-#     except Exception as e:
-#         print("🐍 fleet/handler.py | delete_fleet:", e)
-#         traceback.print_exc()
-#         return error_response(status_code=500, msg="Something went wrong while deleting the fleet.", result={"details": str(e)})
-
-
+@require_scope([WRITE_VEHICLE])
 def verify_vehicle_details(**kwargs):
     """
     Expected payload:
@@ -252,6 +237,7 @@ def verify_vehicle_details(**kwargs):
         return error_response(status_code=500, error=f"Failed to verify vehicle details: {e}")
 
 
+@require_scope([VIEW_VEHICLE, WRITE_VEHICLE, APPROVE_VEHICLE])
 def list_gps_vendors(**kwargs):
     """
     Return list of gps vendors currently available
@@ -261,7 +247,7 @@ def list_gps_vendors(**kwargs):
     }
     return success_response(result=res)
 
-
+@require_scope([WRITE_VEHICLE])
 def verify_gps_device_status(**kwargs):
     """
     Expected payload:
