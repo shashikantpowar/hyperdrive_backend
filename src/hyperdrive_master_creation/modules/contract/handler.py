@@ -12,8 +12,13 @@ from utils.constants import (
     WRITE_VEHICLE, VIEW_VEHICLE,
     WRITE_ROUTE, VIEW_ROUTE,
     APPROVE_CONTRACT, APPROVE_RATE, APPROVE_ROUTE, APPROVE_VEHICLE)
-from modules.auth.authentication import require_scope
+from modules.auth.authentication import require_scope, require_scope_for_any_location
 
+ALL_ENTITY_SCOPES = [
+    VIEW_CONTRACT, VIEW_VEHICLE, VIEW_ROUTE, VIEW_RATE,
+    WRITE_CONTRACT, WRITE_VEHICLE, WRITE_ROUTE, WRITE_RATE,
+    APPROVE_CONTRACT, APPROVE_VEHICLE, APPROVE_ROUTE, APPROVE_RATE,
+]
 
 def query_suppliers(session, *, vendor_id=None, limit=10, offset=0, search=""):
     """
@@ -50,7 +55,7 @@ def query_suppliers(session, *, vendor_id=None, limit=10, offset=0, search=""):
     total = session.execute(count_sql, params).scalar() or 0
     return rows, total
 
-@require_scope([VIEW_CONTRACT, WRITE_CONTRACT, VIEW_RATE, WRITE_RATE, VIEW_ROUTE, WRITE_ROUTE, VIEW_VEHICLE, WRITE_VEHICLE, APPROVE_CONTRACT, APPROVE_RATE, APPROVE_ROUTE, APPROVE_VEHICLE])
+@require_scope(ALL_ENTITY_SCOPES)
 def supplier_list(**kwargs):
     params = (kwargs.get("params") or {})
     vendor_id = params.get("vendor_id")
@@ -91,6 +96,7 @@ def contract_create(**kwargs):
     vendor_id = body.get("vendor_id")
     freight_method = (body.get("freight_method") or "").upper()
     s3_file_name = body.get("s3_file_name")
+    allowed = kwargs.get("_allowed_locations") 
 
     payload = {
         "vendor_id": vendor_id,
@@ -102,6 +108,12 @@ def contract_create(**kwargs):
         "dc_city": body.get("dc_city"),
         "s3_file_name": s3_file_name
     }
+
+    if allowed is not None:
+        if not payload.get("dc_city"):
+            return success_response(status_code=400, msg="dcCity is required")
+        if str(payload["dc_city"]) not in set(map(str, allowed)):
+            return success_response(status_code=403, msg=f"Forbidden: write_contract not allowed for dc_city {payload['dc_city']}")
 
     try:
         effective_from_date = datetime.strptime(payload["effective_from"], "%Y-%m-%d").date()
@@ -161,7 +173,7 @@ def contract_create(**kwargs):
 
         return success_response(status_code=status_code, msg=msg, result=res)
 
-@require_scope([VIEW_CONTRACT, WRITE_CONTRACT, APPROVE_CONTRACT])
+@require_scope([VIEW_CONTRACT, WRITE_CONTRACT])
 def list_contracts(**kwargs):
     params = (kwargs.get("params") or {})
     limit = params.get("pageSize", 10)
@@ -234,7 +246,7 @@ def update_contract(**kwargs):
             msg=msg
         )
 
-@require_scope([VIEW_CONTRACT, WRITE_CONTRACT, VIEW_RATE, WRITE_RATE, VIEW_ROUTE, WRITE_ROUTE, VIEW_VEHICLE, WRITE_VEHICLE, APPROVE_CONTRACT, APPROVE_RATE, APPROVE_ROUTE, APPROVE_VEHICLE])
+@require_scope([ALL_ENTITY_SCOPES])
 def dc_city_list(**kwargs):
     params = (kwargs.get("params") or {})
     search = params.get("search", "")
