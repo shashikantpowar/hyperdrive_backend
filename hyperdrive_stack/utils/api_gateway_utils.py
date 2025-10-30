@@ -40,7 +40,7 @@ def create_non_proxy_integration(scope: Construct, rest_api: apigw.RestApi, lamb
             ),
 
             apigw.IntegrationResponse(status_code="401",
-                selection_pattern=".*\\b401:.*",   # was ^401:.*
+                selection_pattern=".*\\b401:.*",
                 response_parameters=cors_params,
                 response_templates=error_template
             ),
@@ -74,6 +74,12 @@ def create_non_proxy_integration(scope: Construct, rest_api: apigw.RestApi, lamb
                 response_parameters=cors_params,
                 response_templates=error_template
             ),
+            apigw.IntegrationResponse(
+                status_code="502",
+                selection_pattern=".*",
+                response_parameters=cors_params,
+                response_templates=error_template
+            ),            
         ],
         request_templates={
             "application/json": '''#set($allParams = $input.params())
@@ -115,7 +121,7 @@ def create_method_response():
         'method.response.header.Access-Control-Allow-Headers': True,
         'method.response.header.Access-Control-Allow-Methods': True
     }
-    codes = ["200","400","401","403","404","409","422","500"]
+    codes = ["200","400","401","403","404","409","422","500","502"]
     return [apigw.MethodResponse(status_code=c, response_parameters=base_headers) for c in codes]
 
 # def create_non_proxy_integration(scope: Construct, rest_api: apigw.RestApi, lambda_function: _lambda.Function):
