@@ -452,6 +452,20 @@ TAX_INVOICE_GENERATION={
   "required": [ "bolNo"]
 }
 
+DOC_GENERATION={
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "bolNo": {
+      "type": "number"
+    },
+    "docType": {
+      "type": "string"
+    }
+  },
+  "required": [ "bolNo", "docType"]
+}
+
 WMS_TRIPS={
   "$schema": "http://json-schema.org/draft-07/schema#",
   "type": "object",

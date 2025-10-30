@@ -306,6 +306,20 @@ def main(event, context):
             validate(event=params, schema=schemas.TAX_INVOICE_GENERATION)
             return tax_invoice.generate_tax_invoice(event)
 
+        if raw_path == '/v1/trips/doc_generation':
+            query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
+            params = {
+            "bolNo": int(query_params.get("bolNo")),
+            "docType": query_params.get("docType")
+            }
+            validate(event=params, schema=schemas.DOC_GENERATION)
+            if params.get("docType") == "invoice":
+                return tax_invoice.generate_tax_invoice(event)
+            elif params.get("docType") == "challan":
+                return delivery_challan.generate_challan(event)
+            elif params.get("docType") == "ewaybill":
+                return eway_bill.generate_ewaybill(event)
+
         if raw_path == '/v1/trips/wms_trips':
             query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
             params = {
