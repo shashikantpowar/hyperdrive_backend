@@ -309,10 +309,10 @@ def main(event, context):
         if raw_path == '/v1/trips/wms_trips':
             query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
             params = {
-            "loc": int(query_params.get("loc"))
+            "loc": query_params.get("loc")
             }
             validate(event=params, schema=schemas.WMS_TRIPS)
-            return wms_trips.generate_wms_trips(event)
+            return wms_trips.get_trips(event)
 
         else:
             return response(404, "Endpoint not found", "error")
