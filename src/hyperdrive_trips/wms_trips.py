@@ -64,6 +64,7 @@ def get_trips(event):
             COUNT(DISTINCT sno.store_nonops_id) AS non_ops_count,
             (
                 SELECT json_agg(jsonb_build_object(
+                    'locSeq', ssm.sequence_order,
                     'locCode', ssm.loc,
                     'locName', ml.loc_name
                 ) ORDER BY ssm.sequence_order)
