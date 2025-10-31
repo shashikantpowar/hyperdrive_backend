@@ -1,6 +1,7 @@
 from .service import RateService, RateNotFound
 from app_config.session import session_scope
-from utils.helper import error_response, success_response, snake_to_camel_case
+from utils.helper import snake_to_camel_case
+from utils.http_response import success_response, error_response
 from datetime import datetime
 import traceback
 from sqlalchemy import text
