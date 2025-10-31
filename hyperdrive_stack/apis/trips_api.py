@@ -200,7 +200,6 @@ class TripsApi(Construct):
             "GET",
             trips_lambda_integration,
             request_validator=request_validator,
-            api_key_required=True,
             request_parameters={
                 "method.request.querystring.locCode": True,
                 "method.request.querystring.tripId": True
@@ -213,7 +212,6 @@ class TripsApi(Construct):
             "GET",
             trips_lambda_integration,
             request_validator=request_validator,
-            api_key_required=True,
             request_parameters={
                 "method.request.querystring.locCode": True,
                 "method.request.querystring.userLatitude": True,
