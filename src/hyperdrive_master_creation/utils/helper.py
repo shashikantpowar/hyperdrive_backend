@@ -25,21 +25,21 @@ def snake_to_camel_case(text: str):
     """
     return "".join([w.title() if i > 0 else w for i, w in enumerate(text.split("_"))])
 
-def success_response(
-    msg: str = SUCCESS,
-    status_code: int = 200,
-    result=None,
-):
-    """
-    Function created to provide success response
-    """
-    return {STATUS_CODE: status_code, MSG: msg, RESULT: result or []}
+# def success_response(
+#     msg: str = SUCCESS,
+#     status_code: int = 200,
+#     result=None,
+# ):
+#     """
+#     Function created to provide success response
+#     """
+#     return {STATUS_CODE: status_code, MSG: msg, RESULT: result or []}
 
-def error_response(error: str, status_code: int = 400):
-    """
-    Function created to provide error response.
-    """
-    return {STATUS_CODE: status_code, MSG: error, RESULT: {}}
+# def error_response(error: str, status_code: int = 400):
+#     """
+#     Function created to provide error response.
+#     """
+#     return {STATUS_CODE: status_code, MSG: error, RESULT: {}}
 
 def validate_schema(body: dict, input_schema):
     """
