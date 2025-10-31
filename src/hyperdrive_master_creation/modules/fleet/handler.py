@@ -1,10 +1,9 @@
 from .service import FleetService, FleetNotFound
 from app_config.session import session_scope
-from utils.helper import success_response, error_response
 import traceback
 from app_config.secrets import secrets
 import boto3
-from utils.helper import success_response, error_response
+from utils.http_response import success_response, error_response
 from utils.openAI import extract_rc_id_from_gemini
 import requests
 import base64
