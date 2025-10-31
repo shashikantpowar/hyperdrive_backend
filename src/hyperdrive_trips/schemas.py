@@ -442,3 +442,34 @@ WMS_TRIPS={
     }
   }
 }
+
+CHECK_LOC_SHIPMENT={
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "locCode": {
+      "type": "number"
+    },
+    "tripId": {
+      "type": "number"
+    }
+  },
+  "required": ["locCode", "tripId"]
+}
+
+CHECK_GEO_FENCING={
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "locCode": {
+      "type": "number"
+    },
+    "userLatitude": {
+      "type": "number"
+    },
+    "userLongitude": {
+      "type": "number"
+    }
+  },
+  "required": ["locCode", "userLatitude", "userLongitude"]
+}
