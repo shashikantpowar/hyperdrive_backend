@@ -19,6 +19,7 @@ import delivery_challan
 import eway_bill
 import tax_invoice
 import wms_trips
+import intermediate_stop_apis
 
 
 # Setup logger
@@ -303,6 +304,25 @@ def main(event, context):
             }
             validate(event=params, schema=schemas.WMS_TRIPS)
             return wms_trips.get_trips(event)
+
+        if raw_path == '/v1/trips/check_loc_shipment':
+            query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
+            params = {
+            "locCode": int(query_params.get("locCode")),
+            "tripId": int(query_params.get("tripId"))
+            }
+            validate(event=params, schema=schemas.CHECK_LOC_SHIPMENT)
+            return intermediate_stop_apis.check_loc_shipment(event)
+
+        if raw_path == '/v1/trips/check_geo_fencing':
+            query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
+            params = {
+            "locCode": int(query_params.get("locCode")),
+            "userLatitude": float(query_params.get("userLatitude")),
+            "userLongitude": float(query_params.get("userLongitude"))
+            }
+            validate(event=params, schema=schemas.CHECK_GEO_FENCING)
+            return intermediate_stop_apis.check_geo_fencing(event)
 
         else:
             return response(404, "Endpoint not found", "error")

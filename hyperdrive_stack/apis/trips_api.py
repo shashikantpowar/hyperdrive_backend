@@ -194,3 +194,30 @@ class TripsApi(Construct):
             },
             method_responses=method_response
         )
+
+        check_loc_shipment_resource = trips_resource.add_resource("check_loc_shipment")
+        check_loc_shipment_resource.add_method(
+            "GET",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            api_key_required=True,
+            request_parameters={
+                "method.request.querystring.locCode": True,
+                "method.request.querystring.tripId": True
+            },
+            method_responses=method_response
+        )
+
+        check_geo_fencing_resource = trips_resource.add_resource("check_geo_fencing")
+        check_geo_fencing_resource.add_method(
+            "GET",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            api_key_required=True,
+            request_parameters={
+                "method.request.querystring.locCode": True,
+                "method.request.querystring.userLatitude": True,
+                "method.request.querystring.userLongitude": True
+            },
+            method_responses=method_response
+        )
