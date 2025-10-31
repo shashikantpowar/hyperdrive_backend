@@ -281,30 +281,6 @@ def main(event, context):
             payload = get_payload(event)
             validate(event=payload, schema=schemas.UPDATE_TRIP_STATUS)
             return get_trips.update_trip_status(event)
-        
-        if raw_path == '/v1/trips/dc_generation':
-            query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
-            params = {
-            "bolNo": int(query_params.get("bolNo"))
-            }
-            validate(event=params, schema=schemas.DC_GENERATION)
-            return delivery_challan.generate_challan(event)
-
-        if raw_path == '/v1/trips/ewaybill_generation':
-            query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
-            params = {
-            "bolNo": int(query_params.get("bolNo"))
-            }
-            validate(event=params, schema=schemas.EWAYBILL_GENERATION)
-            return eway_bill.generate_ewaybill(event)
-
-        if raw_path == '/v1/trips/tax_invoice_generation':
-            query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
-            params = {
-            "bolNo": int(query_params.get("bolNo"))
-            }
-            validate(event=params, schema=schemas.TAX_INVOICE_GENERATION)
-            return tax_invoice.generate_tax_invoice(event)
 
         if raw_path == '/v1/trips/doc_generation':
             query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})

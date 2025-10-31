@@ -419,39 +419,6 @@ UPDATE_TRIP_STATUS={
   "required": [ "tripId", "status"]
 }
 
-DC_GENERATION={
-  "$schema": "http://json-schema.org/draft-07/schema#",
-  "type": "object",
-  "properties": {
-    "bolNo": {
-      "type": "number"
-    }
-  },
-  "required": [ "bolNo"]
-}
-
-EWAYBILL_GENERATION={
-  "$schema": "http://json-schema.org/draft-07/schema#",
-  "type": "object",
-  "properties": {
-    "bolNo": {
-      "type": "number"
-    }
-  },
-  "required": [ "bolNo"]
-}
-
-TAX_INVOICE_GENERATION={
-  "$schema": "http://json-schema.org/draft-07/schema#",
-  "type": "object",
-  "properties": {
-    "bolNo": {
-      "type": "number"
-    }
-  },
-  "required": [ "bolNo"]
-}
-
 DOC_GENERATION={
   "$schema": "http://json-schema.org/draft-07/schema#",
   "type": "object",
