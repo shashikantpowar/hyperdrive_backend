@@ -1,6 +1,6 @@
 from more_sso import validate_token,JWTValidationError
 from functools import wraps
-from utils.helper import error_response
+# from utils.helper import error_response
 import logging
 from app_config.secrets import secrets
 from utils.constants import TOKEN_EXPIRED
@@ -10,6 +10,7 @@ from typing import Dict, List, Optional, Tuple, Set
 def is_authorized(access_token:str)->str:
     try:
         user = validate_token(access_token)
+        print("🐍 File: auth/authentication.py | Line: 13 | is_authorized ~ user",user)
         return user
     except JWTValidationError as e:
         return None
