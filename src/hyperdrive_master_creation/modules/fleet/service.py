@@ -11,8 +11,14 @@ class FleetNotFound(Exception):
     pass
 class FleetNotExtracted(Exception):
     pass
-
 class RCNotExtracted(Exception):
+    pass
+class FleetInActive(Exception):
+    pass
+class PayloadDifference(Exception):
+    pass
+
+class PayloadInvalid(Exception):
     pass
 
 class FleetService:
@@ -167,7 +173,7 @@ class FleetService:
             attr_row = self.c.execute(attr_query, {"vehicle_number": vehicle_num}).mappings().first()
 
         if not attr_row:
-            raise Exception(f"RC status for vehicle '{vehicle_num}' is UNKNOWN. Only ACTIVE vehicles can be added.")
+            raise FleetInActive
 
         vehicle_data = attr_row["vehicle_details"]
         if isinstance(vehicle_data, str):
@@ -177,7 +183,8 @@ class FleetService:
         rc_status = data.get("rc_status")
 
         if not rc_status or rc_status.upper() != "ACTIVE":
-            raise Exception(f"RC status for vehicle '{vehicle_num}' is '{rc_status or 'UNKNOWN'}'. Only ACTIVE vehicles can be added.")
+            raise FleetInActive
+            # raise Exception(f"RC status for vehicle '{vehicle_num}' is '{rc_status or 'UNKNOWN'}'. Only ACTIVE vehicles can be added.")
 
         payload.update({
             "vehicle_category_description": data.get("vehicle_category_description"),
@@ -195,20 +202,17 @@ class FleetService:
         payload_wt = float(payload.get("payload_wt", 0))
 
         if gross <= 0 or unladen <= 0 or payload_wt <= 0:
-            raise Exception("Invalid or missing weight values — all weights must be positive.")
+            raise PayloadDifference
 
         diff = gross - unladen
         if diff <= 0:
-            raise Exception("Gross weight must be greater than unladen weight.")
+            raise PayloadDifference
 
         min_allowed = diff * 0.75
         max_allowed = diff * 1.25
 
         if not (min_allowed <= payload_wt <= max_allowed):
-            raise Exception(
-                f"Invalid payload: {payload_wt} MT. It must be within 25% of (Gross - Unladen) = {diff:.2f} MT "
-                f"(allowed range: {min_allowed:.2f} – {max_allowed:.2f} MT)."
-            )
+            raise PayloadDifference
     
         doc_id = None
         if not s3_file_name:

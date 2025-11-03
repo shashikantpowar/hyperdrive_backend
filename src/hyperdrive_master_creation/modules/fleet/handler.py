@@ -1,4 +1,4 @@
-from .service import FleetService, FleetNotFound
+from .service import FleetService, FleetNotFound, FleetInActive, PayloadDifference, PayloadInvalid
 from app_config.session import session_scope
 import traceback
 from app_config.secrets import secrets
@@ -48,6 +48,16 @@ def create_fleet(**kwargs):
             svc = FleetService(s, 381260)
             res, status_code = svc.create(payload)
             return success_response(status_code=status_code, msg="Fleet created successfully.", result=res)
+    except FleetInActive as e:
+        return error_response(status_code=500, error=f"RC status for vehicle is UNKNOWN. Only ACTIVE vehicles can be added.")
+    except PayloadInvalid as e:
+        return error_response(status_code=500, error=f"Invalid or missing weight values — all weights must be positive.")
+    except PayloadDifference as e:
+        #             f"Invalid payload: {payload_wt} MT. It must be within 25% of (Gross - Unladen) = {diff:.2f} MT "
+        # f"(allowed range: {min_allowed:.2f} – {max_allowed:.2f} MT)."
+        return error_response(status_code=500, error=f"Invalid payload: It must be within 25% of (Gross - Unladen)")
+    
+
     except Exception as e:
         print("🐍 fleet/handler.py | create_fleet:", e)
         traceback.print_exc()
