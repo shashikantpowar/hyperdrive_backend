@@ -56,7 +56,8 @@ class MasterCreationApi(Construct):
                 "method.request.querystring.freightType": False,
                 "method.request.querystring.dcCity": False,
                 "method.request.querystring.sortBy": False,
-                "method.request.querystring.sortOrder": False
+                "method.request.querystring.sortOrder": False,
+                "method.request.querystring.isActive": False
             },
             method_responses=method_response
         )
@@ -169,7 +170,8 @@ class MasterCreationApi(Construct):
                 "method.request.querystring.effectiveFrom": False,
                 "method.request.querystring.effectiveTo": False,
                 "method.request.querystring.sortBy": False,
-                "method.request.querystring.sortOrder": False
+                "method.request.querystring.sortOrder": False,
+                "method.request.querystring.isActive": False
             },
             method_responses=method_response
         )

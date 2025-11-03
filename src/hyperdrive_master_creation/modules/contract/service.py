@@ -117,6 +117,7 @@ class ContractService:
         vendor_id  = params.get("vendor_id")
         freight_type  = params.get("freight_type")
         dc_city = params.get("dc_city")
+        is_active = params.get("is_active")
         
         sort_by = params.get("sort_by")
         sort_order = params.get("sort_order")
@@ -144,6 +145,14 @@ class ContractService:
         if dc_city:
             where.append("dc_city = :dc_city")
             params["dc_city"] = dc_city
+
+        if is_active is not None:
+            if isinstance(is_active, str):
+                is_active_bool = str(is_active).strip().lower() in ("true", "1", "yes")
+            else:
+                is_active_bool = bool(is_active)
+            where.append("is_active = :is_active")
+            params["is_active"] = is_active_bool
 
         where_sql = " AND ".join(where)
         

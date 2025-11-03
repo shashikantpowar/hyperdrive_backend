@@ -23,10 +23,8 @@ GOOGLE_MAPS_API_KEY = secrets.GOOGLE_MAPS_API_KEY
 @require_scope([WRITE_ROUTE])
 def create_route(**kwargs):
     """
-
     Expected body (JSON):
     {
-        "contractId": 1223,
         "routeName": "test",
         "stops": ["1594", "1108"],
         "estimatedKm": 110.22,
@@ -49,29 +47,34 @@ def create_route(**kwargs):
                 error="Invalid date range. Start date cannot be after end date."
             )
 
+        stops = payload.get("stops", [])
+        if not stops or len(stops) < 2:
+            return error_response(
+                400,
+                error="At least two stops are required to create a route."
+            )
+
         with session_scope() as s:
             overlap_query = text(f"""
-                SELECT route_id, route_name, effective_from, effective_to, is_active
+                SELECT route_id, route_name, effective_from, effective_to
                 FROM {secrets.SCHEMA}.route_mast
-                WHERE contract_id = :contract_id
-                  AND is_active = TRUE
-                  AND (
-                      (:start_date, :end_date) OVERLAPS (effective_from, effective_to)
-                  )
+                WHERE is_active = TRUE
+                AND (
+                    (:start_date, :end_date) OVERLAPS (effective_from, effective_to)
+                )
                 LIMIT 1
             """)
 
             existing_route = s.execute(overlap_query, {
-                "contract_id": payload.get("contract_id"),
                 "start_date": start_date,
                 "end_date": end_date
             }).mappings().first()
 
             if existing_route:
                 existing = {k: v for k, v in existing_route.items()}
-                return success_response(
+                return error_response(
                     status_code=409,
-                    msg="Active route already exists for this contract in the given period.",
+                    error="Active route already exists for overlapping effective date range.",
                     result=existing
                 )
 
@@ -84,21 +87,25 @@ def create_route(**kwargs):
                     msg="Route created successfully.",
                     result=res
                 )
-            else:
-                return error_response(
-                    status_code=status_code,
-                    error="Unexpected status code from RouteService."
-                )
-
-    except RouteNotFound as e:
-        return error_response(status_code=404, error=str(e))
+            return error_response(
+                status_code=status_code,
+                error="Unexpected status code from RouteService."
+            )
 
     except ValueError as e:
         return error_response(status_code=400, error=f"Invalid date format: {e}")
 
     except Exception as e:
-        print("🐍 File: route/handler.py | create_route:", e)
+        print("🐍 File: route/handler.py | create_route | Exception:", e)
         traceback.print_exc()
+
+        # Custom handling for duplicate store/subset validation
+        if "subset of store sequence already exists" in str(e).lower():
+            return error_response(
+                status_code=409,
+                error="Route creation failed: A route with the same or subset of stores already exists."
+            )
+
         return error_response(status_code=500, error="Something went wrong while creating the route.")
 
 @require_scope([VIEW_ROUTE, WRITE_ROUTE])
@@ -136,42 +143,29 @@ def list_routes(**kwargs):
     
 @require_scope([WRITE_ROUTE])
 def update_route(**kwargs):
-    """
-    Expected body (JSON):
-    {
-        "routeId": 40512,
-        "routeName": "Mumbai–Pune Express Route",
-        "tollCost": 175.5,
-        "frequency": ["Mon", "Wed", "Fri"],
-        "startDate": "2025-12-31",
-        "endDate": "2026-12-30",
-        "isActive": true,
-        "stops": [
-            {"loc": "1594", "distancePrev": 0, "timePrev": "0m"},
-            {"loc": "1601", "distancePrev": 40.2, "timePrev": "55m"},
-            {"loc": "1108", "distancePrev": 54.0, "timePrev": "1h 15m"}
-        ]
-    }
-    """
     token_data = kwargs.get("token_data")
     payload = kwargs.get("payload")
 
     try:
         with session_scope() as s:
-            svc = RouteService(s,  381260)
+            svc = RouteService(s, 381260)
             res, status_code = svc.update(payload)
-            msg = "Route updated successfully."
-            return success_response(status_code=status_code, msg=msg, result=res)
+            return success_response(status_code=status_code, msg="Route updated successfully.", result=res)
 
     except RouteNotFound as e:
-        msg = str(e)
-        return error_response(status_code=404, error=msg)
+        return error_response(status_code=404, error=str(e))
+
     except Exception as e:
-        print("🐍 File: route/handler.py | update_route ~ e", e)
+        print("🐍 route/handler.py | update_route:", e)
         traceback.print_exc()
-        msg = "Something went wrong while updating the route."
-        return error_response(status_code=500, error=msg)
-    
+
+        if "overlapping date range" in str(e).lower():
+            return error_response(
+                status_code=409,
+                error="Update failed: Another active route already exists for the overlapping date range."
+            )
+
+        return error_response(status_code=500, error="Something went wrong while updating the route.")
 
 def format_duration(minutes: float) -> str:
     """
@@ -243,8 +237,8 @@ def calculate_route_estimates(**kwargs):
                 # if not row:
                     # raise Exception(f"⚠️ Missing distance record for {from_loc} → {to_loc}")
 
-                distance_km = row["distance_km"] if row else 0.0
-                duration_min = row["duration_min"] if row else 0.0
+                distance_km = round((row["distance_km"] / 1000.0), 2) if row and row.get("distance_km") else 0.0
+                duration_min = round(row.get("duration_min", 0)) if row else 0
 
                 total_km += distance_km
                 total_min += duration_min

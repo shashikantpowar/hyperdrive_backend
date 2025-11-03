@@ -40,79 +40,16 @@ def create_rate(**kwargs):
     """
     token_data = kwargs.get("token_data")
     payload = kwargs.get("payload")
-
-    start_date = datetime.strptime(payload.get("effective_from"), "%Y-%m-%d").date()
-    end_date = datetime.strptime(payload.get("effective_to"), "%Y-%m-%d").date()
-
-    if start_date > end_date:
-        return error_response(
-            400,
-            error="Invalid date range. Start date cannot be after end date",
-        )
-
     try:
         with session_scope() as s:
-            overlap_query = text(f"""
-                SELECT rate_id, contract_id, vehicle_type_primary, trip_rate::float, effective_from::varchar, effective_to::varchar
-                FROM {secrets.SCHEMA}.rate_mast
-                WHERE contract_id = :contract_id
-                AND payload_capacity_min = :payload_capacity_min
-                AND (
-                    (:start_date, :end_date) OVERLAPS (effective_from, effective_to)
-                )
-                LIMIT 1
-            """)
-            existing_rate = s.execute(
-                overlap_query,
-                {
-                    "contract_id": payload["contract_id"],
-                    "start_date": start_date,
-                    "end_date": end_date,
-                    "payload_capacity_min": payload.get("payload_capacity_min")
-                },
-            ).mappings().first()
-
-            if existing_rate:
-                existing = {snake_to_camel_case(k): v for k, v in existing_rate.items()}
-                print("🐍 File: rate/handler.py | Line: 75 | create_rate ~ existing",existing)
-                return success_response(
-                    status_code=409,
-                    msg="Rate already exists for this contract in the given period.",
-                    result=existing,
-                )
-
-            # --- Step 2: If no overlap, proceed with creation
             svc = RateService(s, 381260)
-            res, status_code = svc.create(payload)
-
-            return success_response(
-                status_code=status_code,
-                msg="Rate created successfully.",
-                result=res,
-            )
-
-    except IntegrityError as e:
-        print("🧱 IntegrityError in create_rate:", e)
-        traceback.print_exc()
-        # Optionally handle a known unique constraint name (if any)
-        if "uniq_contract_vehicle_type_active_rate" in str(e.orig):
-            return error_response(
-                status_code=409,
-                error="Active rate already exists for this contract and vehicle type.",
-            )
-        else:
-            return error_response(
-                status_code=500,
-                error="Database constraint violation while creating rate.",
-            )
-
+            res, status = svc.create(payload)
+            if status != 200:
+                return error_response(status_code=status, error=res.get("error"))
+            return success_response(status_code=200, msg="Rate created successfully.", result=res)
     except Exception as e:
         print("🐍 rate/handler.py | create_rate:", e)
-        traceback.print_exc()
-        return error_response(
-            status_code=500,
-            error="Something went wrong while creating the rate.",
-        )
+        return error_response(status_code=500, error="Unexpected error while creating rate.")
 
 @require_scope([WRITE_RATE])
 def update_rate(**kwargs):
@@ -127,19 +64,16 @@ def update_rate(**kwargs):
     """
     token_data = kwargs.get("token_data")
     payload = kwargs.get("payload")
-
     try:
         with session_scope() as s:
             svc = RateService(s, 381260)
-            res, status_code = svc.update(payload)
-            return success_response(status_code=status_code, msg="Rate updated successfully.", result=res)
-
-    except RateNotFound as e:
-        return error_response(status_code=404, error=str(e))
+            res, status = svc.update(payload)
+            if status != 200:
+                return error_response(status_code=status, error=res.get("error"))
+            return success_response(status_code=200, msg="Rate updated successfully.", result=res)
     except Exception as e:
         print("🐍 rate/handler.py | update_rate:", e)
-        traceback.print_exc()
-        return error_response(status_code=500, error="Something went wrong while updating the rate.")
+        return error_response(status_code=500, error="Unexpected error while updating rate.")
 
 @require_scope([VIEW_RATE, WRITE_RATE])
 def list_rates(**kwargs):
