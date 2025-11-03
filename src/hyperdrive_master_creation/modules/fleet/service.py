@@ -232,7 +232,7 @@ class FleetService:
                 :vehicle_category_description, :permit_number, :permit_valid_upto,
                 :pucc_upto, :insurance_upto, :maker_description, :maker_model, :vehicle_category,
                 :updated_by)
-            RETURNING fleet_id, vehicle_num, vendor_id, vehicle_type, payload_wt, payload_vol,
+            RETURNING fleet_id, vehicle_num, vendor_id, vehicle_type, payload_wt::float, payload_vol::float,
                     vehicle_category_description, maker_description, maker_model,
                     permit_number, permit_valid_upto::varchar, pucc_upto::varchar,
                     insurance_upto::varchar, vehicle_category, is_gps_enabled,
@@ -300,7 +300,7 @@ class FleetService:
                     SET {', '.join(update_fields)}, updated_at = NOW()
                     WHERE fleet_id = :fleet_id
                     RETURNING fleet_id, vehicle_num, vehicle_type,
-                            payload_wt, payload_vol, is_gps_enabled,
+                            payload_wt::float, payload_vol::float, is_gps_enabled,
                             rc_doc_id, updated_at::varchar
                 """)
                 row = self.c.execute(sql, payload).mappings().first()

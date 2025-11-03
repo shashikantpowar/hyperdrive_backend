@@ -39,7 +39,7 @@ class RouteService:
                 (:route_name, :est_km, :toll_cost, :frequency,
                  :effective_from, :effective_to,
                  true, :updated_by, :source_loc, :sink_dest, :est_time)
-            RETURNING route_id, route_name, est_km, toll_cost,
+            RETURNING route_id, route_name, est_km::float, toll_cost::float,
                       frequency, effective_from::varchar, effective_to::varchar,
                       is_active, source_loc, sink_dest, est_time, created_at::varchar, updated_at::varchar
         """)
@@ -50,7 +50,7 @@ class RouteService:
                 {
                     "route_name": payload["route_name"],
                     "est_km": payload.get("estimated_km"),
-                    "toll_cost": payload.get("tollCost", 0),
+                    "toll_cost": payload.get("toll_cost", 0),
                     "frequency": json.dumps(payload.get("frequency")),
                     "effective_from": payload.get("start_date"),
                     "effective_to": payload.get("end_date"),
@@ -362,7 +362,7 @@ class RouteService:
             UPDATE {secrets.SCHEMA}.route_mast
             SET {', '.join(update_fields)}, updated_by = :updated_by, updated_at = NOW()
             WHERE route_id = :route_id
-            RETURNING route_id, route_name, est_km, toll_cost, frequency,
+            RETURNING route_id, route_name, est_km::float, toll_cost::float, frequency,
                     effective_from::varchar, effective_to::varchar,
                     is_active, source_loc, sink_dest,
                     created_at::varchar, updated_at::varchar

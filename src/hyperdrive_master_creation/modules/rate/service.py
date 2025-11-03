@@ -182,7 +182,7 @@ class RateService:
                     SET {', '.join(update_fields)}, updated_at = NOW()
                     WHERE rate_id = :rate_id
                     RETURNING rate_id, contract_id, vehicle_type_primary, vehicle_type_alternate,
-                            trip_rate, per_km_rate, mg_amount, waiting_charge_per_hour,
+                            trip_rate::float, per_km_rate::float, mg_amount::float, waiting_charge_per_hour::float,
                             pri_fleet_id, doc_id, updated_at::varchar
                 """)
                 row = self.c.execute(sql, payload).mappings().first()

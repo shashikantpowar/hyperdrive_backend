@@ -138,6 +138,7 @@ def contract_create(**kwargs):
             FROM {secrets.SCHEMA}.contract_mast
             WHERE vendor_id = :vendor_id
               AND freight_method = :freight_method
+              AND dc_city = :dc_city
               AND (
                     (:effective_from BETWEEN effective_from AND effective_to)
                     OR (:effective_to BETWEEN effective_from AND effective_to)
@@ -150,7 +151,8 @@ def contract_create(**kwargs):
             "vendor_id": vendor_id,
             "freight_method": freight_method,
             "effective_from": effective_from_date,
-            "effective_to": effective_to_date
+            "effective_to": effective_to_date,
+            "dc_city": payload.get("dc_city")
         }).mappings().first()
 
         if overlap:
