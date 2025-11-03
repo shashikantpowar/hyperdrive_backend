@@ -14,7 +14,7 @@ from utils.constants import (
     WRITE_VEHICLE, VIEW_VEHICLE,
     WRITE_ROUTE, VIEW_ROUTE,
     APPROVE_CONTRACT, APPROVE_RATE, APPROVE_ROUTE, APPROVE_VEHICLE)
-from auth.authentication import require_scope
+from modules.auth.authentication import require_scope
 
 
 GOOGLE_MAPS_API_KEY = secrets.GOOGLE_MAPS_API_KEY

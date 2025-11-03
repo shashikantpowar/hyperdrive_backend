@@ -56,8 +56,16 @@ def _resolve_scope_access_from_token(perm: dict, scope: str) -> Tuple[bool, Opti
 
     return (False, allowed)
 
+def _flatten_scopes(items):
+    for x in (items if isinstance(items, (list, tuple, set)) else [items]):
+        if isinstance(x, (list, tuple, set)):
+            for y in _flatten_scopes(x):
+                yield y
+        else:
+            yield x
 
 def require_scope(required_scopes):
+    print("🐍 File: auth/authentication.py | Line: 61 | undefined ~ required_scopes",required_scopes)
     """
     Pass if user has ANY of the required scopes globally:
       - permissions.allAccess == True
@@ -65,7 +73,7 @@ def require_scope(required_scopes):
       - OR scope in permissions.globalScopes (optional key)
     No location logic here.
     """
-    req = {s.lower() for s in required_scopes}
+    req = {str(s).lower() for s in _flatten_scopes(required_scopes)}
 
     def deco(fn):
         @wraps(fn)

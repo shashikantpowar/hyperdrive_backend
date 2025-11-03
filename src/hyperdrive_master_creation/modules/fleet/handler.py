@@ -16,7 +16,7 @@ from utils.constants import (
     WRITE_VEHICLE, VIEW_VEHICLE,
     WRITE_ROUTE, VIEW_ROUTE,
     APPROVE_CONTRACT, APPROVE_RATE, APPROVE_ROUTE, APPROVE_VEHICLE)
-from auth.authentication import require_scope
+from modules.auth.authentication import require_scope
 
 @require_scope([WRITE_VEHICLE])
 def create_fleet(**kwargs):

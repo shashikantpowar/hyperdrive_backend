@@ -13,7 +13,7 @@ from utils.constants import (
     WRITE_VEHICLE, VIEW_VEHICLE,
     WRITE_ROUTE, VIEW_ROUTE,
     APPROVE_CONTRACT, APPROVE_RATE, APPROVE_ROUTE, APPROVE_VEHICLE)
-from auth.authentication import require_scope
+from modules.auth.authentication import require_scope
 
 
 @require_scope([WRITE_RATE])
@@ -53,7 +53,7 @@ def create_rate(**kwargs):
     try:
         with session_scope() as s:
             overlap_query = text(f"""
-                SELECT rate_id, contract_id, vehicle_type_primary, trip_rate, effective_from, effective_to
+                SELECT rate_id, contract_id, vehicle_type_primary, trip_rate::float, effective_from::varchar, effective_to::varchar
                 FROM {secrets.SCHEMA}.rate_mast
                 WHERE contract_id = :contract_id
                 AND (
@@ -72,6 +72,7 @@ def create_rate(**kwargs):
 
             if existing_rate:
                 existing = {snake_to_camel_case(k): v for k, v in existing_rate.items()}
+                print("🐍 File: rate/handler.py | Line: 75 | create_rate ~ existing",existing)
                 return success_response(
                     status_code=409,
                     msg="Rate already exists for this contract in the given period.",
