@@ -189,6 +189,27 @@ class FleetService:
             "maker_model": data.get("maker_model")
         })
 
+
+        gross = float(data.get("vehicle_gross_weight", 0))
+        unladen = float(data.get("unladen_weight", 0))
+        payload_wt = float(payload.get("payload_wt", 0))
+
+        if gross <= 0 or unladen <= 0 or payload_wt <= 0:
+            raise Exception("Invalid or missing weight values — all weights must be positive.")
+
+        diff = gross - unladen
+        if diff <= 0:
+            raise Exception("Gross weight must be greater than unladen weight.")
+
+        min_allowed = diff * 0.75
+        max_allowed = diff * 1.25
+
+        if not (min_allowed <= payload_wt <= max_allowed):
+            raise Exception(
+                f"Invalid payload: {payload_wt} MT. It must be within 25% of (Gross - Unladen) = {diff:.2f} MT "
+                f"(allowed range: {min_allowed:.2f} – {max_allowed:.2f} MT)."
+            )
+    
         doc_id = None
         if not s3_file_name:
             raise Exception("RC document missing — please upload before fleet creation.")

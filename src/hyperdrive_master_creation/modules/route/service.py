@@ -22,84 +22,97 @@ class RouteService:
         self.c = conn
         self.owner_user_id = owner_user_id
 
-    def create(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+    def create(self, payload):
         payload["updated_by"] = str(self.owner_user_id)
-        print("🐍 File: route/service.py | Line: 27 | create ~ payload",payload)
+        print("🐍 File: route/service.py | create ~ payload", payload)
         stops = payload.get("stops", [])
+        if not stops or len(stops) < 2:
+            raise Exception("At least two stops are required to create a route.")
 
-        source_loc = stops[0].get("loc")
-        sink_dest = stops[-1].get("loc")
+        new_stores = {int(stop["loc"]) if isinstance(stop, dict) else int(stop) for stop in stops}
+
+        existing_routes_sql = text(f"""
+            SELECT route_id, ARRAY_AGG(loc ORDER BY sequence_order) AS store_seq
+            FROM {secrets.SCHEMA}.store_sequence_mast
+            GROUP BY route_id
+        """)
+        existing_routes = self.c.execute(existing_routes_sql).mappings().all()
+
+        for r in existing_routes:
+            existing_stores = set(r["store_seq"] or [])
+            if not existing_stores:
+                continue
+
+            if new_stores.issubset(existing_stores) or new_stores == existing_stores:
+                raise Exception(
+                    f"Route with same or subset of stores already exists (route_id={r['route_id']})."
+                )
+
+        source_loc = list(new_stores)[0]
+        sink_dest = list(new_stores)[-1]
 
         sql = text(f"""
             INSERT INTO {secrets.SCHEMA}.route_mast
                 (route_name, est_km, toll_cost, frequency,
-                 effective_from, effective_to,
-                 is_active, updated_by, source_loc, sink_dest, est_time)
+                effective_from, effective_to,
+                is_active, updated_by, source_loc, sink_dest, est_time)
             VALUES
                 (:route_name, :est_km, :toll_cost, :frequency,
-                 :effective_from, :effective_to,
-                 true, :updated_by, :source_loc, :sink_dest, :est_time)
+                :effective_from, :effective_to,
+                TRUE, :updated_by, :source_loc, :sink_dest, :est_time)
             RETURNING route_id, route_name, est_km::float, toll_cost::float,
-                      frequency, effective_from::varchar, effective_to::varchar,
-                      is_active, source_loc, sink_dest, est_time, created_at::varchar, updated_at::varchar
+                    frequency, effective_from::varchar, effective_to::varchar,
+                    is_active, source_loc, sink_dest, est_time,
+                    created_at::varchar, updated_at::varchar
         """)
 
-        try:
-            row = self.c.execute(
-                sql,
+        row = self.c.execute(
+            sql,
+            {
+                "route_name": payload["route_name"],
+                "est_km": payload.get("estimated_km"),
+                "toll_cost": payload.get("toll_cost", 0),
+                "frequency": json.dumps(payload.get("frequency")),
+                "effective_from": payload.get("start_date"),
+                "effective_to": payload.get("end_date"),
+                "updated_by": payload["updated_by"],
+                "source_loc": source_loc,
+                "sink_dest": sink_dest,
+                "est_time": payload.get("estimated_time"),
+            },
+        ).mappings().first()
+
+        if not row:
+            raise RouteNotFound("Route could not be created.")
+
+        route = {snake_to_camel_case(k): v for k, v in row.items()}
+
+        insert_stop_sql = text(f"""
+            INSERT INTO {secrets.SCHEMA}.store_sequence_mast
+                (route_id, loc, sequence_order, distance_prev, time_prev, updated_by)
+            VALUES
+                (:route_id, :loc, :sequence_order, :distance_prev, :time_prev, :updated_by)
+        """)
+
+        for i, stop in enumerate(stops, start=1):
+            loc = int(stop["loc"]) if isinstance(stop, dict) else int(stop)
+            distance_prev = float(stop.get("distancePrev", 0)) if isinstance(stop, dict) else 0.0
+            time_prev = int(stop.get("timePrev", 0)) if isinstance(stop, dict) else 0
+
+            self.c.execute(
+                insert_stop_sql,
                 {
-                    "route_name": payload["route_name"],
-                    "est_km": payload.get("estimated_km"),
-                    "toll_cost": payload.get("toll_cost", 0),
-                    "frequency": json.dumps(payload.get("frequency")),
-                    "effective_from": payload.get("start_date"),
-                    "effective_to": payload.get("end_date"),
+                    "route_id": int(route["routeId"]),
+                    "loc": loc,
+                    "sequence_order": i,
+                    "distance_prev": distance_prev,
+                    "time_prev": time_prev,
                     "updated_by": payload["updated_by"],
-                    "source_loc": source_loc,
-                    "sink_dest": sink_dest,  
-                    "est_time":payload.get('estimated_time')
                 },
-            ).mappings().first()
+            )
 
-            if not row:
-                raise RouteNotFound("Route could not be created.")
-
-            route = {snake_to_camel_case(k): v for k, v in row.items()}
-
-            if stops:
-                insert_stop_sql = text(f"""
-                    INSERT INTO {secrets.SCHEMA}.store_sequence_mast
-                        (route_id, loc, sequence_order, distance_prev, time_prev, updated_by)
-                    VALUES
-                        (:route_id, :loc, :sequence_order, :distance_prev, :time_prev, :updated_by)
-                """)
-
-                for i, stop in enumerate(stops, start=1):
-                    # handle dict or raw integer loc
-                    loc = int(stop["loc"]) if isinstance(stop, dict) else int(stop)
-                    # safely coerce numeric values
-                    distance_prev = float(stop.get("distancePrev", 0)) if isinstance(stop, dict) else 0.0
-                    time_prev = int(stop.get("timePrev", 0)) if isinstance(stop, dict) else 0
-
-                    self.c.execute(
-                        insert_stop_sql,
-                        {
-                            "route_id": int(route["routeId"]),
-                            "loc": loc,
-                            "sequence_order": i,
-                            "distance_prev": distance_prev,
-                            "time_prev": time_prev,
-                            "updated_by": payload["updated_by"],
-                        },
-                    )
-
-            self.c.commit()
-
-            return route, 200
-
-        except Exception as e:
-            self.c.rollback()
-            raise e
+        self.c.commit()
+        return route, 200
 
         
     # def get(self, contract_id: int) -> Dict[str, Any]:
@@ -172,6 +185,14 @@ class RouteService:
             where.append("rm.route_name ILIKE :search")
             query_params["search"] = f"%{search}%"
 
+        if is_active is not None:
+            if isinstance(is_active, str):
+                is_active_bool = str(is_active).strip().lower() in ("true", "1", "yes")
+            else:
+                is_active_bool = bool(is_active)
+            where.append("rm.is_active = :is_active")
+            query_params["is_active"] = is_active_bool
+        
         # --- Contract / Freight Method Join ---
         # if freight_method:
         #     join_sql = f"INNER JOIN {secrets.SCHEMA}.contract_mast cm ON cm.contract_id = rm.contract_id"
@@ -313,6 +334,8 @@ class RouteService:
 
     def update(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         route_id = payload.get("route_id")
+        if not route_id:
+            raise Exception("route_id is required for update.")
 
         payload["updated_by"] = str(self.owner_user_id)
 
@@ -358,6 +381,33 @@ class RouteService:
         if not update_fields:
             raise Exception("No valid fields to update.")
 
+        if ("start_date" in payload or "end_date" in payload or payload.get("is_active") is True):
+            start_date = payload.get("start_date")
+            end_date = payload.get("end_date")
+
+            overlap_q = text(f"""
+                SELECT route_id, route_name, effective_from, effective_to
+                FROM {secrets.SCHEMA}.route_mast
+                WHERE route_id <> :route_id
+                AND is_active = TRUE
+                AND (
+                    (:start_date, :end_date) OVERLAPS (effective_from, effective_to)
+                )
+                LIMIT 1
+            """)
+
+            overlap = self.c.execute(overlap_q, {
+                "route_id": route_id,
+                "start_date": start_date,
+                "end_date": end_date
+            }).mappings().first()
+
+            if overlap:
+                raise Exception(
+                    f"Active route already exists for overlapping date range: {overlap['route_name']} "
+                    f"({overlap['effective_from']} → {overlap['effective_to']})"
+                )
+
         update_sql = text(f"""
             UPDATE {secrets.SCHEMA}.route_mast
             SET {', '.join(update_fields)}, updated_by = :updated_by, updated_at = NOW()
@@ -392,7 +442,6 @@ class RouteService:
                     loc = int(stop["loc"]) if isinstance(stop, dict) else int(stop)
                     distance_prev = float(stop.get("distancePrev", 0)) if isinstance(stop, dict) else 0.0
                     time_prev = stop.get("timePrev", 0)
-                    # handle string time formats like "1h 15m"
                     if isinstance(time_prev, str) and "h" in time_prev:
                         h, m = 0, 0
                         parts = time_prev.replace("m", "").split("h")
@@ -404,17 +453,14 @@ class RouteService:
                     elif isinstance(time_prev, str):
                         time_prev = int(time_prev.replace("m", "").strip() or 0)
 
-                    self.c.execute(
-                        insert_stop_sql,
-                        {
-                            "route_id": route_id,
-                            "loc": loc,
-                            "sequence_order": i,
-                            "distance_prev": distance_prev,
-                            "time_prev": time_prev,
-                            "updated_by": payload["updated_by"],
-                        },
-                    )
+                    self.c.execute(insert_stop_sql, {
+                        "route_id": route_id,
+                        "loc": loc,
+                        "sequence_order": i,
+                        "distance_prev": distance_prev,
+                        "time_prev": time_prev,
+                        "updated_by": payload["updated_by"],
+                    })
 
                 self.c.commit()
 
@@ -423,4 +469,3 @@ class RouteService:
         except Exception as e:
             self.c.rollback()
             raise e
-        
