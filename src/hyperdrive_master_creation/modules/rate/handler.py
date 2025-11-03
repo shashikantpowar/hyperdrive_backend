@@ -56,6 +56,7 @@ def create_rate(**kwargs):
                 SELECT rate_id, contract_id, vehicle_type_primary, trip_rate::float, effective_from::varchar, effective_to::varchar
                 FROM {secrets.SCHEMA}.rate_mast
                 WHERE contract_id = :contract_id
+                AND payload_capacity_min = :payload_capacity_min
                 AND (
                     (:start_date, :end_date) OVERLAPS (effective_from, effective_to)
                 )
@@ -67,6 +68,7 @@ def create_rate(**kwargs):
                     "contract_id": payload["contract_id"],
                     "start_date": start_date,
                     "end_date": end_date,
+                    "payload_capacity_min": payload.get("payload_capacity_min")
                 },
             ).mappings().first()
 

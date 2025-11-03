@@ -127,7 +127,7 @@ class ContractService:
         if sort_by and sort_order:
             order_sql = f"{camel_to_snake_case(sort_by)} {sort_order}"
         else:
-            order_sql = f"effective_to desc"
+            order_sql = f"updated_at desc"
 
         if vendor_id is not None:
             where.append("vendor_id = :vendor_id")
