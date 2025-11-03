@@ -91,8 +91,8 @@ class RateService:
                  :min_guarantee_km, :mg_amount, :waiting_charge_per_hour,
                  :effective_from, :effective_to,
                  :pri_fleet_id, :updated_by, :doc_id, :name)
-            RETURNING name, rate_id, contract_id, trip_rate, per_km_rate, mg_amount,
-                      waiting_charge_per_hour, pri_fleet_id,
+            RETURNING name, rate_id, contract_id, trip_rate::float, per_km_rate::float, mg_amount,
+                      waiting_charge_per_hour::float, pri_fleet_id,
                       effective_from::varchar, effective_to::varchar,
                       doc_id, created_at::varchar, updated_at::varchar, name
         """)
@@ -325,9 +325,9 @@ class RateService:
         q = text(f"""
             SELECT 
                 rm.name, rm.rate_id, rm.contract_id, cm.contract_name, rt.route_name,
-                rm.trip_rate, rm.trip_rate_route_id, rm.per_km_rate,
-                rm.payload_capacity_min, rm.payload_capacity_max,
-                rm.min_guarantee_km, rm.mg_amount, rm.waiting_charge_per_hour,
+                rm.trip_rate::float, rm.trip_rate_route_id, rm.per_km_rate::float,
+                rm.payload_capacity_min::float, rm.payload_capacity_max::float,
+                rm.min_guarantee_km, rm.mg_amount, rm.waiting_charge_per_hour::float,
                 rm.effective_from::varchar, rm.effective_to::varchar,
                 rm.approver_id, rm.pri_fleet_id,
                 rm.doc_id, cm.freight_method, cm.dc_city,
