@@ -234,9 +234,13 @@ def update_contract(**kwargs):
               AND freight_method = :freight_method
               AND dc_city = :dc_city
               AND contract_id <> :contract_id
-              AND effective_from = :effective_from
-              AND effective_to = :effective_to
-        """)
+              AND (
+                    (:effective_from BETWEEN effective_from AND effective_to)
+                    OR (:effective_to BETWEEN effective_from AND effective_to)
+                    OR (effective_from BETWEEN :effective_from AND :effective_to)
+                    OR (effective_to BETWEEN :effective_from AND :effective_to)
+                  )
+            """)
 
         overlap = s.execute(overlap_query, {
             "vendor_id": vendor_id,
