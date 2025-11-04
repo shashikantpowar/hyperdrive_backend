@@ -49,7 +49,7 @@ def lists(**kwargs):
         return error_response(status_code=500, error="Unable to fetch approvals.")
 
 
-def process_approval(**kwargs):
+def process(**kwargs):
     """
     Body:
     {
@@ -62,8 +62,8 @@ def process_approval(**kwargs):
     try:
         with session_scope() as s:
             svc = ApprovalService(s, None)
-            res, code = svc.process_approval(
-                approval_id=body["approvalId"],
+            res, code = svc.process(
+                approval_id=body["approval_id"],
                 status=body["status"],
                 remarks=body.get("remarks"),
             )
