@@ -38,7 +38,8 @@ HANDLER_MAP = {
     "update_fleet"                  :   "modules.fleet.handler",  
     "verify_vehicle_details"        :   "modules.fleet.handler",
     "list_gps_vendors"              :   "modules.fleet.handler",
-    "verify_gps_device_status"      :   "modules.fleet.handler"
+    "verify_gps_device_status"      :   "modules.fleet.handler",
+    "lists"                         :   "modules.approval.handler"
 }
 
 

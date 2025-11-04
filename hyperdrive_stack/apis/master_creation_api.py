@@ -266,7 +266,7 @@ class ApprovalApi(Construct):
         
         approvals = version.add_resource("approval")
 
-        list_approvals = approvals.add_resource("list")
+        list_approvals = approvals.add_resource("lists")
         list_approvals.add_method(
             "GET",
             master_lambda_integration,
