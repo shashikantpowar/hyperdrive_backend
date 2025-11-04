@@ -252,16 +252,6 @@ class MasterCreationApi(Construct):
         )        
 
 
-        process_approval= master.add_resource("approval/process")
-        process_approval.add_method(
-            "POST",
-            master_lambda_integration,
-            request_validator=request_validator,
-            request_models={"application/json": models["process_approval_model"]},
-            method_responses=method_response
-        )        
-
-
 class ApprovalApi(Construct):
     def __init__(self, scope: Construct, id: str, *, rest_api: apigw.RestApi, api_v1_resource: apigw.IResource, request_validator: apigw.RequestValidator, master_lambda: _lambda.Function):
         super().__init__(scope, id)
