@@ -42,7 +42,7 @@ class HyperdriveUatStack(Stack):
             memory_size=256,
             timeout=cdk.Duration.seconds(500),
             vpc=vpc,
-            layers=[ddr_layer, hyperdrive_layer],
+            layers=[hyperdrive_layer],
             role=hyperdrive_uat_lambda_role,
             security_groups=[security_grp],
             environment={
