@@ -22,6 +22,12 @@ import wms_trips
 import intermediate_stop_apis
 from auth import is_authorized
 from utils.constants import TOKEN_EXPIRED,INVALID_TOKEN,SOMETHING_WENT_WRONG
+from more_sso import auth_required, init_sso_config, root_auth_required
+
+init_sso_config(
+ public_key_uri=MORE_SSO_PUBLIC_KEY_URI,
+ audience=MORE_SSO_AUDIENCE
+)
 
 
 # Setup logger
@@ -55,38 +61,6 @@ def _error_response(message, status_code, detail=None):
         }
 
 
-def auth_token(token):
-    """Authenticate the JWT token and return the decoded user info if valid."""
-    try:
-        if token.startswith("Bearer "):
-            token = token[len("Bearer "):]
-
-        decoded_token = jwt.decode(token, JWT_SECRET_KEY, algorithms=['HS256'])
-
-        if 'exp' in decoded_token:
-            expiration_date = datetime.utcfromtimestamp(decoded_token['exp'])
-            if expiration_date < datetime.utcnow():
-                return {"msg": "error", "message": "Token has expired."}
-
-        return {
-            "msg": "success",
-            "message": "Token is active",
-            "user_info": {
-                "user_id": decoded_token.get('user_id'),
-                "firstname": decoded_token.get('firstname'),
-                "lastname": decoded_token.get('lastname'),
-                "role": decoded_token.get('role'),
-                "scopes": decoded_token.get('scopes', [])
-            }
-        }
-    except jwt.ExpiredSignatureError:
-        return {"msg": "error", "message": "Token has expired."}
-    except jwt.InvalidTokenError:
-        return {"msg": "error", "message": "Invalid token."}
-    except Exception as e:
-        return {"msg": "error", "message": str(e)}
-
-
 def get_payload(event):
     """
     Parse and return the JSON payload from the event's body,
@@ -109,21 +83,17 @@ def main(event, context):
     logger.info("Event received: %s", event)
 
     # Extract token from headers
-    token_data = is_authorized(event.get("headers").get("Authorization"))
+    print("auth****")
+    print(event.get('params').get('header').get('Authorization'))
+    token_data = is_authorized(event.get('params').get('header').get('Authorization'))
+    print(token_data)
     if not token_data:
             return _error_response(status_code=401, message=INVALID_TOKEN)
-
-    # logger.info("Auth result: %s", auth_res)
-    # if auth_res.get('msg') != 'success':
-    #     return response(401, "Session expired or invalid. Please login again.", "error")
 
     raw_path = event["context"]["resource-path"]
     logger.info("Routing path: %s", raw_path)
 
     try:
-        # payload = get_payload(event)
-        # logger.info("Payload: %s", payload)
-
         if raw_path == '/v1/trips': # rename to get_new_projects
             #return get_trips.handle_get_created_trips(event)
             try:
