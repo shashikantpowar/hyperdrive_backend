@@ -75,7 +75,11 @@ class HyperdriveUatStack(Stack):
             memory_size=256,
             timeout=cdk.Duration.seconds(500),
             vpc=vpc,
+<<<<<<< HEAD
             layers=[ddr_layer, more_sso_layer, aws_lambda_powertools_layer],
+=======
+            layers=[hyperdrive_layer],
+>>>>>>> deb71fc (layer changed)
             role=hyperdrive_uat_lambda_role,
             security_groups=[security_grp],
             environment={
