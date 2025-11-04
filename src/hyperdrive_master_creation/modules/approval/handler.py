@@ -38,10 +38,14 @@ def raise_approval(**kwargs):
 def lists(**kwargs):
     token = kwargs.get("token_data")
     print("🐍 File: approval/handler.py | Line: 40 | lists ~ token",token)
+    params = (kwargs.get("params") or {})
+    limit = params.get("pageSize", 10)
+    offset = params.get("page", 0)
+    search = params.get("search", "")    
     try:
         with session_scope() as s:
             svc = ApprovalService(s, token["employee_id"])
-            res, msg, code = svc.lists(token["employee_id"])
+            res, msg, code = svc.lists(params,limit,offset,search)
             return success_response(status_code=code, msg=msg, result=res)
     except Exception as e:
         print("🐍 list_approvals:", e)

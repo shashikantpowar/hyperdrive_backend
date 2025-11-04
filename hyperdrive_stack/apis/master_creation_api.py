@@ -279,6 +279,9 @@ class ApprovalApi(Construct):
                 "method.request.querystring.search": False,
                 "method.request.querystring.sortBy": False,
                 "method.request.querystring.sortOrder": False,
+                "method.request.querystring.vendorId": False,
+                "method.request.querystring.freightMethod": False,
+                "method.request.querystring.dcCity": False,
             },
             method_responses=method_response
         )
