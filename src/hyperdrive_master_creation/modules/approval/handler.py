@@ -1,6 +1,6 @@
 from app_config.session import session_scope
 from utils.http_response import success_response, error_response
-from approval.service import ApprovalService
+from modules.approval.service import ApprovalService
 import traceback
 
 
@@ -35,12 +35,13 @@ def raise_approval(**kwargs):
         return error_response(status_code=500, error="Error while creating approval request.")
 
 
-def list_approvals(**kwargs):
+def lists(**kwargs):
     token = kwargs.get("token_data")
+    print("🐍 File: approval/handler.py | Line: 40 | lists ~ token",token)
     try:
         with session_scope() as s:
             svc = ApprovalService(s, token["employee_id"])
-            res, msg, code = svc.list_pending(token["employee_id"])
+            res, msg, code = svc.lists(token["employee_id"])
             return success_response(code, msg, res)
     except Exception as e:
         print("🐍 list_approvals:", e)

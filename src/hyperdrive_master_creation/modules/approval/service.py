@@ -199,16 +199,16 @@ class ApprovalService:
             print("❌ Error during approval processing:", e)
             raise
 
-    def list(self, approver_id: Optional[int] = None, status: Optional[str] = None):
+    def lists(self, requester_id: Optional[int] = None, status: Optional[str] = None):
         """
         Returns a formatted list of approvals with 'original' and 'updated' blocks.
         """
         where = ["1=1"]
         params = {}
 
-        if approver_id:
-            where.append("approver_id = :approver_id")
-            params["approver_id"] = approver_id
+        if requester_id:
+            where.append("requester_id != :requester_id")
+            params["requester_id"] = requester_id
         if status:
             where.append("status = :status")
             params["status"] = status
@@ -227,11 +227,11 @@ class ApprovalService:
         approvals = []
         for r in rows:
             entity_type = r["entity_type"]
-            entity_id = r["entity_id"]
+            entity_id = r["entity_id"]  
 
-            current_data = json.loads(r["current_data_json"]) if r["current_data_json"] else {}
-            payload_data = json.loads(r["payload_json"]) if r["payload_json"] else {}
-            diff_data = json.loads(r["diff_json"]) if r["diff_json"] else {}
+            current_data = r["current_data_json"] if r["current_data_json"] else {}
+            payload_data = r["payload_json"] if r["payload_json"] else {}
+            diff_data = r["diff_json"] if r["diff_json"] else {}
 
             record = {
                 "approvalId": r["approval_id"],
