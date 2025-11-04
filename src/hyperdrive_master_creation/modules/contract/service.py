@@ -53,6 +53,7 @@ class ContractService:
             row = self.c.execute(sql, payload).mappings().first()
             self.c.commit()
             contract = {snake_to_camel_case(k): v for k, v in row.items()} if row else {}
+            new_id = contract.get("contractId")
             payload_res = invoke_docuverse_api(s3_file_name)
             print("🐍 File: contract/handler.py | Line: 216 | pre_signed_post ~ payload",payload_res)
             
@@ -67,6 +68,14 @@ class ContractService:
                 WHERE contract_id = :contract_id
             """)
             self.c.execute(upd_q, {"doc_id": doc_id, "contract_id": contract.get("contractId")})
+            approval_svc = ApprovalService(self.c, self.owner_user_id)
+            approval_svc.raise_approval(
+                entity_type="contract",
+                entity_id=new_id,
+                action_type="create",
+                payload_json=payload,
+                approver_id=None
+            )         
             self.c.commit()
             contract["docId"] = doc_id
             return contract, 200

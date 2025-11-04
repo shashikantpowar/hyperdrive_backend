@@ -298,6 +298,19 @@ class FleetService:
 
             fleet_record = {snake_to_camel_case(k): v for k, v in dict(row).items()}
             print(f"✅ Fleet created successfully: {fleet_record['fleetId']}")
+            new_id = fleet_record["fleetId"]
+            
+            # ---- Raise approval ----
+            approval_svc = ApprovalService(self.c, self.owner_user_id)
+            approval_svc.raise_approval(
+                entity_type="fleet",
+                entity_id=new_id,
+                action_type="create",
+                payload_json=payload,
+                approver_id=None
+            )
+
+            self.c.commit()
             return fleet_record, 200
 
         except Exception as e:

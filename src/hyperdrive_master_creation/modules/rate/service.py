@@ -136,6 +136,15 @@ class RateService:
         try:
             row = self.c.execute(sql, payload).mappings().first()
             self.c.commit()
+            new_id = row["rate_id"]
+            approval_svc = ApprovalService(self.c, self.owner_user_id)
+            approval_svc.raise_approval(
+                entity_type="rate",
+                entity_id=new_id,
+                action_type="create",
+                payload_json=payload,
+                approver_id=None
+            )            
             return {snake_to_camel_case(k): v for k, v in row.items()}, 200
         except IntegrityError as e:
             self.c.rollback()
