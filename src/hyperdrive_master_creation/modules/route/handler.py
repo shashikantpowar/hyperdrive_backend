@@ -1,4 +1,4 @@
-from .service import RouteService, RouteNotFound
+from .service import RouteService, RouteNotFound, RouteAlreadyExist
 from app_config.session import session_scope
 from datetime import datetime
 from utils.http_response import error_response, success_response
@@ -95,6 +95,9 @@ def create_route(**kwargs):
     except ValueError as e:
         return error_response(status_code=400, error=f"Invalid date format: {e}")
 
+    except RouteAlreadyExist as e:
+        return error_response(status_code=400, error= f"Route with same or subset of stores already exists.")
+    
     except Exception as e:
         print("🐍 File: route/handler.py | create_route | Exception:", e)
         traceback.print_exc()

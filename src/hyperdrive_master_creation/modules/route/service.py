@@ -16,6 +16,8 @@ import traceback
 class RouteNotFound(Exception):
     pass
 
+class RouteAlreadyExist(Exception):
+    pass
 
 class RouteService:
     def __init__(self, conn: Connection, owner_user_id: int):
@@ -44,10 +46,8 @@ class RouteService:
                 continue
 
             if new_stores.issubset(existing_stores) or new_stores == existing_stores:
-                raise Exception(
-                    f"Route with same or subset of stores already exists (route_id={r['route_id']})."
-                )
-
+                raise RouteAlreadyExist
+            
         source_loc = list(new_stores)[0]
         sink_dest = list(new_stores)[-1]
 
