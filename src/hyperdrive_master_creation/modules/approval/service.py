@@ -141,7 +141,7 @@ class ApprovalService:
         if not row:
             raise ApprovalNotFound(f"Approval ID {approval_id} not found.")
         if row["status"] != "pending":
-            return {"msg": f"Approval {approval_id} already processed."}, 409
+            return {"msg": f"Approval {approval_id} already processed."}, 200
 
         entity_type = row["entity_type"]
         entity_id = row["entity_id"]
@@ -201,9 +201,9 @@ class ApprovalService:
 
     def lists(self, params, limit: int = 10, offset: int = 0, search: str = "") -> Dict[str, Any]:
 
-        where = ["1=1"]
-        sort_by = params.get("sort_by", "updated_at")
-        sort_order = params.get("sort_order", "desc")
+        where = ["1 = 1"]
+        sort_by = params.get("sort_by")
+        sort_order = params.get("sort_order")
         entity_type = params.get("entity_type")
         status = params.get("status")
         vendor_id = params.get("vendor_id")
@@ -252,7 +252,8 @@ class ApprovalService:
         q = text(f"""
             SELECT id AS approval_id, entity_type, entity_id, action_type,
                 status, created_at::varchar, updated_at::varchar,
-                requester_id, approver_id, diff_json, payload_json, current_data_json
+                requester_id, approver_id,
+                diff_json, payload_json, current_data_json
             FROM {secrets.SCHEMA}.approval_queue
             WHERE {where_sql}
             ORDER BY {order_sql}
@@ -264,6 +265,7 @@ class ApprovalService:
 
         rows = self.c.execute(q, params).mappings().all()
         approvals = []
+        vendor_cache = {}
 
         for r in rows:
             entity_type = r["entity_type"]
@@ -271,6 +273,15 @@ class ApprovalService:
             current_data = r["current_data_json"] or {}
             payload_data = r["payload_json"] or {}
             diff_data = r["diff_json"] or {}
+
+            vendor_id_val = payload_data.get("vendor_id") or current_data.get("vendor_id")
+
+            if vendor_id_val:
+                if vendor_id_val not in vendor_cache:
+                    vendor_query = text(f"SELECT sup_name FROM {secrets.MASTER_SCHEMA}.supplier WHERE supplier = :vid")
+                    vendor_row = self.c.execute(vendor_query, {"vid": vendor_id_val}).mappings().first()
+                    vendor_cache[vendor_id_val] = vendor_row["sup_name"] if vendor_row else None
+                vendor_name = vendor_cache[vendor_id_val]
 
             record = {
                 "approvalId": r["approval_id"],
@@ -280,6 +291,8 @@ class ApprovalService:
                 "status": r["status"],
                 "createdAt": r["created_at"],
                 "updatedAt": r["updated_at"],
+                "vendorId": vendor_id_val,
+                "vendorName": vendor_name
             }
 
             # --- Entity specific fields ---
@@ -289,7 +302,6 @@ class ApprovalService:
                     "contractName": current_data.get("contract_name") or payload_data.get("contract_name"),
                     "freightMethod": payload_data.get("freight_method") or current_data.get("freight_method"),
                     "dcCity": payload_data.get("dc_city") or current_data.get("dc_city"),
-                    "vendorId": payload_data.get("vendor_id") or current_data.get("vendor_id"),
                 })
             elif entity_type == "rate":
                 record.update({

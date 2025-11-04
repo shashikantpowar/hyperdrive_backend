@@ -72,7 +72,7 @@ def process(**kwargs):
                 remarks=body.get("remarks"),
             )
             print("🐍 File: approval/handler.py | Line: 70 | process ~ res",res)
-            return success_response(code, res["msg"], res)
+            return success_response(status_code=code, msg=res["msg"], result=res)
     except Exception as e:
         print("🐍 process_approval:", e)
         traceback.print_exc()
