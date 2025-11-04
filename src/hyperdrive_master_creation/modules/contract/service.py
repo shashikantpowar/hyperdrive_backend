@@ -10,6 +10,8 @@ from app_config.secrets import secrets
 from utils.helper import snake_to_camel_case, camel_to_snake_case, push_file_from_a_to_b, pre_signed_post, get_content_type_from_s3, invoke_docuverse_api
 import boto3
 import json
+from approval.service import ApprovalService
+
 class ContractNotFound(Exception):
     pass
 
@@ -178,106 +180,161 @@ class ContractService:
         return result, "success", 200
 
 
-    def update(self, contract_id: int, body: Dict[str, Any]) -> Dict[str, Any]:
+    def update(self, contract_id: int, body: dict):
+        """
+        Update a contract — now routed through approval flow.
+        Performs overlap validation, creates approval, and defers actual DB update.
+        """
         body["updated_by"] = str(self.owner_user_id)
+        approver_id = body.get("approver_id")
 
-        fields = {
+        overlap_sql = text(f"""
+            SELECT contract_id 
+            FROM {secrets.SCHEMA}.contract_mast
+            WHERE vendor_id = :vendor_id
+              AND freight_method = :freight_method
+              AND dc_city = :dc_city
+              AND contract_id <> :contract_id
+              AND is_active = TRUE
+              AND (
+                    (effective_from, effective_to) OVERLAPS (:effective_from, :effective_to)
+                 )
+        """)
+        overlap_params = {
             "vendor_id": body.get("vendor_id"),
-            "freight_method": (body.get("freight_method") or "").upper() if body.get("freight_method") else None,
-            "contract_details": body.get("contract_details"),
+            "freight_method": (body.get("freight_method") or "").upper(),
+            "dc_city": body.get("dc_city"),
+            "contract_id": contract_id,
             "effective_from": body.get("effective_from"),
             "effective_to": body.get("effective_to"),
-            "is_active": body.get("is_active"),
-            "contract_name": body.get("contract_name"),
-            "dc_city": body.get("dc_city"),
         }
 
-        set_parts, params = [], {"id": contract_id, "updated_by": body["updated_by"]}
-        for col, val in fields.items():
-            if val is not None:
-                set_parts.append(f"{col} = :{col}")
-                params[col] = val
+        overlap = self.c.execute(overlap_sql, overlap_params).fetchone()
+        if overlap:
+            return {"error": "Overlapping active contract exists for the same vendor and DC."}, 409
 
-        if not set_parts and not body.get("s3_file_name"):
-            return self.get(contract_id)
+        eff_from = body.get("effective_from")
+        eff_to = body.get("effective_to")
+        if eff_from and eff_to and eff_from > eff_to:
+            return {"error": "Invalid date range. 'effective_from' cannot be after 'effective_to'."}, 400
 
-        set_parts.append("updated_at = NOW()")
-        set_parts.append("updated_by = :updated_by")
-        set_sql = ", ".join(set_parts)
+        approval_svc = ApprovalService(self.c, self.owner_user_id)
+        approval_res = approval_svc.raise_approval(
+            entity_type="contract",
+            entity_id=contract_id,
+            action_type="update",
+            payload_json=body,
+            approver_id=approver_id,
+        )
 
-        try:
-            sql = text(f"""
-                UPDATE {secrets.SCHEMA}.contract_mast
-                SET {set_sql}
-                WHERE contract_id = :id
-                RETURNING contract_id, contract_name, vendor_id, freight_method, contract_details,
-                        approval_date::varchar, effective_from::varchar, effective_to::varchar,
-                        is_active, dc_city, created_at::varchar, updated_at::varchar
-            """)
-            row = self.c.execute(sql, params).mappings().first()
-            if not row:
-                raise ContractNotFound(f"Contract ID {contract_id} not found.")
+        if isinstance(approval_res, tuple) and approval_res[1] != 202:
+            return approval_res
+        elif isinstance(approval_res, dict) and approval_res.get("status") != "pending":
+            return approval_res
 
-            contract = {snake_to_camel_case(k): v for k, v in row.items()}
+        print(f"✅ Approval raised for contract ID {contract_id}, skipping immediate DB update.")
+        return approval_res
 
-            s3_file_name = body.get("s3_file_name")
-            if s3_file_name:
-                print(f"📂 File received for contract update: {s3_file_name}")
-                source_bucket = secrets.HYPERDRIVE_BUCKET
-                source_key = f"hyperdrive_uat/master/{s3_file_name}"
+    # def update(self, contract_id: int, body: Dict[str, Any]) -> Dict[str, Any]:
+    #     body["updated_by"] = str(self.owner_user_id)
 
-                # Detect content type
-                content_type = get_content_type_from_s3(source_bucket, source_key)
-                print("🧾 Content type detected:", content_type)
+    #     fields = {
+    #         "vendor_id": body.get("vendor_id"),
+    #         "freight_method": (body.get("freight_method") or "").upper() if body.get("freight_method") else None,
+    #         "contract_details": body.get("contract_details"),
+    #         "effective_from": body.get("effective_from"),
+    #         "effective_to": body.get("effective_to"),
+    #         "is_active": body.get("is_active"),
+    #         "contract_name": body.get("contract_name"),
+    #         "dc_city": body.get("dc_city"),
+    #     }
 
-                # Generate presigned POST
-                dest_post_data = pre_signed_post(payload={"key": s3_file_name, "content_type": content_type})
-                try:
-                    push_file_from_a_to_b(source_bucket, source_key, dest_post_data)
-                    print("✅ File successfully pushed to destination bucket.")
-                except Exception as e:
-                    self.c.rollback()
-                    print(f"🚨 File push failed: {e}")
-                    raise Exception("Upload to destination bucket failed; transaction rolled back.")
+    #     set_parts, params = [], {"id": contract_id, "updated_by": body["updated_by"]}
+    #     for col, val in fields.items():
+    #         if val is not None:
+    #             set_parts.append(f"{col} = :{col}")
+    #             params[col] = val
 
-                payload_res = invoke_docuverse_api(s3_file_name)
-                print("🐍 File: contract/service.py | update | Docuverse response:", payload_res)
+    #     if not set_parts and not body.get("s3_file_name"):
+    #         return self.get(contract_id)
 
-                try:
-                    body_data = payload_res.get("body")
-                    if isinstance(body_data, str):
-                        body_data = json.loads(body_data)
-                    doc_id = body_data.get("result", {}).get("doc_id", [None])[0]
-                except Exception:
-                    doc_id = None
+    #     set_parts.append("updated_at = NOW()")
+    #     set_parts.append("updated_by = :updated_by")
+    #     set_sql = ", ".join(set_parts)
 
-                if payload_res.get("statusCode") == 200 and doc_id:
-                    upd_q = text(f"""
-                        UPDATE {secrets.SCHEMA}.contract_mast
-                        SET doc_id = :doc_id, updated_at = NOW(), updated_by = :updated_by
-                        WHERE contract_id = :contract_id
-                    """)
-                    self.c.execute(upd_q, {
-                        "doc_id": doc_id,
-                        "contract_id": contract_id,
-                        "updated_by": body["updated_by"]
-                    })
-                    contract["docId"] = doc_id
-                    print(f"📄 Updated contract {contract_id} with new doc_id {doc_id}")
-                else:
-                    print("⚠️ Docuverse registration failed; skipping doc_id update.")
-                    contract["docId"] = None
+    #     try:
+    #         sql = text(f"""
+    #             UPDATE {secrets.SCHEMA}.contract_mast
+    #             SET {set_sql}
+    #             WHERE contract_id = :id
+    #             RETURNING contract_id, contract_name, vendor_id, freight_method, contract_details,
+    #                     approval_date::varchar, effective_from::varchar, effective_to::varchar,
+    #                     is_active, dc_city, created_at::varchar, updated_at::varchar
+    #         """)
+    #         row = self.c.execute(sql, params).mappings().first()
+    #         if not row:
+    #             raise ContractNotFound(f"Contract ID {contract_id} not found.")
 
-            # Commit once at the end (ensures atomicity)
-            self.c.commit()
-            return contract, 200
+    #         contract = {snake_to_camel_case(k): v for k, v in row.items()}
 
-        except IntegrityError as e:
-            self.c.rollback()
-            if 'uniq_vendor_freight_dc_active_contract' in str(e.orig):
-                return None, 409
-            raise
-        except Exception as e:
-            self.c.rollback()
-            print("❌ Exception during contract update:", e)
-            raise
+    #         s3_file_name = body.get("s3_file_name")
+    #         if s3_file_name:
+    #             print(f"📂 File received for contract update: {s3_file_name}")
+    #             source_bucket = secrets.HYPERDRIVE_BUCKET
+    #             source_key = f"hyperdrive_uat/master/{s3_file_name}"
+
+    #             # Detect content type
+    #             content_type = get_content_type_from_s3(source_bucket, source_key)
+    #             print("🧾 Content type detected:", content_type)
+
+    #             # Generate presigned POST
+    #             dest_post_data = pre_signed_post(payload={"key": s3_file_name, "content_type": content_type})
+    #             try:
+    #                 push_file_from_a_to_b(source_bucket, source_key, dest_post_data)
+    #                 print("✅ File successfully pushed to destination bucket.")
+    #             except Exception as e:
+    #                 self.c.rollback()
+    #                 print(f"🚨 File push failed: {e}")
+    #                 raise Exception("Upload to destination bucket failed; transaction rolled back.")
+
+    #             payload_res = invoke_docuverse_api(s3_file_name)
+    #             print("🐍 File: contract/service.py | update | Docuverse response:", payload_res)
+
+    #             try:
+    #                 body_data = payload_res.get("body")
+    #                 if isinstance(body_data, str):
+    #                     body_data = json.loads(body_data)
+    #                 doc_id = body_data.get("result", {}).get("doc_id", [None])[0]
+    #             except Exception:
+    #                 doc_id = None
+
+    #             if payload_res.get("statusCode") == 200 and doc_id:
+    #                 upd_q = text(f"""
+    #                     UPDATE {secrets.SCHEMA}.contract_mast
+    #                     SET doc_id = :doc_id, updated_at = NOW(), updated_by = :updated_by
+    #                     WHERE contract_id = :contract_id
+    #                 """)
+    #                 self.c.execute(upd_q, {
+    #                     "doc_id": doc_id,
+    #                     "contract_id": contract_id,
+    #                     "updated_by": body["updated_by"]
+    #                 })
+    #                 contract["docId"] = doc_id
+    #                 print(f"📄 Updated contract {contract_id} with new doc_id {doc_id}")
+    #             else:
+    #                 print("⚠️ Docuverse registration failed; skipping doc_id update.")
+    #                 contract["docId"] = None
+
+    #         # Commit once at the end (ensures atomicity)
+    #         self.c.commit()
+    #         return contract, 200
+
+    #     except IntegrityError as e:
+    #         self.c.rollback()
+    #         if 'uniq_vendor_freight_dc_active_contract' in str(e.orig):
+    #             return None, 409
+    #         raise
+    #     except Exception as e:
+    #         self.c.rollback()
+    #         print("❌ Exception during contract update:", e)
+    #         raise

@@ -143,32 +143,64 @@ def list_routes(**kwargs):
         print("🐍 File: route/handler.py | list_routes | Exception:", e)
         traceback.print_exc()
         return error_response(status_code=500, error="Failed to fetch route list")
-    
+
+
 @require_scope([WRITE_ROUTE])
 def update_route(**kwargs):
     token_data = kwargs.get("token_data")
     payload = kwargs.get("payload")
 
+    if not payload or not payload.get("route_id"):
+        return error_response(400, "Missing 'route_id' in payload.")
+
     try:
         with session_scope() as s:
             svc = RouteService(s, 381260)
-            res, status_code = svc.update(payload)
-            return success_response(status_code=status_code, msg="Route updated successfully.", result=res)
+            res, status = svc.update(payload)
 
-    except RouteNotFound as e:
-        return error_response(status_code=404, error=str(e))
+            msg = (
+                "Approval request raised for route update."
+                if status == 202
+                else "Route updated successfully."
+            )
+            return success_response(status_code=status, msg=msg, result=res)
 
     except Exception as e:
         print("🐍 route/handler.py | update_route:", e)
         traceback.print_exc()
 
-        if "overlapping date range" in str(e).lower():
+        if "overlap" in str(e).lower():
             return error_response(
-                status_code=409,
-                error="Update failed: Another active route already exists for the overlapping date range."
+                409,
+                "Update failed: Another active route already exists for the overlapping date range."
             )
+        return error_response(500, "Unexpected error while updating route.")
+        
+# @require_scope([WRITE_ROUTE])
+# def update_route(**kwargs):
+#     token_data = kwargs.get("token_data")
+#     payload = kwargs.get("payload")
 
-        return error_response(status_code=500, error="Something went wrong while updating the route.")
+#     try:
+#         with session_scope() as s:
+#             svc = RouteService(s, 381260)
+#             res, status_code = svc.update(payload)
+#             return success_response(status_code=status_code, msg="Route updated successfully.", result=res)
+
+#     except RouteNotFound as e:
+#         return error_response(status_code=404, error=str(e))
+
+#     except Exception as e:
+#         print("🐍 route/handler.py | update_route:", e)
+#         traceback.print_exc()
+
+#         if "overlapping date range" in str(e).lower():
+#             return error_response(
+#                 status_code=409,
+#                 error="Update failed: Another active route already exists for the overlapping date range."
+#             )
+
+#         return error_response(status_code=500, error="Something went wrong while updating the route.")
 
 def format_duration(minutes: float) -> str:
     """

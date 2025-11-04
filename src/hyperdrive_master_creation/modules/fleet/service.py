@@ -6,6 +6,7 @@ from utils.openAI import extract_rc_id_from_gemini
 import boto3
 import requests
 from sqlalchemy.exc import IntegrityError
+from approval.service import ApprovalService
 
 class FleetNotFound(Exception):
     pass
@@ -306,18 +307,47 @@ class FleetService:
             raise e
 
     def update(self, payload):
+        """
+        Update fleet data (or trigger approval for changes).
+        """
         fleet_id = payload.get("fleet_id")
         if not fleet_id:
             raise Exception("fleet_id is required for update.")
 
         payload["updated_by"] = str(self.owner_user_id)
+        approver_id = payload.get("approver_id")
 
         excluded = {"fleet_id", "created_at", "s3_file_name"}
         update_fields = [f"{k} = :{k}" for k in payload.keys() if k not in excluded]
 
-        if not update_fields and not payload.get("s3_file_name"):
-            raise Exception("No fields provided for update.")
+        # Step 1: Fetch current data for comparison
+        existing_sql = text(f"""
+            SELECT *
+            FROM {secrets.SCHEMA}.fleet_mast
+            WHERE fleet_id = :fleet_id
+        """)
+        current_data = self.c.execute(existing_sql, {"fleet_id": fleet_id}).mappings().first()
+        if not current_data:
+            raise FleetNotFound(f"Fleet ID {fleet_id} not found.")
 
+        # Step 2: Raise approval request first
+        approval_svc = ApprovalService(self.c, self.owner_user_id)
+        approval_res = approval_svc.raise_approval(
+            entity_type="fleet",
+            entity_id=fleet_id,
+            action_type="update",
+            payload_json=payload,
+            approver_id=approver_id,
+        )
+
+        # If approval raised, skip direct DB update
+        if isinstance(approval_res, tuple) and approval_res[1] != 202:
+            return approval_res
+        elif isinstance(approval_res, dict) and approval_res.get("status") == "pending":
+            print(f"✅ Approval raised for fleet ID {fleet_id}, skipping immediate update.")
+            return approval_res
+
+        # Step 3: Direct update (only for auto-approved or system cases)
         try:
             if update_fields:
                 sql = text(f"""
@@ -325,8 +355,8 @@ class FleetService:
                     SET {', '.join(update_fields)}, updated_at = NOW()
                     WHERE fleet_id = :fleet_id
                     RETURNING fleet_id, vehicle_num, vehicle_type,
-                            payload_wt::float, payload_vol::float, is_gps_enabled,
-                            rc_doc_id, updated_at::varchar
+                              payload_wt::float, payload_vol::float, is_gps_enabled,
+                              rc_doc_id, updated_at::varchar
                 """)
                 row = self.c.execute(sql, payload).mappings().first()
                 if not row:
@@ -336,6 +366,7 @@ class FleetService:
             else:
                 fleet = {"fleetId": fleet_id}
 
+            # Step 4: Handle RC document upload
             s3_file_name = payload.get("s3_file_name")
             if s3_file_name:
                 print(f"📄 RC file received for fleet update: {s3_file_name}")
@@ -343,28 +374,34 @@ class FleetService:
                 source_bucket = secrets.HYPERDRIVE_BUCKET
                 source_key = f"hyperdrive_uat/master/{s3_file_name}"
 
-                # Detect MIME type from S3
                 content_type = get_content_type_from_s3(source_bucket, source_key)
                 print("🧾 Content type detected:", content_type)
 
-                # Generate presigned POST for Docuverse destination
-                dest_post_data = pre_signed_post(payload={"key": s3_file_name, "content_type": content_type})
+                dest_post_data = pre_signed_post(
+                    payload={"key": s3_file_name, "content_type": content_type}
+                )
 
                 try:
-                    upload_result = push_file_from_a_to_b(source_bucket, source_key, dest_post_data)
+                    push_file_from_a_to_b(source_bucket, source_key, dest_post_data)
                     print("✅ File successfully pushed to Docuverse bucket.")
                 except Exception as e:
                     print(f"🚨 RC document upload failed: {e}")
                     raise Exception("Upload to destination bucket failed; aborting fleet update.")
 
-                # --- Step 3: Register in Docuverse ---
                 payload_res = invoke_docuverse_api(s3_file_name)
                 print("🐍 File: fleet/service.py | update | invoke_docuverse_api response:", payload_res)
 
-                if payload_res.get("statusCode") == 200:
-                    doc_id = payload_res.get("body", {}).get("result", {}).get("doc_id", [None])[0]
-                    print(f"📎 Received rc_doc_id from Docuverse: {doc_id}")
+                doc_id = None
+                try:
+                    body = payload_res.get("body")
+                    if isinstance(body, str):
+                        import json
+                        body = json.loads(body)
+                    doc_id = body.get("result", {}).get("doc_id", [None])[0]
+                except Exception:
+                    pass
 
+                if payload_res.get("statusCode") == 200 and doc_id:
                     upd_q = text(f"""
                         UPDATE {secrets.SCHEMA}.fleet_mast
                         SET rc_doc_id = :doc_id, updated_at = NOW()
@@ -372,7 +409,6 @@ class FleetService:
                     """)
                     self.c.execute(upd_q, {"doc_id": doc_id, "fleet_id": fleet_id})
                     self.c.commit()
-
                     fleet["rcDocId"] = doc_id
                 else:
                     print("⚠️ Docuverse registration failed; rc_doc_id not updated.")
@@ -380,10 +416,93 @@ class FleetService:
 
             return fleet, 200
 
+        except IntegrityError as e:
+            self.c.rollback()
+            print("❌ Integrity error during fleet update:", e)
+            raise
         except Exception as e:
             self.c.rollback()
             print("❌ Exception during fleet update:", e)
             raise
+    # def update(self, payload):
+    #     fleet_id = payload.get("fleet_id")
+    #     if not fleet_id:
+    #         raise Exception("fleet_id is required for update.")
+
+    #     payload["updated_by"] = str(self.owner_user_id)
+
+    #     excluded = {"fleet_id", "created_at", "s3_file_name"}
+    #     update_fields = [f"{k} = :{k}" for k in payload.keys() if k not in excluded]
+
+    #     if not update_fields and not payload.get("s3_file_name"):
+    #         raise Exception("No fields provided for update.")
+
+    #     try:
+    #         if update_fields:
+    #             sql = text(f"""
+    #                 UPDATE {secrets.SCHEMA}.fleet_mast
+    #                 SET {', '.join(update_fields)}, updated_at = NOW()
+    #                 WHERE fleet_id = :fleet_id
+    #                 RETURNING fleet_id, vehicle_num, vehicle_type,
+    #                         payload_wt::float, payload_vol::float, is_gps_enabled,
+    #                         rc_doc_id, updated_at::varchar
+    #             """)
+    #             row = self.c.execute(sql, payload).mappings().first()
+    #             if not row:
+    #                 raise FleetNotFound(f"Fleet ID {fleet_id} not found.")
+    #             self.c.commit()
+    #             fleet = {snake_to_camel_case(k): v for k, v in row.items()}
+    #         else:
+    #             fleet = {"fleetId": fleet_id}
+
+    #         s3_file_name = payload.get("s3_file_name")
+    #         if s3_file_name:
+    #             print(f"📄 RC file received for fleet update: {s3_file_name}")
+
+    #             source_bucket = secrets.HYPERDRIVE_BUCKET
+    #             source_key = f"hyperdrive_uat/master/{s3_file_name}"
+
+    #             # Detect MIME type from S3
+    #             content_type = get_content_type_from_s3(source_bucket, source_key)
+    #             print("🧾 Content type detected:", content_type)
+
+    #             # Generate presigned POST for Docuverse destination
+    #             dest_post_data = pre_signed_post(payload={"key": s3_file_name, "content_type": content_type})
+
+    #             try:
+    #                 upload_result = push_file_from_a_to_b(source_bucket, source_key, dest_post_data)
+    #                 print("✅ File successfully pushed to Docuverse bucket.")
+    #             except Exception as e:
+    #                 print(f"🚨 RC document upload failed: {e}")
+    #                 raise Exception("Upload to destination bucket failed; aborting fleet update.")
+
+    #             # --- Step 3: Register in Docuverse ---
+    #             payload_res = invoke_docuverse_api(s3_file_name)
+    #             print("🐍 File: fleet/service.py | update | invoke_docuverse_api response:", payload_res)
+
+    #             if payload_res.get("statusCode") == 200:
+    #                 doc_id = payload_res.get("body", {}).get("result", {}).get("doc_id", [None])[0]
+    #                 print(f"📎 Received rc_doc_id from Docuverse: {doc_id}")
+
+    #                 upd_q = text(f"""
+    #                     UPDATE {secrets.SCHEMA}.fleet_mast
+    #                     SET rc_doc_id = :doc_id, updated_at = NOW()
+    #                     WHERE fleet_id = :fleet_id
+    #                 """)
+    #                 self.c.execute(upd_q, {"doc_id": doc_id, "fleet_id": fleet_id})
+    #                 self.c.commit()
+
+    #                 fleet["rcDocId"] = doc_id
+    #             else:
+    #                 print("⚠️ Docuverse registration failed; rc_doc_id not updated.")
+    #                 fleet["rcDocId"] = None
+
+    #         return fleet, 200
+
+    #     except Exception as e:
+    #         self.c.rollback()
+    #         print("❌ Exception during fleet update:", e)
+    #         raise
 
 
     def list(self, params, limit=10, offset=1, search=""):

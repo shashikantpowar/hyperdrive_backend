@@ -1,0 +1,73 @@
+from utils.db import session_scope
+from utils.http_response import success_response, error_response
+from approval.service import ApprovalService
+import traceback
+
+
+def raise_approval(**kwargs):
+    """
+    Body:
+    {
+        "entityType": "contract",
+        "entityId": 123,
+        "actionType": "update",
+        "payload": {...},
+        "approverId": 381260
+    }
+    """
+    token = kwargs.get("token_data")
+    body = kwargs.get("payload") or {}
+
+    try:
+        with session_scope() as s:
+            svc = ApprovalService(s, token["employee_id"])
+            res, status = svc.raise_approval(
+                entity_type=body["entityType"],
+                entity_id=body["entityId"],
+                action_type=body.get("actionType", "update"),
+                payload_json=body["payload"],
+                approver_id=body["approverId"],
+            )
+            return success_response(status_code=status, msg="Approval created.", result=res)
+    except Exception as e:
+        print("🐍 raise_approval:", e)
+        traceback.print_exc()
+        return error_response(500, "Error while creating approval request.")
+
+
+def list_approvals(**kwargs):
+    token = kwargs.get("token_data")
+    try:
+        with session_scope() as s:
+            svc = ApprovalService(s, token["employee_id"])
+            res, msg, code = svc.list_pending(token["employee_id"])
+            return success_response(code, msg, res)
+    except Exception as e:
+        print("🐍 list_approvals:", e)
+        traceback.print_exc()
+        return error_response(500, "Unable to fetch approvals.")
+
+
+def process_approval(**kwargs):
+    """
+    Body:
+    {
+        "approvalId": 501,
+        "status": "approved" | "rejected",
+        "remarks": "All good."
+    }
+    """
+    body = kwargs.get("payload") or {}
+    try:
+        with session_scope() as s:
+            svc = ApprovalService(s, None)
+            res, code = svc.process_approval(
+                approval_id=body["approvalId"],
+                status=body["status"],
+                remarks=body.get("remarks"),
+            )
+            return success_response(code, res["message"], res)
+    except Exception as e:
+        print("🐍 process_approval:", e)
+        traceback.print_exc()
+        return error_response(500, "Error processing approval.")

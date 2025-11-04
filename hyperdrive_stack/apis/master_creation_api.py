@@ -5,6 +5,7 @@ from aws_cdk import (
 from constructs import Construct
 
 from ..models.master_creation_api_models import master_creation_models
+from ..models.approval_api_models import approval_creation_models
 from ..utils.api_gateway_utils import create_non_proxy_integration, create_method_response, create_proxy_integration
 
 class MasterCreationApi(Construct):
@@ -247,5 +248,56 @@ class MasterCreationApi(Construct):
             master_lambda_integration,
             request_validator=request_validator,
             request_models={"application/json": models["verify_gps_device_status_model"]},
+            method_responses=method_response
+        )        
+
+
+        process_approval= master.add_resource("approval/process")
+        process_approval.add_method(
+            "POST",
+            master_lambda_integration,
+            request_validator=request_validator,
+            request_models={"application/json": models["process_approval_model"]},
+            method_responses=method_response
+        )        
+
+
+class ApprovalApi(Construct):
+    def __init__(self, scope: Construct, id: str, *, rest_api: apigw.RestApi, api_v1_resource: apigw.IResource, request_validator: apigw.RequestValidator, master_lambda: _lambda.Function):
+        super().__init__(scope, id)
+
+        master_lambda_integration = create_proxy_integration(master_lambda)
+        method_response = create_method_response()
+
+        # Create models once and store them
+        models = approval_creation_models(self, rest_api)
+
+        version = api_v1_resource
+        
+        approvals = version.add_resource("approval")
+
+        list_approvals = approvals.add_resource("list")
+        list_approvals.add_method(
+            "GET",
+            master_lambda_integration,
+            request_validator=request_validator,
+            request_parameters={
+                "method.request.querystring.status": False,
+                "method.request.querystring.entityType": False,
+                "method.request.querystring.page": False,
+                "method.request.querystring.pageSize": False,
+                "method.request.querystring.search": False,
+                "method.request.querystring.sortBy": False,
+                "method.request.querystring.sortOrder": False,
+            },
+            method_responses=method_response
+        )
+        
+        process_approval= approvals.add_resource("process")
+        process_approval.add_method(
+            "POST",
+            master_lambda_integration,
+            request_validator=request_validator,
+            request_models={"application/json": models["process_approval_model"]},
             method_responses=method_response
         )        
