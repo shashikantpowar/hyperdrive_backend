@@ -242,3 +242,15 @@ def generate_diff(current_data, new_data):
         if old_val != new_val:
             diff[k] = {"old": old_val, "new": new_val}
     return diff
+
+def compute_diff_dict(existing_row: dict, payload: dict) -> dict:
+    """
+    Compare payload vs existing DB row and return a diff_dict structure
+    { field_name: {"old": old_value, "new": new_value}, ... }
+    """
+    diff = {}
+    for key, new_val in payload.items():
+        old_val = existing_row.get(key)
+        if str(old_val).strip() != str(new_val).strip():
+            diff[key] = {"old": old_val, "new": new_val}
+    return diff

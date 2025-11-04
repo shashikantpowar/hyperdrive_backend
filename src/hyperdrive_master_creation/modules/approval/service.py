@@ -15,191 +15,229 @@ class ApprovalService:
         self.c = conn
         self.owner_user_id = owner_user_id
 
+
     def raise_approval(
         self,
         entity_type: str,
         entity_id: int,
         action_type: str,
-        payload_json: Dict[str, Any],
-        approver_id: Optional[int] = None,
+        payload_json: dict,
+        diff_json: dict | None = None,
+        approver_id: int | None = None
     ):
 
-        current_sql = text(f"""
-            SELECT row_to_json(t) AS current_data
-            FROM (
-                SELECT * FROM {secrets.SCHEMA}.{entity_type}_mast
-                WHERE {entity_type}_id = :id
-            ) t
-        """)
-        current = self.c.execute(current_sql, {"id": entity_id}).mappings().first()
-        if not current:
-            return {"error": f"{entity_type.capitalize()} ID {entity_id} not found"}, 404
 
-        current_data = current["current_data"]
-        proposed = payload_json
-        diff = self._compute_diff(current_data, proposed)
-
-        # 2️⃣ Check for existing pending approval
-        check_sql = text(f"""
-            SELECT id
+        existing_group_q = text(f"""
+            SELECT approval_group_id 
             FROM {secrets.SCHEMA}.approval_queue
-            WHERE entity_type = :etype
-              AND entity_id = :eid
+            WHERE entity_type = :et AND entity_id = :eid
               AND status = 'pending'
             LIMIT 1
         """)
-        existing = self.c.execute(
-            check_sql, {"etype": entity_type, "eid": entity_id}
-        ).mappings().first()
+        row = self.c.execute(existing_group_q, {"et": entity_type, "eid": entity_id}).mappings().first()
 
-        if existing:
-            upd_sql = text(f"""
+        if row and row["approval_group_id"]:
+            group_id = row["approval_group_id"]
+        else:
+            # generate next sequential group_id
+            group_id_q = text(f"SELECT COALESCE(MAX(approval_group_id), 0) + 1 FROM {secrets.SCHEMA}.approval_queue")
+            group_id = self.c.execute(group_id_q).scalar() or 1
+
+        # 2️⃣ Insert the new sub-approval row
+        ins = text(f"""
+            INSERT INTO {secrets.SCHEMA}.approval_queue (
+                entity_type, entity_id, action_type,
+                payload_json, diff_json, approver_id,
+                requester_id, status, approval_group_id, created_at, updated_at
+            ) VALUES (
+                :et, :eid, :act, :payload, :diff,
+                :approver, :requester, 'pending', :gid, NOW(), NOW()
+            )
+        """)
+        self.c.execute(ins, {
+            "et": entity_type,
+            "eid": entity_id,
+            "act": action_type,
+            "payload": json.dumps(payload_json),
+            "diff": json.dumps(diff_json or {}),
+            "approver": approver_id,
+            "requester": self.owner_user_id,
+            "gid": group_id
+        })
+        self.c.commit()
+        print(f"✅ Raised approval for {entity_type} {entity_id}, group {group_id}")
+        return group_id
+
+    def apply_diff(self, approval_row):
+        table_map = {
+            "contract": "contract_mast",
+            "rate": "rate_mast",
+            "route": "route_mast",
+            "fleet": "fleet_mast"
+        }
+        entity_type = approval_row["entity_type"]
+        table_name = table_map.get(entity_type)
+        if not table_name:
+            return
+
+        diff = approval_row["diff_json"] or {}
+        if not diff:
+            return
+
+        set_expr = ", ".join([f"{k} = :{k}" for k in diff.keys()])
+        update_sql = text(f"""
+            UPDATE {secrets.SCHEMA}.{table_name}
+            SET {set_expr}, updated_at = NOW()
+            WHERE {entity_type}_id = :eid
+        """)
+        params = {**{k: v["new"] for k, v in diff.items()}, "eid": approval_row["entity_id"]}
+        self.c.execute(update_sql, params)
+        print(f"✅ Applied diff for {entity_type} {approval_row['entity_id']}")
+
+    def process_single(self, approval_id: int, status: str, remarks: str = None):
+        """
+        Processes a single approval record — approves or rejects it.
+        On approval, applies diffs to master table.
+        """
+
+        # --- Fetch approval record ---
+        q = text(f"""
+            SELECT *
+            FROM {secrets.SCHEMA}.approval_queue
+            WHERE id = :id
+        """)
+        row = self.c.execute(q, {"id": approval_id}).mappings().first()
+        if not row:
+            return {"error": f"Approval ID {approval_id} not found."}, 404
+
+        current_status = (row.get("status") or "").lower()
+        if current_status != "pending":
+            return {"error": f"Approval ID {approval_id} is already {current_status}."}, 400
+
+        # --- Handle approval / rejection ---
+        if status.lower() == "approved":
+            try:
+                self.apply_diff(row)  # ✅ Apply proposed changes to master table
+                upd = text(f"""
+                    UPDATE {secrets.SCHEMA}.approval_queue
+                    SET status = 'approved',
+                        remarks = :remarks,
+                        updated_at = NOW()
+                    WHERE id = :id
+                """)
+                self.c.execute(upd, {"id": approval_id, "remarks": remarks})
+                self.c.commit()
+
+                return {
+                    "status": "approved",
+                    "approvalId": approval_id,
+                    "msg": f"Approval ID {approval_id} approved successfully.",
+                    "entityType": row["entity_type"],
+                    "entityId": row["entity_id"]
+                }, 200
+
+            except Exception as e:
+                self.c.rollback()
+                print(f"❌ Failed to apply diff for approval {approval_id}: {e}")
+                return {"error": f"Error while applying approval: {str(e)}"}, 500
+
+        elif status.lower() == "rejected":
+            upd = text(f"""
                 UPDATE {secrets.SCHEMA}.approval_queue
-                SET payload_json = :payload_json,
-                    current_data_json = :current_data_json,
-                    diff_json = :diff_json,
-                    updated_at = NOW(),
-                    approver_id = COALESCE(:approver_id, approver_id),
-                    requester_id = :requester_id
+                SET status = 'rejected',
+                    remarks = :remarks,
+                    updated_at = NOW()
                 WHERE id = :id
-                RETURNING id, status, updated_at
             """)
-            row = self.c.execute(
-                upd_sql,
-                {
-                    "payload_json": json.dumps(proposed),
-                    "current_data_json": json.dumps(current_data),
-                    "diff_json": json.dumps(diff),
-                    "approver_id": approver_id,
-                    "requester_id": self.owner_user_id,
-                    "id": existing["id"],
-                },
-            ).mappings().first()
+            self.c.execute(upd, {"id": approval_id, "remarks": remarks})
             self.c.commit()
 
             return {
-                "approvalId": row["id"],
-                "status": "pending",
-                "entityType": entity_type,
-                "entityId": entity_id,
-                "updatedAt": row["updated_at"].isoformat(),
-                "msg": "Existing pending approval updated.",
+                "status": "rejected",
+                "approvalId": approval_id,
+                "msg": f"Approval ID {approval_id} rejected.",
+                "entityType": row["entity_type"],
+                "entityId": row["entity_id"]
             }, 200
 
-        ins_sql = text(f"""
-            INSERT INTO {secrets.SCHEMA}.approval_queue
-                (entity_type, entity_id, action_type,
-                 payload_json, current_data_json, diff_json,
-                 approver_id, requester_id, status,
-                 created_at, updated_at)
-            VALUES
-                (:entity_type, :entity_id, :action_type,
-                 :payload_json, :current_data_json, :diff_json,
-                 :approver_id, :requester_id, 'pending',
-                 NOW(), NOW())
-            RETURNING id, status, created_at
+        else:
+            return {"error": "Invalid status — must be 'approved' or 'rejected'."}, 400
+
+    def process_group(self, approval_group_id: str, status: str, remarks: str = None):
+        """
+        Process all pending approvals in a group (e.g., contract_21041) together.
+        Approves or rejects all sub-approvals belonging to that entity.
+        """
+
+        # --- Split group into entity_type and entity_id ---
+        try:
+            entity_type, entity_id = approval_group_id.split("_", 1)
+        except ValueError:
+            return {"error": "Invalid approvalGroupId format. Expected format: entitytype_entityid"}, 400
+
+        # --- Fetch all pending approvals for this group ---
+        q = text(f"""
+            SELECT id, entity_type, entity_id, status
+            FROM {secrets.SCHEMA}.approval_queue
+            WHERE entity_type = :etype
+            AND entity_id = :eid::int
+            AND status = 'pending'
+            ORDER BY created_at
         """)
-        row = self.c.execute(
-            ins_sql,
-            {
-                "entity_type": entity_type,
-                "entity_id": entity_id,
-                "action_type": action_type,
-                "payload_json": json.dumps(proposed),
-                "current_data_json": json.dumps(current_data),
-                "diff_json": json.dumps(diff),
-                "approver_id": approver_id,
-                "requester_id": self.owner_user_id,
-            },
-        ).mappings().first()
+        rows = self.c.execute(q, {"etype": entity_type, "eid": entity_id}).mappings().all()
+
+        if not rows:
+            return {"error": f"No pending approvals found for group {approval_group_id}."}, 404
+
+        processed = []
+        failed = []
+
+        # --- Iterate through each approval in the group ---
+        for r in rows:
+            try:
+                res, code = self.process_single(
+                    approval_id=r["id"],
+                    status=status,
+                    remarks=remarks
+                )
+                if code == 200:
+                    processed.append(r["id"])
+                else:
+                    failed.append({"id": r["id"], "error": res.get("error")})
+            except Exception as e:
+                failed.append({"id": r["id"], "error": str(e)})
+
+        # --- Commit once at the end ---
         self.c.commit()
 
-        return {
-            "approvalId": row["id"],
-            "status": row["status"],
+        success_count = len(processed)
+        fail_count = len(failed)
+        total = len(rows)
+
+        # --- Build response ---
+        result = {
+            "approvalGroupId": approval_group_id,
             "entityType": entity_type,
-            "entityId": entity_id,
-            "createdAt": row["created_at"].isoformat(),
-            "msg": "New approval created.",
-        }, 202
+            "entityId": int(entity_id),
+            "status": status.lower(),
+            "processedCount": success_count,
+            "failedCount": fail_count,
+            "total": total,
+            "processedIds": processed,
+            "failedIds": failed,
+            "msg": (
+                f"✅ {success_count}/{total} approvals in group {approval_group_id} "
+                f"{'approved' if status.lower() == 'approved' else 'rejected'} successfully."
+            ),
+        }
 
-    def process(self, approval_id: int, status: str, remarks: Optional[str] = None):
-        """
-        Approves or rejects a pending approval request.
-        - For create: updates both approval + master statuses.
-        - For update: applies payload changes to master, but only marks approval_queue as approved.
-        """
-        status = status.lower()
-        if status not in ["approved", "rejected"]:
-            raise ValueError("Invalid decision. Must be 'approved' or 'rejected'.")
-
-        row = self.c.execute(
-            text(f"SELECT * FROM {secrets.SCHEMA}.approval_queue WHERE id = :id"),
-            {"id": approval_id}
-        ).mappings().first()
-
-        if not row:
-            raise ApprovalNotFound(f"Approval ID {approval_id} not found.")
-        if row["status"] != "pending":
-            return {"msg": f"Approval {approval_id} already processed."}, 200
-
-        entity_type = row["entity_type"]
-        entity_id = row["entity_id"]
-        action_type = row["action_type"] 
-        payload_json = row["payload_json"]
-
-        payload = json.loads(payload_json) if isinstance(payload_json, str) else payload_json
-        new_status = "approved" if status == "approved" else "rejected"
-
-        try:
-            self.c.execute(text(f"""
-                UPDATE {secrets.SCHEMA}.approval_queue
-                SET status = :status, remarks = :remarks, updated_at = NOW()
-                WHERE id = :id
-            """), {"status": new_status, "remarks": remarks, "id": approval_id})
-
-            if action_type == "create":
-                self.c.execute(text(f"""
-                    UPDATE {secrets.SCHEMA}.{entity_type}_mast
-                    SET approval_status = :status, updated_at = NOW()
-                    WHERE {entity_type}_id = :eid
-                """), {"status": new_status, "eid": entity_id})
-
-            elif action_type == "update":
-                if status == "approved":
-                    update_cols = []
-                    params = {"eid": entity_id}
-                    for k, v in payload.items():
-                        if k not in [f"{entity_type}_id", "entity_id"]:
-                            update_cols.append(f"{k} = :{k}")
-                            params[k] = v
-
-                    if update_cols:
-                        sql = text(f"""
-                            UPDATE {secrets.SCHEMA}.{entity_type}_mast
-                            SET {', '.join(update_cols)},
-                                updated_at = NOW()
-                            WHERE {entity_type}_id = :eid
-                        """)
-                        self.c.execute(sql, params)
-                else:
-                    pass
-
-            self.c.commit()
-
-            return {
-                "msg": f"{entity_type.capitalize()} {action_type} {new_status} successfully.",
-                "entityId": entity_id,
-                "actionType": action_type,
-                "status": new_status
-            }, 200
-
-        except Exception as e:
-            self.c.rollback()
-            print("❌ Error during approval processing:", e)
-            raise
+        return result, 200
 
     def lists(self, params, limit: int = 10, offset: int = 0, search: str = "") -> Dict[str, Any]:
+        """
+        Returns grouped approvals with consistent `original`/`updated` structure,
+        vendor names, and pagination + filters.
+        """
 
         where = ["1 = 1"]
         sort_by = params.get("sort_by")
@@ -209,36 +247,29 @@ class ApprovalService:
         vendor_id = params.get("vendor_id")
         freight_method = params.get("freight_method")
         dc_city = params.get("dc_city")
+        group_mode = True  # always grouped for UI
 
         # --- Sorting ---
         if (sort_by and not sort_order) or (sort_order and not sort_by):
             raise ValueError("Both sort_by and sort_order must be provided together")
+        order_sql = f"{camel_to_snake_case(sort_by)} {sort_order}" if sort_by and sort_order else "created_at DESC"
 
-        if sort_by and sort_order:
-            order_sql = f"{camel_to_snake_case(sort_by)} {sort_order}"
-        else:
-            order_sql = "created_at DESC"
-
+        # --- Filters ---
         if entity_type:
             where.append("entity_type = :entity_type")
             params["entity_type"] = entity_type
-
         if status:
             where.append("status = :status")
             params["status"] = status
-
         if vendor_id:
             where.append("(payload_json->>'vendor_id')::int = :vendor_id")
             params["vendor_id"] = int(vendor_id)
-
         if freight_method:
             where.append("LOWER(payload_json->>'freight_method') = LOWER(:freight_method)")
             params["freight_method"] = freight_method
-
         if dc_city:
             where.append("LOWER(payload_json->>'dc_city') = LOWER(:dc_city)")
             params["dc_city"] = dc_city
-
         if search:
             where.append("(payload_json->>'contract_name') ILIKE :search")
             params["search"] = f"%{search}%"
@@ -252,73 +283,38 @@ class ApprovalService:
         q = text(f"""
             SELECT id AS approval_id, entity_type, entity_id, action_type,
                 status, created_at::varchar, updated_at::varchar,
-                requester_id, approver_id,
-                diff_json, payload_json, current_data_json
+                requester_id, approver_id, diff_json, payload_json, current_data_json, approval_group_id
             FROM {secrets.SCHEMA}.approval_queue
             WHERE {where_sql}
             ORDER BY {order_sql}
             LIMIT :limit OFFSET :offset
         """)
 
-        c = text(f"SELECT COUNT(*) AS c FROM {secrets.SCHEMA}.approval_queue WHERE {where_sql}")
-        total = self.c.execute(c, params).scalar() or 0
-
+        count_q = text(f"SELECT COUNT(*) FROM {secrets.SCHEMA}.approval_queue WHERE {where_sql}")
+        total = self.c.execute(count_q, params).scalar() or 0
         rows = self.c.execute(q, params).mappings().all()
-        approvals = []
+
         vendor_cache = {}
+        grouped = {}
 
         for r in rows:
             entity_type = r["entity_type"]
             entity_id = r["entity_id"]
-            current_data = r["current_data_json"] or {}
-            payload_data = r["payload_json"] or {}
             diff_data = r["diff_json"] or {}
-
+            payload_data = r["payload_json"] or {}
+            current_data = r["current_data_json"] or {}
             vendor_id_val = payload_data.get("vendor_id") or current_data.get("vendor_id")
+            approval_group_id = r["approval_group_id"]
 
+            vendor_name = None
             if vendor_id_val:
                 if vendor_id_val not in vendor_cache:
-                    vendor_query = text(f"SELECT sup_name FROM {secrets.MASTER_SCHEMA}.supplier WHERE supplier = :vid")
-                    vendor_row = self.c.execute(vendor_query, {"vid": vendor_id_val}).mappings().first()
+                    vendor_row = self.c.execute(
+                        text(f"SELECT sup_name FROM {secrets.MASTER_SCHEMA}.supplier WHERE supplier = :vid"),
+                        {"vid": vendor_id_val}
+                    ).mappings().first()
                     vendor_cache[vendor_id_val] = vendor_row["sup_name"] if vendor_row else None
                 vendor_name = vendor_cache[vendor_id_val]
-
-            record = {
-                "approvalId": r["approval_id"],
-                "entityType": entity_type,
-                "entityId": entity_id,
-                "actionType": r["action_type"],
-                "status": r["status"],
-                "createdAt": r["created_at"],
-                "updatedAt": r["updated_at"],
-                "vendorId": vendor_id_val,
-                "vendorName": vendor_name
-            }
-
-            # --- Entity specific fields ---
-            if entity_type == "contract":
-                record.update({
-                    "contractId": entity_id,
-                    "contractName": current_data.get("contract_name") or payload_data.get("contract_name"),
-                    "freightMethod": payload_data.get("freight_method") or current_data.get("freight_method"),
-                    "dcCity": payload_data.get("dc_city") or current_data.get("dc_city"),
-                })
-            elif entity_type == "rate":
-                record.update({
-                    "rateId": entity_id,
-                    "contractId": payload_data.get("contract_id") or current_data.get("contract_id"),
-                    "freightMethod": payload_data.get("freight_method") or current_data.get("freight_method"),
-                })
-            elif entity_type == "route":
-                record.update({
-                    "routeId": entity_id,
-                    "routeName": payload_data.get("route_name") or current_data.get("route_name"),
-                })
-            elif entity_type == "fleet":
-                record.update({
-                    "fleetId": entity_id,
-                    "vehicleNum": payload_data.get("vehicle_num") or current_data.get("vehicle_num"),
-                })
 
             original = {}
             updated = {}
@@ -330,16 +326,175 @@ class ApprovalService:
                     original[snake_to_camel_case(key)] = val.get("old")
                     updated[snake_to_camel_case(key)] = val.get("new")
 
-            record["original"] = original
-            record["updated"] = updated
-            approvals.append(record)
+            sub_record = {
+                "approvalId": r["approval_id"],
+                "entityType": entity_type,
+                "entityId": entity_id,
+                "actionType": r["action_type"],
+                "status": r["status"],
+                "createdAt": r["created_at"],
+                "updatedAt": r["updated_at"],
+                "original": original,
+                "updated": updated
+            }
+
+            group_key = (entity_type, entity_id)
+            # approval_group_id = f"{entity_type}_{entity_id}"
+
+            if group_key not in grouped:
+                grouped[group_key] = {
+                    "approvalGroupId": approval_group_id,
+                    "entityType": entity_type,
+                    "entityId": entity_id,
+                    "vendorId": vendor_id_val,
+                    "vendorName": vendor_name,
+                    "contractName": payload_data.get("contract_name") or current_data.get("contract_name"),
+                    "freightMethod": payload_data.get("freight_method") or current_data.get("freight_method"),
+                    "dcCity": payload_data.get("dc_city") or current_data.get("dc_city"),
+                    "records": []
+                }
+
+            grouped[group_key]["records"].append(sub_record)
+
+        approval_list = list(grouped.values()) if group_mode else list(grouped.values())
 
         result = {
-            "approvalList": approvals,
+            "approvalList": approval_list,
             "count": int(total)
         }
         return result, "success", 200
     
+    
+    # def lists(self, params, limit: int = 10, offset: int = 0, search: str = "") -> Dict[str, Any]:
+    #     """
+    #     Returns grouped approvals.
+    #     Each entity_id (e.g. contract_id) will include its multiple field-level changes.
+    #     """
+    #     where = ["1 = 1"]
+    #     sort_by = params.get("sort_by")
+    #     sort_order = params.get("sort_order")
+    #     entity_type = params.get("entity_type")
+    #     status = params.get("status")
+    #     vendor_id = params.get("vendor_id")
+    #     freight_method = params.get("freight_method")
+    #     dc_city = params.get("dc_city")
+    #     group_mode = params.get("group_mode", True)  # default: group by entity_id
+
+    #     # --- Sorting ---
+    #     if (sort_by and not sort_order) or (sort_order and not sort_by):
+    #         raise ValueError("Both sort_by and sort_order must be provided together")
+
+    #     if sort_by and sort_order:
+    #         order_sql = f"{camel_to_snake_case(sort_by)} {sort_order}"
+    #     else:
+    #         order_sql = "created_at DESC"
+
+    #     # --- Filters ---
+    #     if entity_type:
+    #         where.append("entity_type = :entity_type")
+    #         params["entity_type"] = entity_type
+    #     if status:
+    #         where.append("status = :status")
+    #         params["status"] = status
+    #     if vendor_id:
+    #         where.append("(payload_json->>'vendor_id')::int = :vendor_id")
+    #         params["vendor_id"] = int(vendor_id)
+    #     if freight_method:
+    #         where.append("LOWER(payload_json->>'freight_method') = LOWER(:freight_method)")
+    #         params["freight_method"] = freight_method
+    #     if dc_city:
+    #         where.append("LOWER(payload_json->>'dc_city') = LOWER(:dc_city)")
+    #         params["dc_city"] = dc_city
+    #     if search:
+    #         where.append("(payload_json->>'contract_name') ILIKE :search")
+    #         params["search"] = f"%{search}%"
+
+    #     where_sql = " AND ".join(where)
+
+    #     # Pagination
+    #     if int(offset) > 0:
+    #         offset = (int(offset) - 1) * limit
+    #     params.update({"limit": limit, "offset": offset})
+
+    #     # --- Fetch rows ---
+    #     q = text(f"""
+    #         SELECT id AS approval_id, entity_type, entity_id, action_type, status,
+    #             created_at::varchar, updated_at::varchar, requester_id, approver_id,
+    #             diff_json, payload_json, current_data_json
+    #         FROM {secrets.SCHEMA}.approval_queue
+    #         WHERE {where_sql}
+    #         ORDER BY {order_sql}
+    #         LIMIT :limit OFFSET :offset
+    #     """)
+    #     c = text(f"SELECT COUNT(*) FROM {secrets.SCHEMA}.approval_queue WHERE {where_sql}")
+    #     total = self.c.execute(c, params).scalar() or 0
+
+    #     rows = self.c.execute(q, params).mappings().all()
+    #     if not rows:
+    #         return {"approvalList": [], "count": 0}, "success", 200
+
+    #     vendor_cache = {}
+    #     grouped = {}
+
+    #     for r in rows:
+    #         entity_type = r["entity_type"]
+    #         entity_id = r["entity_id"]
+    #         diff_data = r["diff_json"] or {}
+    #         payload_data = r["payload_json"] or {}
+    #         current_data = r["current_data_json"] or {}
+    #         vendor_id_val = payload_data.get("vendor_id") or current_data.get("vendor_id")
+    #         vendor_name = None
+
+    #         if vendor_id_val:
+    #             if vendor_id_val not in vendor_cache:
+    #                 vendor_row = self.c.execute(
+    #                     text(f"SELECT sup_name FROM {secrets.MASTER_SCHEMA}.supplier WHERE supplier = :vid"),
+    #                     {"vid": vendor_id_val}
+    #                 ).mappings().first()
+    #                 vendor_cache[vendor_id_val] = vendor_row["sup_name"] if vendor_row else None
+    #             vendor_name = vendor_cache[vendor_id_val]
+
+    #         sub = {
+    #             "approvalId": r["approval_id"],
+    #             "actionType": r["action_type"],
+    #             "status": r["status"],
+    #             "createdAt": r["created_at"],
+    #             "updatedAt": r["updated_at"],
+    #             "remarks": (r.get("remarks") if "remarks" in r else None),
+    #             "changes": [
+    #                 {
+    #                     "field": snake_to_camel_case(k),
+    #                     "previousValue": v.get("old"),
+    #                     "updatedValue": v.get("new")
+    #                 } for k, v in diff_data.items()
+    #             ]
+    #         }
+
+    #         # Group by entity_id
+    #         if group_mode:
+    #             key = (entity_type, entity_id)
+    #             if key not in grouped:
+    #                 grouped[key] = {
+    #                     "entityType": entity_type,
+    #                     "entityId": entity_id,
+    #                     "vendorId": vendor_id_val,
+    #                     "vendorName": vendor_name,
+    #                     "records": [],
+    #                     "contractName": payload_data.get("contract_name") or current_data.get("contract_name"),
+    #                     "freightMethod": payload_data.get("freight_method") or current_data.get("freight_method"),
+    #                     "dcCity": payload_data.get("dc_city") or current_data.get("dc_city"),
+    #                 }
+    #             grouped[key]["records"].append(sub)
+    #         else:
+    #             grouped[(entity_type, entity_id, r["approval_id"])] = sub
+
+    #     if group_mode:
+    #         approval_list = list(grouped.values())
+    #     else:
+    #         approval_list = list(grouped.values())
+
+    #     return {"approvalList": approval_list, "count": int(total)}, "success", 200
+
     # def lists(self, requester_id: Optional[int] = None, status: Optional[str] = None):
     #     """
     #     Returns a formatted list of approvals with 'original' and 'updated' blocks.

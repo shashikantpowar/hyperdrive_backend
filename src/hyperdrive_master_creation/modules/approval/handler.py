@@ -55,24 +55,46 @@ def lists(**kwargs):
 
 def process(**kwargs):
     """
+    Handles both single and group approval processing.
+
     Body:
     {
-        "approvalId": 501,
+        "approvalId": 11,                       # for single
+        "approvalGroupId": 1111,                # for group
         "status": "approved" | "rejected",
-        "remarks": "All good."
+        "remarks": "All verified and approved."
     }
     """
     body = kwargs.get("payload") or {}
     try:
+        approval_goup_id = body.get("approval_goup_id")
+        single_id = body.get("approval_id")
+        status = body.get("status")
+        remarks = body.get("remarks")
+
+        if not status:
+            return error_response(status_code=400, error="Missing status field.")
+
         with session_scope() as s:
             svc = ApprovalService(s, None)
-            res, code = svc.process(
-                approval_id=body["approval_id"],
-                status=body["status"],
-                remarks=body.get("remarks"),
-            )
-            print("🐍 File: approval/handler.py | Line: 70 | process ~ res",res)
-            return success_response(status_code=code, msg=res["msg"], result=res)
+
+            if approval_goup_id:
+                res, code = svc.process_group(
+                    approval_ids=approval_goup_id,
+                    status=status,
+                    remarks=remarks,
+                )
+            elif single_id:
+                res, code = svc.process_single(
+                    approval_id=single_id,
+                    status=status,
+                    remarks=remarks,
+                )
+            else:
+                return error_response(status_code=400, error="Either approval Id or approval group Id must be provided.")
+
+            return success_response(status_code=code, msg=res.get("msg", ""), result=res)
+
     except Exception as e:
         print("🐍 process_approval:", e)
         traceback.print_exc()

@@ -8,6 +8,7 @@ from utils.helper import (
     pre_signed_post,
     get_content_type_from_s3,
     invoke_docuverse_api,
+    compute_diff_dict
 )
 from app_config.secrets import secrets
 import json
@@ -259,6 +260,7 @@ class RateService:
     #             return {"error": "Active rate already exists for this fleet and contract"}, 409
     #         raise
 
+    
     def update(self, payload):
         rate_id = payload.get("rate_id")
         if not rate_id:
@@ -267,26 +269,25 @@ class RateService:
         payload["updated_by"] = str(self.owner_user_id)
         approver_id = payload.get("approver_id")
 
-        # --- Step 1: Fetch existing record
         existing_sql = text(f"""
-            SELECT contract_id, pri_fleet_id, payload_capacity_min, payload_capacity_max,
-                   effective_from, effective_to, is_active
+            SELECT rate_id, contract_id, pri_fleet_id, payload_capacity_min, payload_capacity_max,
+                   trip_rate, per_km_rate, min_guarantee_km, mg_amount, waiting_charge_per_hour,
+                   effective_from, effective_to, is_active, name
             FROM {secrets.SCHEMA}.rate_mast
             WHERE rate_id = :rate_id
         """)
         existing = self.c.execute(existing_sql, {"rate_id": rate_id}).mappings().first()
         if not existing:
             raise RateNotFound(f"Rate ID {rate_id} not found.")
+        existing_dict = dict(existing)
 
-        # Fill in defaults
-        contract_id = payload.get("contract_id") or existing["contract_id"]
-        pri_fleet_id = existing["pri_fleet_id"]
-        cap_min = payload.get("payload_capacity_min", existing["payload_capacity_min"])
-        cap_max = payload.get("payload_capacity_max", existing["payload_capacity_max"])
-        eff_from = datetime.strptime(payload.get("effective_from", str(existing["effective_from"])), "%Y-%m-%d").date()
-        eff_to = datetime.strptime(payload.get("effective_to", str(existing["effective_to"])), "%Y-%m-%d").date()
+        contract_id = payload.get("contract_id") or existing_dict["contract_id"]
+        pri_fleet_id = payload.get("pri_fleet_id") or existing_dict["pri_fleet_id"]
+        cap_min = payload.get("payload_capacity_min", existing_dict["payload_capacity_min"])
+        cap_max = payload.get("payload_capacity_max", existing_dict["payload_capacity_max"])
+        eff_from = datetime.strptime(payload.get("effective_from", str(existing_dict["effective_from"])), "%Y-%m-%d").date()
+        eff_to = datetime.strptime(payload.get("effective_to", str(existing_dict["effective_to"])), "%Y-%m-%d").date()
 
-        # --- Step 2: Contract date range validation
         contract_sql = text(f"""
             SELECT effective_from, effective_to
             FROM {secrets.SCHEMA}.contract_mast
@@ -299,7 +300,6 @@ class RateService:
         if eff_from < contract["effective_from"] or eff_to > contract["effective_to"]:
             return {"error": "Rate effective dates must lie within the contract period."}, 400
 
-        # --- Step 3: Overlap validation
         overlap_sql = text(f"""
             SELECT rate_id
             FROM {secrets.SCHEMA}.rate_mast
@@ -345,24 +345,24 @@ class RateService:
         current_date = datetime.now().date()
         payload["is_active"] = not duplicate and (eff_from <= current_date <= eff_to)
 
-        # --- Step 5: Raise approval instead of direct update
+        diff_dict = compute_diff_dict(existing_dict, payload)
+        if not diff_dict:
+            print("⚠️ No differences detected, skipping approval creation.")
+            return {"message": "No changes detected."}, 200
+
         approval_svc = ApprovalService(self.c, self.owner_user_id)
-        approval_res = approval_svc.raise_approval(
+        approval_svc.raise_approval(
             entity_type="rate",
             entity_id=rate_id,
             action_type="update",
             payload_json=payload,
+            diff_json=diff_dict,
             approver_id=approver_id,
         )
 
-        if isinstance(approval_res, tuple) and approval_res[1] != 202:
-            return approval_res
-        elif isinstance(approval_res, dict) and approval_res.get("status") != "pending":
-            return approval_res
-
         print(f"✅ Approval raised for rate ID {rate_id}, skipping immediate DB update.")
-        return approval_res
-
+        return {"status": "pending", "rateId": rate_id, "diff": diff_dict}, 202
+    
     def list(self, params, limit=10, offset=1, search=""):
         where = ["1=1"]
         query_params = {}
