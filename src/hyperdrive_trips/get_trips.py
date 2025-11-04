@@ -13,13 +13,14 @@ from utils.constants import (
     WRITE_RATE, VIEW_RATE,
     WRITE_VEHICLE, VIEW_VEHICLE,
     WRITE_ROUTE, VIEW_ROUTE,
-    APPROVE_CONTRACT, APPROVE_RATE, APPROVE_ROUTE, APPROVE_VEHICLE)
+    APPROVE_CONTRACT, APPROVE_RATE, APPROVE_ROUTE, APPROVE_VEHICLE, APPROVE_TRIP, VIEW_TRIP, WRITE_TRIP
+)
 from auth import require_scope, require_scope_for_any_location
 
 ALL_ENTITY_SCOPES = [
     VIEW_CONTRACT, VIEW_VEHICLE, VIEW_ROUTE, VIEW_RATE,
     WRITE_CONTRACT, WRITE_VEHICLE, WRITE_ROUTE, WRITE_RATE,
-    APPROVE_CONTRACT, APPROVE_VEHICLE, APPROVE_ROUTE, APPROVE_RATE,
+    APPROVE_CONTRACT, APPROVE_VEHICLE, APPROVE_ROUTE, APPROVE_RATE, APPROVE_TRIP, VIEW_TRIP, WRITE_TRIP
 ]
 
 # Setup logger
@@ -39,7 +40,7 @@ def _error_response(message, status_code, detail=None):
         'result': detail
         }
 
-@require_scope([WRITE_CONTRACT])
+@require_scope([VIEW_TRIP])
 def handle_get_created_trips(event, token_data):
     """
     Retrieves trips with dynamic filtering, using the user's claims for authorization.
@@ -552,12 +553,13 @@ def get_trip_route(event):
         logger.error(f"Error retrieving trip route: {str(e)}")
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
     
-
-def mark_non_ops_route(event):
+@require_scope_for_any_location(WRITE_TRIP)
+def mark_non_ops_route(event, token_data=None, _allowed_locations=None):
     """
     Marks non-operations for a trip's route based on the provided payload.
     The function is now secure and logically correct.
     """
+    logger.info(f"Authorization check: _allowed_locations = {_allowed_locations}")
     try:
         payload = event.get('body-json', {}) or event.get('body', {})
 
@@ -566,7 +568,7 @@ def mark_non_ops_route(event):
         store_id = payload.get('storeId')
         nonopsreason = payload.get('nonopsReason', '')
         nonopsdetails = payload.get('nonopsDetails', '')
-        is_active = payload.get('isActive', 'False')
+        is_active = payload.get('isActive', False)
 
         insert_sql = text(f"""
         INSERT INTO {HYPERDRIVE_SCHEMA}.store_nonops (trip_id, sequence_id, store_id, nonopsreason, nonopsdetails, is_active)
