@@ -42,7 +42,7 @@ def lists(**kwargs):
         with session_scope() as s:
             svc = ApprovalService(s, token["employee_id"])
             res, msg, code = svc.lists(token["employee_id"])
-            return success_response(code, msg, res)
+            return success_response(status_code=code, msg=msg, result=res)
     except Exception as e:
         print("🐍 list_approvals:", e)
         traceback.print_exc()
@@ -67,7 +67,8 @@ def process(**kwargs):
                 status=body["status"],
                 remarks=body.get("remarks"),
             )
-            return success_response(code, res["message"], res)
+            print("🐍 File: approval/handler.py | Line: 70 | process ~ res",res)
+            return success_response(code, res["msg"], res)
     except Exception as e:
         print("🐍 process_approval:", e)
         traceback.print_exc()

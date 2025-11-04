@@ -123,14 +123,14 @@ class ApprovalService:
             "msg": "New approval created.",
         }, 202
 
-    def process(self, approval_id: int, decision: str, remarks: Optional[str] = None):
+    def process(self, approval_id: int, status: str, remarks: Optional[str] = None):
         """
         Approves or rejects a pending approval request.
         - For create: updates both approval + master statuses.
         - For update: applies payload changes to master, but only marks approval_queue as approved.
         """
-        decision = decision.lower()
-        if decision not in ["approved", "rejected"]:
+        status = status.lower()
+        if status not in ["approved", "rejected"]:
             raise ValueError("Invalid decision. Must be 'approved' or 'rejected'.")
 
         row = self.c.execute(
@@ -149,7 +149,7 @@ class ApprovalService:
         payload_json = row["payload_json"]
 
         payload = json.loads(payload_json) if isinstance(payload_json, str) else payload_json
-        new_status = "approved" if decision == "approved" else "rejected"
+        new_status = "approved" if status == "approved" else "rejected"
 
         try:
             self.c.execute(text(f"""
@@ -166,7 +166,7 @@ class ApprovalService:
                 """), {"status": new_status, "eid": entity_id})
 
             elif action_type == "update":
-                if decision == "approved":
+                if status == "approved":
                     update_cols = []
                     params = {"eid": entity_id}
                     for k, v in payload.items():
