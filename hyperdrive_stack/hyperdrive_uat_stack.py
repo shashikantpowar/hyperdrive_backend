@@ -23,6 +23,7 @@ class HyperdriveUatStack(Stack):
         ddr_layer_arn = self.node.try_get_context("ddr_layer_arn")
         more_sso_layer_arn = self.node.try_get_context("more_sso_layer_arn")
         aws_lambda_powertools_layer_arn = self.node.try_get_context("aws_lambda_powertools_layer_arn")
+        hyperdrive_layer_arn = self.node.try_get_context("hyperdrive_layer_arn")
 
         vpc = ec2.Vpc.from_vpc_attributes(self, "MRL-Analytics-Prod-VPC", vpc_id=vpc_id, availability_zones=cdk.Fn.get_azs(),
                                           private_subnet_ids=["subnet-0aaa819c4ade8271f", "subnet-0385a23b0e90ecdb3"])
@@ -31,6 +32,7 @@ class HyperdriveUatStack(Stack):
         ddr_layer = _lambda.LayerVersion.from_layer_version_arn(self, "ddr_layer", layer_version_arn=ddr_layer_arn)
         more_sso_layer = _lambda.LayerVersion.from_layer_version_arn(self, "more_sso_layer", layer_version_arn=more_sso_layer_arn)
         aws_lambda_powertools_layer = _lambda.LayerVersion.from_layer_version_arn(self, "aws_lambda_powertools_layer", layer_version_arn=aws_lambda_powertools_layer_arn)
+        hyperdrive_layer = _lambda.LayerVersion.from_layer_version_arn(self, "hyperdrive_layer", layer_version_arn=hyperdrive_layer_arn)
 
         hyperdrive_master_creation_uat_lambda = _lambda.Function(
             self,
@@ -44,7 +46,7 @@ class HyperdriveUatStack(Stack):
             memory_size=256,
             timeout=cdk.Duration.seconds(500),
             vpc=vpc,
-            layers=[hyperdrive_layer],
+            layers=[hyperdrive_layer,aws_lambda_powertools_layer],
             role=hyperdrive_uat_lambda_role,
             security_groups=[security_grp],
             environment={
@@ -75,15 +77,7 @@ class HyperdriveUatStack(Stack):
             memory_size=256,
             timeout=cdk.Duration.seconds(500),
             vpc=vpc,
-<<<<<<< HEAD
-<<<<<<< HEAD
-            layers=[ddr_layer, more_sso_layer, aws_lambda_powertools_layer],
-=======
             layers=[hyperdrive_layer],
->>>>>>> deb71fc (layer changed)
-=======
-            layers=[hyperdrive_layer],
->>>>>>> uat
             role=hyperdrive_uat_lambda_role,
             security_groups=[security_grp],
             environment={
