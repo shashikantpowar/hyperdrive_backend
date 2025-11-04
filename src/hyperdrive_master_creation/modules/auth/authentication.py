@@ -1,6 +1,7 @@
 from more_sso import validate_token,JWTValidationError
 from functools import wraps
 # from utils.helper import error_response
+from utils.http_response import error_response
 import logging
 from app_config.secrets import secrets
 from utils.constants import TOKEN_EXPIRED
@@ -93,7 +94,7 @@ def require_scope(required_scopes):
                 return fn(*args, **kwargs)
 
             return error_response(
-                403,
+                status_code=403,
                 error=f"Forbidden: need one of {sorted(req)}"
             )
         return wrap
@@ -120,7 +121,7 @@ def require_scope_for_any_location(scope: str):
 
             if not allowed_locations:
                 return error_response(
-                    403,
+                    status_code=403,
                     error=f"Forbidden: missing '{scope}' permission for any location."
                 )
 

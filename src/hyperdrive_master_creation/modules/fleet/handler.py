@@ -72,7 +72,7 @@ def update_fleet(**kwargs):
     payload = kwargs.get("payload")
 
     if not payload or not payload.get("fleet_id"):
-        return error_response(400, "Missing 'fleet_id' in payload.")
+        return error_response(status_code=400, error="Missing 'fleet_id' in payload.")
 
     try:
         with session_scope() as s:
@@ -89,7 +89,7 @@ def update_fleet(**kwargs):
     except Exception as e:
         print("🐍 fleet/handler.py | update_fleet:", e)
         traceback.print_exc()
-        return error_response(500, "Something went wrong while updating the fleet.")
+        return error_response(status_code=500, error="Something went wrong while updating the fleet.")
 
 # @require_scope([WRITE_VEHICLE])
 # def update_fleet(**kwargs):
