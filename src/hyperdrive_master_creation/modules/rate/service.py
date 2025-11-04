@@ -160,7 +160,7 @@ class RateService:
         if not existing:
             raise RateNotFound(f"Rate ID {rate_id} not found.")
 
-        contract_id = existing["contract_id"]
+        contract_id = payload.get("contract_id") if payload.get("contract_id") else existing["contract_id"]
         pri_fleet_id = existing["pri_fleet_id"]
         cap_min = payload.get("payload_capacity_min", existing["payload_capacity_min"])
         cap_max = payload.get("payload_capacity_max", existing["payload_capacity_max"])
