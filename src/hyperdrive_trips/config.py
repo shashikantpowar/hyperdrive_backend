@@ -11,6 +11,8 @@ SECRET_NAME = os.environ.get("SECRET_NAME")
 S3_FOLDER = os.environ.get("S3_FOLDER")
 S3_BUCKET = os.environ.get("S3_BUCKET")
 SUPERTAX_LAMBDA = os.environ.get("SUPERTAX_LAMBDA")
+MORE_SSO_PUBLIC_KEY_URI = os.environ.get("MORE_SSO_PUBLIC_KEY_URI")
+MORE_SSO_AUDIENCE = os.environ.get("MORE_SSO_AUDIENCE")
 
 hyperdrive_secret_json = json.loads(boto3.client("secretsmanager", region_name='ap-south-1').get_secret_value(SecretId=SECRET_NAME)['SecretString'])
 

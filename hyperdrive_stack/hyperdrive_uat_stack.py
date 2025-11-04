@@ -21,14 +21,16 @@ class HyperdriveUatStack(Stack):
         security_group_id = self.node.try_get_context("security_group_id")
         lambda_role_arn = self.node.try_get_context("lambda_role_arn")
         ddr_layer_arn = self.node.try_get_context("ddr_layer_arn")
-        hyperdrive_layer_arn = self.node.try_get_context("hyperdrive_layer_arn")
-        
+        more_sso_layer_arn = self.node.try_get_context("more_sso_layer_arn")
+        aws_lambda_powertools_layer_arn = self.node.try_get_context("aws_lambda_powertools_layer_arn")
+
         vpc = ec2.Vpc.from_vpc_attributes(self, "MRL-Analytics-Prod-VPC", vpc_id=vpc_id, availability_zones=cdk.Fn.get_azs(),
                                           private_subnet_ids=["subnet-0aaa819c4ade8271f", "subnet-0385a23b0e90ecdb3"])
         security_grp = ec2.SecurityGroup.from_security_group_id(self, "COMMON_LAMBDA_SG", security_group_id=security_group_id)
         hyperdrive_uat_lambda_role = iam.Role.from_role_arn(self, "hyperdriveUatRole", role_arn=lambda_role_arn)
         ddr_layer = _lambda.LayerVersion.from_layer_version_arn(self, "ddr_layer", layer_version_arn=ddr_layer_arn)
-        hyperdrive_layer = _lambda.LayerVersion.from_layer_version_arn(self, "hyperdrive_layer", layer_version_arn=hyperdrive_layer_arn)
+        more_sso_layer = _lambda.LayerVersion.from_layer_version_arn(self, "more_sso_layer", layer_version_arn=more_sso_layer_arn)
+        aws_lambda_powertools_layer = _lambda.LayerVersion.from_layer_version_arn(self, "aws_lambda_powertools_layer", layer_version_arn=aws_lambda_powertools_layer_arn)
 
         hyperdrive_master_creation_uat_lambda = _lambda.Function(
             self,
@@ -73,7 +75,15 @@ class HyperdriveUatStack(Stack):
             memory_size=256,
             timeout=cdk.Duration.seconds(500),
             vpc=vpc,
+<<<<<<< HEAD
+<<<<<<< HEAD
+            layers=[ddr_layer, more_sso_layer, aws_lambda_powertools_layer],
+=======
             layers=[hyperdrive_layer],
+>>>>>>> deb71fc (layer changed)
+=======
+            layers=[hyperdrive_layer],
+>>>>>>> uat
             role=hyperdrive_uat_lambda_role,
             security_groups=[security_grp],
             environment={
@@ -83,7 +93,10 @@ class HyperdriveUatStack(Stack):
                 "JWT_SECRET_KEY": "hyperdrive",
                 "S3_BUCKET": "more-hyperdrive",
                 "S3_FOLDER": "hyperdrive_uat",
-                "APP_NAME": "hyperdrive_trips_uat"
+                "APP_NAME": "hyperdrive_trips_uat",
+                "WMS_SCHEMA": "wmsplus_dev",
+                "MORE_SSO_PUBLIC_KEY_URI": "ea308b8b-4356-490d-bef9-f328abead6e1",
+                "MORE_SSO_AUDIENCE": "fleet_uat"
             }
         )
 
