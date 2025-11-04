@@ -66,31 +66,59 @@ def create_fleet(**kwargs):
 @require_scope([WRITE_VEHICLE])
 def update_fleet(**kwargs):
     """
-    Expected body:
-    {
-        "fleetId": 3051,
-        "vehicleType": "Truck 14T",
-        "payloadWt": 14.0,
-        "payloadVol": 28.0,
-        "isGpsEnabled": true,
-        "kmType": "trip_rate",
-        "regDate": "2023-02-01"
-    }
+    Handles fleet update — triggers approval flow.
     """
     token_data = kwargs.get("token_data")
     payload = kwargs.get("payload")
+
+    if not payload or not payload.get("fleet_id"):
+        return error_response(400, "Missing 'fleet_id' in payload.")
 
     try:
         with session_scope() as s:
             svc = FleetService(s, 381260)
             res, status_code = svc.update(payload)
-            return success_response(status_code=status_code, msg="Fleet updated successfully.", result=res)
-    except FleetNotFound as e:
-        return error_response(status_code=404, error=str(e))
+
+            msg = (
+                "Approval request raised for fleet update."
+                if status_code == 202
+                else "Fleet updated successfully."
+            )
+            return success_response(status_code=status_code, msg=msg, result=res)
+
     except Exception as e:
         print("🐍 fleet/handler.py | update_fleet:", e)
         traceback.print_exc()
-        return error_response(status_code=500, error="Something went wrong while updating the fleet.")
+        return error_response(500, "Something went wrong while updating the fleet.")
+
+# @require_scope([WRITE_VEHICLE])
+# def update_fleet(**kwargs):
+#     """
+#     Expected body:
+#     {
+#         "fleetId": 3051,
+#         "vehicleType": "Truck 14T",
+#         "payloadWt": 14.0,
+#         "payloadVol": 28.0,
+#         "isGpsEnabled": true,
+#         "kmType": "trip_rate",
+#         "regDate": "2023-02-01"
+#     }
+#     """
+#     token_data = kwargs.get("token_data")
+#     payload = kwargs.get("payload")
+
+#     try:
+#         with session_scope() as s:
+#             svc = FleetService(s, 381260)
+#             res, status_code = svc.update(payload)
+#             return success_response(status_code=status_code, msg="Fleet updated successfully.", result=res)
+#     except FleetNotFound as e:
+#         return error_response(status_code=404, error=str(e))
+#     except Exception as e:
+#         print("🐍 fleet/handler.py | update_fleet:", e)
+#         traceback.print_exc()
+#         return error_response(status_code=500, error="Something went wrong while updating the fleet.")
 
 @require_scope([VIEW_VEHICLE, WRITE_VEHICLE])
 def list_fleet(**kwargs):

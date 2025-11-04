@@ -12,6 +12,7 @@ import boto3
 import json
 from typing import Dict, Any, Tuple, List
 import traceback
+from approval.service import ApprovalService
 
 class RouteNotFound(Exception):
     pass
@@ -332,140 +333,208 @@ class RouteService:
         result = {"routeList": route_list, "count": int(total)}
         return result, "success", 200
 
-    def update(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+    # def update(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+    #     route_id = payload.get("route_id")
+    #     if not route_id:
+    #         raise Exception("route_id is required for update.")
+
+    #     payload["updated_by"] = str(self.owner_user_id)
+
+    #     stops = payload.get("stops", [])
+    #     source_loc = stops[0]["loc"] if stops else None
+    #     sink_dest = stops[-1]["loc"] if stops else None
+
+    #     update_fields = []
+    #     params = {"route_id": route_id, "updated_by": payload["updated_by"]}
+
+    #     if "route_name" in payload:
+    #         update_fields.append("route_name = :route_name")
+    #         params["route_name"] = payload["route_name"]
+
+    #     if "toll_cost" in payload:
+    #         update_fields.append("toll_cost = :toll_cost")
+    #         params["toll_cost"] = payload["toll_cost"]
+
+    #     if "frequency" in payload:
+    #         update_fields.append("frequency = :frequency")
+    #         params["frequency"] = json.dumps(payload["frequency"])
+
+    #     if "start_date" in payload:
+    #         update_fields.append("effective_from = :effective_from")
+    #         params["effective_from"] = payload["start_date"]
+
+    #     if "end_date" in payload:
+    #         update_fields.append("effective_to = :effective_to")
+    #         params["effective_to"] = payload["end_date"]
+
+    #     if "is_active" in payload:
+    #         update_fields.append("is_active = :is_active")
+    #         params["is_active"] = payload["is_active"]
+
+    #     if source_loc:
+    #         update_fields.append("source_loc = :source_loc")
+    #         params["source_loc"] = source_loc
+
+    #     if sink_dest:
+    #         update_fields.append("sink_dest = :sink_dest")
+    #         params["sink_dest"] = sink_dest
+
+    #     if not update_fields:
+    #         raise Exception("No valid fields to update.")
+
+    #     if ("start_date" in payload or "end_date" in payload or payload.get("is_active") is True):
+    #         start_date = payload.get("start_date")
+    #         end_date = payload.get("end_date")
+
+    #         overlap_q = text(f"""
+    #             SELECT route_id, route_name, effective_from, effective_to
+    #             FROM {secrets.SCHEMA}.route_mast
+    #             WHERE route_id <> :route_id
+    #             AND is_active = TRUE
+    #             AND (
+    #                 (:start_date, :end_date) OVERLAPS (effective_from, effective_to)
+    #             )
+    #             LIMIT 1
+    #         """)
+
+    #         overlap = self.c.execute(overlap_q, {
+    #             "route_id": route_id,
+    #             "start_date": start_date,
+    #             "end_date": end_date
+    #         }).mappings().first()
+
+    #         if overlap:
+    #             raise Exception(
+    #                 f"Active route already exists for overlapping date range: {overlap['route_name']} "
+    #                 f"({overlap['effective_from']} → {overlap['effective_to']})"
+    #             )
+
+    #     update_sql = text(f"""
+    #         UPDATE {secrets.SCHEMA}.route_mast
+    #         SET {', '.join(update_fields)}, updated_by = :updated_by, updated_at = NOW()
+    #         WHERE route_id = :route_id
+    #         RETURNING route_id, route_name, est_km::float, toll_cost::float, frequency,
+    #                 effective_from::varchar, effective_to::varchar,
+    #                 is_active, source_loc, sink_dest,
+    #                 created_at::varchar, updated_at::varchar
+    #     """)
+
+    #     try:
+    #         row = self.c.execute(update_sql, params).mappings().first()
+    #         if not row:
+    #             raise RouteNotFound(f"Route ID {route_id} not found.")
+    #         self.c.commit()
+
+    #         route = {snake_to_camel_case(k): v for k, v in row.items()}
+
+    #         if stops:
+    #             del_sql = text(f"DELETE FROM {secrets.SCHEMA}.store_sequence_mast WHERE route_id = :route_id")
+    #             self.c.execute(del_sql, {"route_id": route_id})
+    #             self.c.commit()
+
+    #             insert_stop_sql = text(f"""
+    #                 INSERT INTO {secrets.SCHEMA}.store_sequence_mast
+    #                     (route_id, loc, sequence_order, distance_prev, time_prev, updated_by)
+    #                 VALUES
+    #                     (:route_id, :loc, :sequence_order, :distance_prev, :time_prev, :updated_by)
+    #             """)
+
+    #             for i, stop in enumerate(stops, start=1):
+    #                 loc = int(stop["loc"]) if isinstance(stop, dict) else int(stop)
+    #                 distance_prev = float(stop.get("distancePrev", 0)) if isinstance(stop, dict) else 0.0
+    #                 time_prev = stop.get("timePrev", 0)
+    #                 if isinstance(time_prev, str) and "h" in time_prev:
+    #                     h, m = 0, 0
+    #                     parts = time_prev.replace("m", "").split("h")
+    #                     if parts[0]:
+    #                         h = int(parts[0].strip())
+    #                     if len(parts) > 1 and parts[1].strip():
+    #                         m = int(parts[1].strip())
+    #                     time_prev = h * 60 + m
+    #                 elif isinstance(time_prev, str):
+    #                     time_prev = int(time_prev.replace("m", "").strip() or 0)
+
+    #                 self.c.execute(insert_stop_sql, {
+    #                     "route_id": route_id,
+    #                     "loc": loc,
+    #                     "sequence_order": i,
+    #                     "distance_prev": distance_prev,
+    #                     "time_prev": time_prev,
+    #                     "updated_by": payload["updated_by"],
+    #                 })
+
+    #             self.c.commit()
+
+    #         return route, 200
+
+    #     except Exception as e:
+    #         self.c.rollback()
+    #         raise e
+
+    def update(self, payload):
         route_id = payload.get("route_id")
         if not route_id:
             raise Exception("route_id is required for update.")
 
         payload["updated_by"] = str(self.owner_user_id)
+        approver_id = payload.get("approver_id")
 
-        stops = payload.get("stops", [])
-        source_loc = stops[0]["loc"] if stops else None
-        sink_dest = stops[-1]["loc"] if stops else None
+        # --- Step 1: Get current data
+        existing_sql = text(f"""
+            SELECT route_id, route_name, est_km, toll_cost, frequency, effective_from, effective_to,
+                   is_active, source_loc, sink_dest
+            FROM {secrets.SCHEMA}.route_mast
+            WHERE route_id = :rid
+        """)
+        existing = self.c.execute(existing_sql, {"rid": route_id}).mappings().first()
+        if not existing:
+            raise RouteNotFound(f"Route ID {route_id} not found.")
 
-        update_fields = []
-        params = {"route_id": route_id, "updated_by": payload["updated_by"]}
+        # --- Step 2: Overlap validation
+        start_date = payload.get("start_date") or existing["effective_from"]
+        end_date = payload.get("end_date") or existing["effective_to"]
 
-        if "route_name" in payload:
-            update_fields.append("route_name = :route_name")
-            params["route_name"] = payload["route_name"]
-
-        if "toll_cost" in payload:
-            update_fields.append("toll_cost = :toll_cost")
-            params["toll_cost"] = payload["toll_cost"]
-
-        if "frequency" in payload:
-            update_fields.append("frequency = :frequency")
-            params["frequency"] = json.dumps(payload["frequency"])
-
-        if "start_date" in payload:
-            update_fields.append("effective_from = :effective_from")
-            params["effective_from"] = payload["start_date"]
-
-        if "end_date" in payload:
-            update_fields.append("effective_to = :effective_to")
-            params["effective_to"] = payload["end_date"]
-
-        if "is_active" in payload:
-            update_fields.append("is_active = :is_active")
-            params["is_active"] = payload["is_active"]
-
-        if source_loc:
-            update_fields.append("source_loc = :source_loc")
-            params["source_loc"] = source_loc
-
-        if sink_dest:
-            update_fields.append("sink_dest = :sink_dest")
-            params["sink_dest"] = sink_dest
-
-        if not update_fields:
-            raise Exception("No valid fields to update.")
-
-        if ("start_date" in payload or "end_date" in payload or payload.get("is_active") is True):
-            start_date = payload.get("start_date")
-            end_date = payload.get("end_date")
-
+        if start_date and end_date:
             overlap_q = text(f"""
                 SELECT route_id, route_name, effective_from, effective_to
                 FROM {secrets.SCHEMA}.route_mast
                 WHERE route_id <> :route_id
-                AND is_active = TRUE
-                AND (
-                    (:start_date, :end_date) OVERLAPS (effective_from, effective_to)
-                )
+                  AND is_active = TRUE
+                  AND ((:start_date, :end_date) OVERLAPS (effective_from, effective_to))
                 LIMIT 1
             """)
-
             overlap = self.c.execute(overlap_q, {
                 "route_id": route_id,
                 "start_date": start_date,
-                "end_date": end_date
+                "end_date": end_date,
             }).mappings().first()
 
             if overlap:
-                raise Exception(
-                    f"Active route already exists for overlapping date range: {overlap['route_name']} "
-                    f"({overlap['effective_from']} → {overlap['effective_to']})"
-                )
+                return {
+                    "error": f"Overlapping active route exists: {overlap['route_name']} "
+                             f"({overlap['effective_from']} → {overlap['effective_to']})"
+                }, 409
 
-        update_sql = text(f"""
-            UPDATE {secrets.SCHEMA}.route_mast
-            SET {', '.join(update_fields)}, updated_by = :updated_by, updated_at = NOW()
-            WHERE route_id = :route_id
-            RETURNING route_id, route_name, est_km::float, toll_cost::float, frequency,
-                    effective_from::varchar, effective_to::varchar,
-                    is_active, source_loc, sink_dest,
-                    created_at::varchar, updated_at::varchar
-        """)
+        # --- Step 3: Stop processing for approval
+        stops = payload.get("stops", [])
+        if stops:
+            payload["source_loc"] = stops[0]["loc"]
+            payload["sink_dest"] = stops[-1]["loc"]
 
-        try:
-            row = self.c.execute(update_sql, params).mappings().first()
-            if not row:
-                raise RouteNotFound(f"Route ID {route_id} not found.")
-            self.c.commit()
+        # --- Step 4: Raise approval instead of updating immediately
+        approval_svc = ApprovalService(self.c, self.owner_user_id)
+        approval_res = approval_svc.raise_approval(
+            entity_type="route",
+            entity_id=route_id,
+            action_type="update",
+            payload_json=payload,
+            approver_id=approver_id,
+        )
 
-            route = {snake_to_camel_case(k): v for k, v in row.items()}
+        if isinstance(approval_res, tuple) and approval_res[1] != 202:
+            return approval_res
+        elif isinstance(approval_res, dict) and approval_res.get("status") != "pending":
+            return approval_res
 
-            if stops:
-                del_sql = text(f"DELETE FROM {secrets.SCHEMA}.store_sequence_mast WHERE route_id = :route_id")
-                self.c.execute(del_sql, {"route_id": route_id})
-                self.c.commit()
-
-                insert_stop_sql = text(f"""
-                    INSERT INTO {secrets.SCHEMA}.store_sequence_mast
-                        (route_id, loc, sequence_order, distance_prev, time_prev, updated_by)
-                    VALUES
-                        (:route_id, :loc, :sequence_order, :distance_prev, :time_prev, :updated_by)
-                """)
-
-                for i, stop in enumerate(stops, start=1):
-                    loc = int(stop["loc"]) if isinstance(stop, dict) else int(stop)
-                    distance_prev = float(stop.get("distancePrev", 0)) if isinstance(stop, dict) else 0.0
-                    time_prev = stop.get("timePrev", 0)
-                    if isinstance(time_prev, str) and "h" in time_prev:
-                        h, m = 0, 0
-                        parts = time_prev.replace("m", "").split("h")
-                        if parts[0]:
-                            h = int(parts[0].strip())
-                        if len(parts) > 1 and parts[1].strip():
-                            m = int(parts[1].strip())
-                        time_prev = h * 60 + m
-                    elif isinstance(time_prev, str):
-                        time_prev = int(time_prev.replace("m", "").strip() or 0)
-
-                    self.c.execute(insert_stop_sql, {
-                        "route_id": route_id,
-                        "loc": loc,
-                        "sequence_order": i,
-                        "distance_prev": distance_prev,
-                        "time_prev": time_prev,
-                        "updated_by": payload["updated_by"],
-                    })
-
-                self.c.commit()
-
-            return route, 200
-
-        except Exception as e:
-            self.c.rollback()
-            raise e
+        print(f"✅ Approval raised for route ID {route_id}, skipping immediate DB update.")
+        return approval_res

@@ -232,3 +232,13 @@ def invoke_docuverse_api(s3_file_name):
         payload = payload_str    
     
     return payload
+
+
+def generate_diff(current_data, new_data):
+    """Compare dicts and return changed fields."""
+    diff = {}
+    for k, new_val in new_data.items():
+        old_val = current_data.get(k)
+        if old_val != new_val:
+            diff[k] = {"old": old_val, "new": new_val}
+    return diff

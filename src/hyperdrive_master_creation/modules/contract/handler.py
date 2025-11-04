@@ -191,14 +191,17 @@ def list_contracts(**kwargs):
             status_code=status_code,
             result=res
         )
-    
+
 @require_scope([WRITE_CONTRACT])
 def update_contract(**kwargs):
+    """
+    Handles contract update request — validates overlap, triggers approval.
+    """
     body = kwargs.get("payload", {})
-
     contract_id = body.get("contract_id")
+
     if not contract_id:
-        return error_response(status_code=400, error="Missing contract_id in payload.")
+        return error_response(400, "Missing 'contract_id' in payload.")
 
     effective_from = body.get("effective_from")
     effective_to = body.get("effective_to")
@@ -207,16 +210,19 @@ def update_contract(**kwargs):
         eff_from_date = datetime.strptime(effective_from, "%Y-%m-%d").date() if effective_from else None
         eff_to_date = datetime.strptime(effective_to, "%Y-%m-%d").date() if effective_to else None
         if eff_from_date and eff_to_date and eff_to_date < eff_from_date:
-            return error_response(400, "Effective To date cannot be earlier than Effective From date")
+            return error_response(400, "Effective To date cannot be earlier than Effective From date.")
     except Exception:
-        return error_response(400, "Invalid date format, expected YYYY-MM-DD")
+        return error_response(400, "Invalid date format. Expected YYYY-MM-DD.")
 
     with session_scope() as s:
-        current_data = s.execute(text(f"""
-            SELECT vendor_id, freight_method, dc_city, effective_from, effective_to
-            FROM {secrets.SCHEMA}.contract_mast
-            WHERE contract_id = :contract_id
-        """), {"contract_id": contract_id}).mappings().first()
+        current_data = s.execute(
+            text(f"""
+                SELECT vendor_id, freight_method, dc_city, effective_from, effective_to, is_active
+                FROM {secrets.SCHEMA}.contract_mast
+                WHERE contract_id = :contract_id
+            """),
+            {"contract_id": contract_id},
+        ).mappings().first()
 
         if not current_data:
             return error_response(404, "Contract not found.")
@@ -240,23 +246,22 @@ def update_contract(**kwargs):
                     OR (effective_from BETWEEN :effective_from AND :effective_to)
                     OR (effective_to BETWEEN :effective_from AND :effective_to)
                   )
-            """)
-
+        """)
         overlap = s.execute(overlap_query, {
             "vendor_id": vendor_id,
             "freight_method": freight_method,
             "dc_city": dc_city,
             "effective_from": eff_from_date,
             "effective_to": eff_to_date,
-            "contract_id": contract_id
+            "contract_id": contract_id,
         }).mappings().first()
 
         if overlap:
             msg = (
-                f"Contract with the same date range already exists for Vendor {vendor_id}, "
+                f"Overlapping contract exists for Vendor {vendor_id}, "
                 f"Freight Method {freight_method}, DC {dc_city}."
             )
-            return error_response(status_code=409, error=msg)
+            return error_response(409, msg)
 
         current_date = datetime.now().date()
         if eff_from_date and eff_to_date:
@@ -269,11 +274,93 @@ def update_contract(**kwargs):
             res, status_code = svc.update(contract_id, body)
         except Exception as e:
             print("❌ Exception in update_contract:", e)
-            return error_response(status_code=500, error="Contract update failed.")
+            return error_response(500, "Contract update failed.")
 
-        msg = "Successfully Updated" if status_code == 200 else "Contract update executed."
-
+        msg = "Approval request raised for Contract update." if status_code == 202 else "Contract update executed."
         return success_response(status_code=status_code, result=res, msg=msg)
+
+# @require_scope([WRITE_CONTRACT])
+# def update_contract(**kwargs):
+#     body = kwargs.get("payload", {})
+
+#     contract_id = body.get("contract_id")
+#     if not contract_id:
+#         return error_response(status_code=400, error="Missing contract_id in payload.")
+
+#     effective_from = body.get("effective_from")
+#     effective_to = body.get("effective_to")
+
+#     try:
+#         eff_from_date = datetime.strptime(effective_from, "%Y-%m-%d").date() if effective_from else None
+#         eff_to_date = datetime.strptime(effective_to, "%Y-%m-%d").date() if effective_to else None
+#         if eff_from_date and eff_to_date and eff_to_date < eff_from_date:
+#             return error_response(400, "Effective To date cannot be earlier than Effective From date")
+#     except Exception:
+#         return error_response(400, "Invalid date format, expected YYYY-MM-DD")
+
+#     with session_scope() as s:
+#         current_data = s.execute(text(f"""
+#             SELECT vendor_id, freight_method, dc_city, effective_from, effective_to
+#             FROM {secrets.SCHEMA}.contract_mast
+#             WHERE contract_id = :contract_id
+#         """), {"contract_id": contract_id}).mappings().first()
+
+#         if not current_data:
+#             return error_response(404, "Contract not found.")
+
+#         vendor_id = body.get("vendor_id") or current_data["vendor_id"]
+#         freight_method = (body.get("freight_method") or current_data["freight_method"] or "").upper()
+#         dc_city = body.get("dc_city") or current_data["dc_city"]
+#         eff_from_date = eff_from_date or current_data["effective_from"]
+#         eff_to_date = eff_to_date or current_data["effective_to"]
+
+#         overlap_query = text(f"""
+#             SELECT contract_id
+#             FROM {secrets.SCHEMA}.contract_mast
+#             WHERE vendor_id = :vendor_id
+#               AND freight_method = :freight_method
+#               AND dc_city = :dc_city
+#               AND contract_id <> :contract_id
+#               AND (
+#                     (:effective_from BETWEEN effective_from AND effective_to)
+#                     OR (:effective_to BETWEEN effective_from AND effective_to)
+#                     OR (effective_from BETWEEN :effective_from AND :effective_to)
+#                     OR (effective_to BETWEEN :effective_from AND :effective_to)
+#                   )
+#             """)
+
+#         overlap = s.execute(overlap_query, {
+#             "vendor_id": vendor_id,
+#             "freight_method": freight_method,
+#             "dc_city": dc_city,
+#             "effective_from": eff_from_date,
+#             "effective_to": eff_to_date,
+#             "contract_id": contract_id
+#         }).mappings().first()
+
+#         if overlap:
+#             msg = (
+#                 f"Contract with the same date range already exists for Vendor {vendor_id}, "
+#                 f"Freight Method {freight_method}, DC {dc_city}."
+#             )
+#             return error_response(status_code=409, error=msg)
+
+#         current_date = datetime.now().date()
+#         if eff_from_date and eff_to_date:
+#             body["is_active"] = eff_from_date <= current_date <= eff_to_date
+#         else:
+#             body["is_active"] = current_data.get("is_active", False)
+
+#         svc = ContractService(s, 421523)
+#         try:
+#             res, status_code = svc.update(contract_id, body)
+#         except Exception as e:
+#             print("❌ Exception in update_contract:", e)
+#             return error_response(status_code=500, error="Contract update failed.")
+
+#         msg = "Successfully Updated" if status_code == 200 else "Contract update executed."
+
+#         return success_response(status_code=status_code, result=res, msg=msg)
 
 @require_scope([ALL_ENTITY_SCOPES])
 def dc_city_list(**kwargs):
