@@ -347,6 +347,32 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
         )
     )    
 
+    process_approval_model = apigw.Model(
+        scope, "ProcessApprovalModel",
+        rest_api=rest_api,
+        content_type="application/json",
+        schema=apigw.JsonSchema(
+            title="ProcessApproval",
+            type=apigw.JsonSchemaType.OBJECT,
+            required=["approvalId", "status"],
+            properties={
+                "approvalId": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.INTEGER,
+                    description="ID of the approval request"
+                ),
+                "status": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.STRING,
+                    enum=["approved", "rejected"],
+                    description="Action taken by approver"
+                ),
+                "remarks": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.STRING,
+                    description="Optional comments or justification"
+                )
+            }
+        )
+    )
+   
     return {
         "contract_create_model": contract_create_model,
         "update_contract_model": update_contract_model,
@@ -359,7 +385,9 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
         "fleet_create_model": fleet_create_model,
         "fleet_update_model": fleet_update_model,
         "verify_vehicle_details_model": verify_vehicle_details_model,
-        "verify_gps_device_status_model": verify_gps_device_status_model
+        "verify_gps_device_status_model": verify_gps_device_status_model,
+        "process_approval_model": process_approval_model,
+
     }
 
 

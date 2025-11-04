@@ -51,26 +51,55 @@ def create_rate(**kwargs):
         print("🐍 rate/handler.py | create_rate:", e)
         return error_response(status_code=500, error="Unexpected error while creating rate.")
 
+# @require_scope([WRITE_RATE])
+# def update_rate(**kwargs):
+#     """
+#     Expected body:
+#     {
+#         "rateId": 901,
+#         "tripRate": 18500.0,
+#         "perKmRate": 46.0,
+#         "effectiveTo": "2026-12-31"
+#     }
+#     """
+#     token_data = kwargs.get("token_data")
+#     payload = kwargs.get("payload")
+#     try:
+#         with session_scope() as s:
+#             svc = RateService(s, 381260)
+#             res, status = svc.update(payload)
+#             if status != 200:
+#                 return error_response(status_code=status, error=res.get("error"))
+#             return success_response(status_code=200, msg="Rate updated successfully.", result=res)
+#     except Exception as e:
+#         print("🐍 rate/handler.py | update_rate:", e)
+#         return error_response(status_code=500, error="Unexpected error while updating rate.")
+
 @require_scope([WRITE_RATE])
 def update_rate(**kwargs):
     """
-    Expected body:
-    {
-        "rateId": 901,
-        "tripRate": 18500.0,
-        "perKmRate": 46.0,
-        "effectiveTo": "2026-12-31"
-    }
+    Update a rate — validates range, overlap, and creates approval request.
     """
-    token_data = kwargs.get("token_data")
     payload = kwargs.get("payload")
+    token_data = kwargs.get("token_data")
+
+    if not payload or not payload.get("rate_id"):
+        return error_response(status_code=400, error="Missing 'rate_id' in payload.")
+
     try:
         with session_scope() as s:
             svc = RateService(s, 381260)
             res, status = svc.update(payload)
-            if status != 200:
-                return error_response(status_code=status, error=res.get("error"))
-            return success_response(status_code=200, msg="Rate updated successfully.", result=res)
+
+            if status in [200, 202]:
+                msg = (
+                    "Approval request raised for rate update."
+                    if status == 202
+                    else "Rate updated successfully."
+                )
+                return success_response(status_code=status, msg=msg, result=res)
+
+            return error_response(status_code=status, error=res.get("error"))
     except Exception as e:
         print("🐍 rate/handler.py | update_rate:", e)
         return error_response(status_code=500, error="Unexpected error while updating rate.")
