@@ -1,4 +1,4 @@
-from utils.db import session_scope
+from app_config.session import session_scope
 from utils.http_response import success_response, error_response
 from approval.service import ApprovalService
 import traceback
