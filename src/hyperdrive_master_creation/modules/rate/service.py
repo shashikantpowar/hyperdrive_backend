@@ -12,8 +12,7 @@ from utils.helper import (
 from app_config.secrets import secrets
 import json
 from datetime import datetime
-from approval.service import ApprovalService
-
+from modules.approval.service import ApprovalService
 class RateNotFound(Exception):
     pass
 

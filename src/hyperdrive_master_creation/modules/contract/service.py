@@ -10,7 +10,7 @@ from app_config.secrets import secrets
 from utils.helper import snake_to_camel_case, camel_to_snake_case, push_file_from_a_to_b, pre_signed_post, get_content_type_from_s3, invoke_docuverse_api
 import boto3
 import json
-from approval.service import ApprovalService
+from modules.approval.service import ApprovalService
 
 class ContractNotFound(Exception):
     pass

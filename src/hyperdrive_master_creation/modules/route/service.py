@@ -12,8 +12,7 @@ import boto3
 import json
 from typing import Dict, Any, Tuple, List
 import traceback
-from approval.service import ApprovalService
-
+from modules.approval.service import ApprovalService
 class RouteNotFound(Exception):
     pass
 
