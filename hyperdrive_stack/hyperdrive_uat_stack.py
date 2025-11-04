@@ -21,12 +21,14 @@ class HyperdriveUatStack(Stack):
         security_group_id = self.node.try_get_context("security_group_id")
         lambda_role_arn = self.node.try_get_context("lambda_role_arn")
         ddr_layer_arn = self.node.try_get_context("ddr_layer_arn")
+        hyperdrive_layer_arn = self.node.try_get_context("hyperdrive_layer_arn")
         
         vpc = ec2.Vpc.from_vpc_attributes(self, "MRL-Analytics-Prod-VPC", vpc_id=vpc_id, availability_zones=cdk.Fn.get_azs(),
                                           private_subnet_ids=["subnet-0aaa819c4ade8271f", "subnet-0385a23b0e90ecdb3"])
         security_grp = ec2.SecurityGroup.from_security_group_id(self, "COMMON_LAMBDA_SG", security_group_id=security_group_id)
         hyperdrive_uat_lambda_role = iam.Role.from_role_arn(self, "hyperdriveUatRole", role_arn=lambda_role_arn)
         ddr_layer = _lambda.LayerVersion.from_layer_version_arn(self, "ddr_layer", layer_version_arn=ddr_layer_arn)
+        hyperdrive_layer = _lambda.LayerVersion.from_layer_version_arn(self, "hyperdrive_layer", layer_version_arn=hyperdrive_layer_arn)
 
         hyperdrive_master_creation_uat_lambda = _lambda.Function(
             self,
@@ -40,7 +42,7 @@ class HyperdriveUatStack(Stack):
             memory_size=256,
             timeout=cdk.Duration.seconds(500),
             vpc=vpc,
-            layers=[ddr_layer],
+            layers=[ddr_layer, hyperdrive_layer],
             role=hyperdrive_uat_lambda_role,
             security_groups=[security_grp],
             environment={

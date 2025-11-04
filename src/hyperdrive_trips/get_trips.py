@@ -8,6 +8,20 @@ from config import *
 from util import snack_to_camel_case
 import math
 
+from utils.constants import (
+    WRITE_CONTRACT, VIEW_CONTRACT, 
+    WRITE_RATE, VIEW_RATE,
+    WRITE_VEHICLE, VIEW_VEHICLE,
+    WRITE_ROUTE, VIEW_ROUTE,
+    APPROVE_CONTRACT, APPROVE_RATE, APPROVE_ROUTE, APPROVE_VEHICLE)
+from auth import require_scope, require_scope_for_any_location
+
+ALL_ENTITY_SCOPES = [
+    VIEW_CONTRACT, VIEW_VEHICLE, VIEW_ROUTE, VIEW_RATE,
+    WRITE_CONTRACT, WRITE_VEHICLE, WRITE_ROUTE, WRITE_RATE,
+    APPROVE_CONTRACT, APPROVE_VEHICLE, APPROVE_ROUTE, APPROVE_RATE,
+]
+
 # Setup logger
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
@@ -25,7 +39,8 @@ def _error_response(message, status_code, detail=None):
         'result': detail
         }
 
-def handle_get_created_trips(event, claims=None):
+@require_scope([WRITE_CONTRACT])
+def handle_get_created_trips(event, token_data):
     """
     Retrieves trips with dynamic filtering, using the user's claims for authorization.
     All error responses are standardized and SQL injection is prevented.
