@@ -6,8 +6,7 @@ from utils.openAI import extract_rc_id_from_gemini
 import boto3
 import requests
 from sqlalchemy.exc import IntegrityError
-from approval.service import ApprovalService
-
+from modules.approval.service import ApprovalService
 class FleetNotFound(Exception):
     pass
 class FleetNotExtracted(Exception):
