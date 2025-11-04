@@ -20,6 +20,8 @@ import eway_bill
 import tax_invoice
 import wms_trips
 import intermediate_stop_apis
+from auth import is_authorized
+from utils.constants import TOKEN_EXPIRED,INVALID_TOKEN,SOMETHING_WENT_WRONG
 
 
 # Setup logger
@@ -43,6 +45,14 @@ def response(status_code, result, msg="success"):
         "msg": msg,
         "result": result
     }
+    
+def _error_response(message, status_code, detail=None):
+    """Standardized error response format."""
+    return {
+        'statusCode': status_code,
+        'msg': message,
+        'result': detail
+        }
 
 
 def auth_token(token):
@@ -99,9 +109,9 @@ def main(event, context):
     logger.info("Event received: %s", event)
 
     # Extract token from headers
-    headers = event.get('headers', {})
-    token = headers.get('authorization') or headers.get('Authorization', '')
-    auth_res = auth_token(token)
+    token_data = is_authorized(event.get("headers").get("Authorization"))
+    if not token_data:
+            return _error_response(status_code=401, message=INVALID_TOKEN)
 
     # logger.info("Auth result: %s", auth_res)
     # if auth_res.get('msg') != 'success':
@@ -135,12 +145,12 @@ def main(event, context):
 
                 # Validate using AWS Lambda Powertools
                 validate(event=params, schema=schemas.TRIPS)
-                return get_trips.handle_get_created_trips(event)
+                return get_trips.handle_get_created_trips(event=event, token_data=token_data)
 
             except SchemaValidationError as exception:
-                return response(500, 'error', str(exception))
+                return _error_response(message=str(exception), status_code=500)
             except Exception as exception:
-                return response(500, 'error', str(exception))
+                return _error_response(message=str(exception), status_code=500)
 
         if raw_path == '/v1/trips/presigned_url':
             payload = get_payload(event)
