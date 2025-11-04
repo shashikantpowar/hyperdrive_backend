@@ -166,3 +166,12 @@ class ApprovalService:
             print("🐍 process_approval error:", e)
             traceback.print_exc()
             raise e
+
+
+    def _compute_diff(self, current, proposed):
+        diff = {}
+        for k, v in proposed.items():
+            if k not in current or current[k] != v:
+                diff[k] = {"old": current.get(k), "new": v}
+        return diff
+    
