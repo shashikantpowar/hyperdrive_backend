@@ -43,14 +43,14 @@ def create_route(**kwargs):
 
         if start_date > end_date:
             return error_response(
-                400,
+                status_code=400,
                 error="Invalid date range. Start date cannot be after end date."
             )
 
         stops = payload.get("stops", [])
         if not stops or len(stops) < 2:
             return error_response(
-                400,
+                status_code=400,
                 error="At least two stops are required to create a route."
             )
 
@@ -151,7 +151,7 @@ def update_route(**kwargs):
     payload = kwargs.get("payload")
 
     if not payload or not payload.get("route_id"):
-        return error_response(400, "Missing 'route_id' in payload.")
+        return error_response(status_code=400, error="Missing 'route_id' in payload.")
 
     try:
         with session_scope() as s:
@@ -171,10 +171,10 @@ def update_route(**kwargs):
 
         if "overlap" in str(e).lower():
             return error_response(
-                409,
-                "Update failed: Another active route already exists for the overlapping date range."
+                status_code=409,
+                error="Update failed: Another active route already exists for the overlapping date range."
             )
-        return error_response(500, "Unexpected error while updating route.")
+        return error_response(status_code=500, error="Unexpected error while updating route.")
         
 # @require_scope([WRITE_ROUTE])
 # def update_route(**kwargs):

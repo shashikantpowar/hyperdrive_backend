@@ -32,7 +32,7 @@ def raise_approval(**kwargs):
     except Exception as e:
         print("🐍 raise_approval:", e)
         traceback.print_exc()
-        return error_response(500, "Error while creating approval request.")
+        return error_response(status_code=500, error="Error while creating approval request.")
 
 
 def list_approvals(**kwargs):
@@ -45,7 +45,7 @@ def list_approvals(**kwargs):
     except Exception as e:
         print("🐍 list_approvals:", e)
         traceback.print_exc()
-        return error_response(500, "Unable to fetch approvals.")
+        return error_response(status_code=500, error="Unable to fetch approvals.")
 
 
 def process_approval(**kwargs):
@@ -70,4 +70,4 @@ def process_approval(**kwargs):
     except Exception as e:
         print("🐍 process_approval:", e)
         traceback.print_exc()
-        return error_response(500, "Error processing approval.")
+        return error_response(status_code=500, error="Error processing approval.")
