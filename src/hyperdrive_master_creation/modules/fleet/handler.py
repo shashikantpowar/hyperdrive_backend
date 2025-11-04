@@ -311,19 +311,19 @@ def verify_gps_device_status(**kwargs):
 
     if secrets.VERIFY_GPS_DEVICE_STATUS.upper() == "TRUE":
         provider_table_map = {
-            "wheelseye": {"table": "gps_wheels_eye", "datetime_col": "created_date"},
-            "alphatech": {"table": "gps_alphatech", "datetime_col": "datetime"},
-            "compassTransight": {"table": "gps_transight", "datetime_col": "time"},
-            "fleetx": {"table": "gps_fleetx", "datetime_col": "last_updated_at"},
-            "jtrack": {"table": "gps_jtrack", "datetime_col": "gps_datetime"},
-            "hitecpoint": {"table": "gps_hitecpoint", "datetime_col": "lastdate"},
-            "apmkingstrack": {"table": "gps_apm_kingstrack", "datetime_col": "timestamp"},
-            "loconav": {"table": "gps_loconav", "datetime_col": "location_timestamp"},
-            "kttelemetic": {"table": "gps_kttelemetic", "datetime_col": "timestamp"},
-            "navilap": {"table": "gps_navilap", "datetime_col": "timestamp"},
-            "gati": {"table": "gps_gati", "datetime_col": "last_update"},
-            "volty": {"table": "gps_volty", "datetime_col": "time"},
-            "pidge": {"table": "gps_pidge", "datetime_col": "dttime"}
+            "wheelseye": {"table": "gps_wheels_eye", "datetime_col": "created_date", "vehicle_num":"vehicle_num"},
+            "alphatech": {"table": "gps_alphatech", "datetime_col": "datetime","vehicle_num":"vehicle_no"},
+            "compasstransight": {"table": "gps_transight", "datetime_col": "time","vehicle_num":"vehicle"},
+            "fleetx": {"table": "gps_fleetx", "datetime_col": "last_updated_at","vehicle_num":"vehicle_number"},
+            "jtrack": {"table": "gps_jtrack", "datetime_col": "gps_datetime","vehicle_num":"vehicle_number"},
+            "hitecpoint": {"table": "gps_hitecpoint", "datetime_col": "lastdate","vehicle_num":"veh_name"},
+            "apmkingstrack": {"table": "gps_apm_kingstrack", "datetime_col": "timestamp","vehicle_num":"plate_no"},
+            "loconav": {"table": "gps_loconav", "datetime_col": "location_timestamp","vehicle_num":"vehicle_number"},
+            "kttelemetic": {"table": "gps_kttelemetic", "datetime_col": "timestamp","vehicle_num":"vehicle"},
+            "navilap": {"table": "gps_navilap", "datetime_col": "timestamp","vehicle_num":"vehicle_no"},
+            "gati": {"table": "gps_gati", "datetime_col": "last_update","vehicle_num":"name"},
+            "volty": {"table": "gps_volty", "datetime_col": "time","vehicle_num":"regno"},
+            "pidge": {"table": "gps_pidge", "datetime_col": "dttime","vehicle_num":"vname"}
         }
 
         if gps_provider not in provider_table_map:
@@ -332,29 +332,35 @@ def verify_gps_device_status(**kwargs):
         provider_info = provider_table_map[gps_provider]
         table_name = provider_info["table"]
         datetime_col = provider_info["datetime_col"]
+        vehicle_num = provider_info["vehicle_num"]
 
         try:
             with session_scope() as s:
                 q = text(f"""
                     SELECT {datetime_col} 
                     FROM {secrets.FMS_SCHEMA}.{table_name}
-                    WHERE vehicle_number = :vehicle_num
+                    WHERE {vehicle_num} = :vehicle_num
                     ORDER BY {datetime_col} DESC
                     LIMIT 1
                 """)
                 row = s.execute(q, {"vehicle_num": vehicle_num}).mappings().first()
 
                 if not row or not row.get(datetime_col):
-                    return success_response(
-                        status_code=200,
-                        msg=f"No GPS data found for vehicle '{vehicle_num}' in {gps_provider}.",
-                        result={
-                            "vehicle_num": vehicle_num,
-                            "gps_provider": gps_provider,
-                            "status": "inactive",
-                            "last_signal_time": None
-                        }
+                    return error_response(
+                        status_code=400,
+                        error=f"No GPS data found for vehicle '{vehicle_num}' in {gps_provider}.",
                     )
+
+                    # return success_response(
+                    #     status_code=200,
+                    #     msg=f"No GPS data found for vehicle '{vehicle_num}' in {gps_provider}.",
+                    #     result={
+                    #         "vehicle_num": vehicle_num,
+                    #         "gps_provider": gps_provider,
+                    #         "status": "inactive",
+                    #         "last_signal_time": None
+                    #     }
+                    # )
 
                 last_signal_time = row[datetime_col]
                 if isinstance(last_signal_time, str):
@@ -369,10 +375,10 @@ def verify_gps_device_status(**kwargs):
                     status_code=200,
                     msg=f"GPS device is {status}.",
                     result={
-                        "vehicle_num": vehicle_num,
-                        "gps_provider": gps_provider,
+                        "vehicleNum": vehicle_num,
+                        "gpsProvider": gps_provider,
                         "status": status,
-                        "last_signal_time": last_signal_time.isoformat()
+                        "lastSignalTime": last_signal_time.isoformat()
                     }
                 )
 
@@ -384,9 +390,9 @@ def verify_gps_device_status(**kwargs):
             status_code=200,
             msg=f"GPS device is {status}.",
             result={
-                "vehicle_num": vehicle_num,
-                "gps_provider": gps_provider,
+                "vehicleNum": vehicle_num,
+                "gpsProvider": gps_provider,
                 "status": "active",
-                "last_signal_time": datetime.now().isoformat()
+                "lastSignalTime": datetime.now().isoformat()
             }
         )        

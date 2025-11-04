@@ -86,6 +86,7 @@ class RouteService:
             raise RouteNotFound("Route could not be created.")
 
         route = {snake_to_camel_case(k): v for k, v in row.items()}
+        route_id = route["routeId"]
 
         insert_stop_sql = text(f"""
             INSERT INTO {secrets.SCHEMA}.store_sequence_mast
@@ -111,6 +112,15 @@ class RouteService:
                 },
             )
 
+        # ---- Raise Approval ----
+        approval_svc = ApprovalService(self.c, self.owner_user_id)
+        approval_svc.raise_approval(
+            entity_type="route",
+            entity_id=route_id,
+            action_type="create",
+            payload_json=payload,
+            approver_id=None
+        )
         self.c.commit()
         return route, 200
 

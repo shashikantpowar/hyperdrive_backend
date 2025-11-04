@@ -124,84 +124,85 @@ class ApprovalService:
         }, 202
 
     def process(self, approval_id: int, decision: str, remarks: Optional[str] = None):
-
+        """
+        Approves or rejects a pending approval request.
+        - For create: updates both approval + master statuses.
+        - For update: applies payload changes to master, but only marks approval_queue as approved.
+        """
         decision = decision.lower()
         if decision not in ["approved", "rejected"]:
             raise ValueError("Invalid decision. Must be 'approved' or 'rejected'.")
 
-        fetch_sql = text(f"""
-            SELECT * FROM {secrets.SCHEMA}.approval_queue
-            WHERE id = :id
-        """)
-        row = self.c.execute(fetch_sql, {"id": approval_id}).mappings().first()
+        row = self.c.execute(
+            text(f"SELECT * FROM {secrets.SCHEMA}.approval_queue WHERE id = :id"),
+            {"id": approval_id}
+        ).mappings().first()
+
         if not row:
             raise ApprovalNotFound(f"Approval ID {approval_id} not found.")
-
         if row["status"] != "pending":
             return {"msg": f"Approval {approval_id} already processed."}, 409
 
         entity_type = row["entity_type"]
         entity_id = row["entity_id"]
+        action_type = row["action_type"] 
         payload_json = row["payload_json"]
 
-        if decision == "rejected":
-            self.c.execute(
-                text(f"""
-                    UPDATE {secrets.SCHEMA}.approval_queue
-                    SET status = 'rejected', remarks = :remarks, updated_at = NOW()
-                    WHERE id = :id
-                """),
-                {"remarks": remarks, "id": approval_id},
-            )
-            self.c.commit()
-            return {"msg": "Approval rejected successfully."}, 200
-
         payload = json.loads(payload_json) if isinstance(payload_json, str) else payload_json
-        update_parts = []
-        params = {"id": entity_id}
-
-        for k, v in payload.items():
-            if k not in ["entity_id", "contract_id", "rate_id", "route_id", "fleet_id"]:
-                update_parts.append(f"{k} = :{k}")
-                params[k] = v
-
-        if not update_parts:
-            return {"error": "No valid fields to update"}, 400
-
-        update_sql = text(f"""
-            UPDATE {secrets.SCHEMA}.{entity_type}_mast
-            SET {', '.join(update_parts)}, updated_at = NOW()
-            WHERE {entity_type}_id = :id
-        """)
+        new_status = "approved" if decision == "approved" else "rejected"
 
         try:
-            self.c.execute(update_sql, params)
-            self.c.execute(
-                text(f"""
-                    UPDATE {secrets.SCHEMA}.approval_queue
-                    SET status = 'approved', remarks = :remarks, updated_at = NOW()
-                    WHERE id = :id
-                """),
-                {"remarks": remarks, "id": approval_id},
-            )
+            self.c.execute(text(f"""
+                UPDATE {secrets.SCHEMA}.approval_queue
+                SET status = :status, remarks = :remarks, updated_at = NOW()
+                WHERE id = :id
+            """), {"status": new_status, "remarks": remarks, "id": approval_id})
+
+            if action_type == "create":
+                self.c.execute(text(f"""
+                    UPDATE {secrets.SCHEMA}.{entity_type}_mast
+                    SET approval_status = :status, updated_at = NOW()
+                    WHERE {entity_type}_id = :eid
+                """), {"status": new_status, "eid": entity_id})
+
+            elif action_type == "update":
+                if decision == "approved":
+                    update_cols = []
+                    params = {"eid": entity_id}
+                    for k, v in payload.items():
+                        if k not in [f"{entity_type}_id", "entity_id"]:
+                            update_cols.append(f"{k} = :{k}")
+                            params[k] = v
+
+                    if update_cols:
+                        sql = text(f"""
+                            UPDATE {secrets.SCHEMA}.{entity_type}_mast
+                            SET {', '.join(update_cols)},
+                                updated_at = NOW()
+                            WHERE {entity_type}_id = :eid
+                        """)
+                        self.c.execute(sql, params)
+                else:
+                    pass
+
             self.c.commit()
 
             return {
-                "msg": f"{entity_type.capitalize()} update approved and applied successfully.",
+                "msg": f"{entity_type.capitalize()} {action_type} {new_status} successfully.",
                 "entityId": entity_id,
-                "status": "approved",
+                "actionType": action_type,
+                "status": new_status
             }, 200
 
-        except IntegrityError as e:
-            self.c.rollback()
-            print(f"❌ DB constraint error: {e}")
-            return {"error": "Approval could not be applied due to DB constraint."}, 409
         except Exception as e:
             self.c.rollback()
-            print(f"❌ Unexpected error while processing approval: {e}")
-            raise e
+            print("❌ Error during approval processing:", e)
+            raise
 
     def list(self, approver_id: Optional[int] = None, status: Optional[str] = None):
+        """
+        Returns a formatted list of approvals with 'original' and 'updated' blocks.
+        """
         where = ["1=1"]
         params = {}
 
@@ -214,15 +215,76 @@ class ApprovalService:
 
         q = text(f"""
             SELECT id AS approval_id, entity_type, entity_id, action_type,
-                   status, created_at::varchar, updated_at::varchar,
-                   requester_id, approver_id,
-                   diff_json, remarks
+                status, created_at::varchar, updated_at::varchar,
+                requester_id, approver_id,
+                diff_json, payload_json, current_data_json
             FROM {secrets.SCHEMA}.approval_queue
             WHERE {' AND '.join(where)}
             ORDER BY created_at DESC
         """)
         rows = self.c.execute(q, params).mappings().all()
-        return [dict(r) for r in rows], "success", 200
+
+        approvals = []
+        for r in rows:
+            entity_type = r["entity_type"]
+            entity_id = r["entity_id"]
+
+            current_data = json.loads(r["current_data_json"]) if r["current_data_json"] else {}
+            payload_data = json.loads(r["payload_json"]) if r["payload_json"] else {}
+            diff_data = json.loads(r["diff_json"]) if r["diff_json"] else {}
+
+            record = {
+                "approvalId": r["approval_id"],
+                "entityType": entity_type,
+                "entityId": entity_id,
+                "actionType": r["action_type"],
+                "status": r["status"],
+            }
+
+            if entity_type == "contract":
+                record["contractId"] = entity_id
+                record["contractName"] = current_data.get("contract_name") or payload_data.get("contract_name")
+                record["freightMethod"] = (
+                    payload_data.get("freight_method") or current_data.get("freight_method")
+                )
+
+            elif entity_type == "rate":
+                record["rateId"] = entity_id
+                record["contractId"] = payload_data.get("contract_id") or current_data.get("contract_id")
+                record["freightMethod"] = current_data.get("freight_method") or payload_data.get("freight_method")
+
+            elif entity_type == "route":
+                record["routeId"] = entity_id
+                record["routeName"] = current_data.get("route_name") or payload_data.get("route_name")
+
+            elif entity_type == "fleet":
+                record["fleetId"] = entity_id
+                record["vehicleNum"] = current_data.get("vehicle_num") or payload_data.get("vehicle_num")
+
+            original = {}
+            updated = {}
+
+            for key, change in diff_data.items():
+                original[key] = change.get("old")
+                updated[key] = change.get("new")
+
+            if r["action_type"] == "create":
+                original = {}
+                updated = payload_data
+
+            elif r["action_type"] == "update":
+                for key, val in current_data.items():
+                    if key not in updated:
+                        original[key] = val
+                for key, val in payload_data.items():
+                    updated[key] = val
+
+            record["original"] = original
+            record["updated"] = updated
+
+            approvals.append(record)
+
+        return approvals, "success", 200
 
     def _compute_diff(self, current: Dict[str, Any], proposed: Dict[str, Any]) -> Dict[str, Any]:
         diff = {}
