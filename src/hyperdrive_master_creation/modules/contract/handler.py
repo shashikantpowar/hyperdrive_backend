@@ -201,7 +201,7 @@ def update_contract(**kwargs):
     contract_id = body.get("contract_id")
 
     if not contract_id:
-        return error_response(400, "Missing 'contract_id' in payload.")
+        return error_response(status_code=400, error="Missing 'contract_id' in payload.")
 
     effective_from = body.get("effective_from")
     effective_to = body.get("effective_to")
@@ -210,9 +210,9 @@ def update_contract(**kwargs):
         eff_from_date = datetime.strptime(effective_from, "%Y-%m-%d").date() if effective_from else None
         eff_to_date = datetime.strptime(effective_to, "%Y-%m-%d").date() if effective_to else None
         if eff_from_date and eff_to_date and eff_to_date < eff_from_date:
-            return error_response(400, "Effective To date cannot be earlier than Effective From date.")
+            return error_response(status_code=400, error="Effective To date cannot be earlier than Effective From date.")
     except Exception:
-        return error_response(400, "Invalid date format. Expected YYYY-MM-DD.")
+        return error_response(status_code=400, error="Invalid date format. Expected YYYY-MM-DD.")
 
     with session_scope() as s:
         current_data = s.execute(
@@ -225,7 +225,7 @@ def update_contract(**kwargs):
         ).mappings().first()
 
         if not current_data:
-            return error_response(404, "Contract not found.")
+            return error_response(status_code=404, error="Contract not found.")
 
         vendor_id = body.get("vendor_id") or current_data["vendor_id"]
         freight_method = (body.get("freight_method") or current_data["freight_method"] or "").upper()
@@ -261,7 +261,7 @@ def update_contract(**kwargs):
                 f"Overlapping contract exists for Vendor {vendor_id}, "
                 f"Freight Method {freight_method}, DC {dc_city}."
             )
-            return error_response(409, msg)
+            return error_response(status_code=409, error=msg)
 
         current_date = datetime.now().date()
         if eff_from_date and eff_to_date:
@@ -274,7 +274,7 @@ def update_contract(**kwargs):
             res, status_code = svc.update(contract_id, body)
         except Exception as e:
             print("❌ Exception in update_contract:", e)
-            return error_response(500, "Contract update failed.")
+            return error_response(status_code=500, error="Contract update failed.")
 
         msg = "Approval request raised for Contract update." if status_code == 202 else "Contract update executed."
         return success_response(status_code=status_code, result=res, msg=msg)
