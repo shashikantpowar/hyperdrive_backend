@@ -7,7 +7,7 @@ from sqlalchemy.engine import Row, Connection
 from sqlalchemy.exc import IntegrityError
 from datetime import datetime
 from app_config.secrets import secrets
-from utils.helper import snake_to_camel_case, camel_to_snake_case, push_file_from_a_to_b, pre_signed_post, get_content_type_from_s3, invoke_docuverse_api
+from utils.helper import snake_to_camel_case, camel_to_snake_case, push_file_from_a_to_b, pre_signed_post, get_content_type_from_s3, invoke_docuverse_api, compute_diff_dict
 import boto3
 import json
 from modules.approval.service import ApprovalService
@@ -197,6 +197,7 @@ class ContractService:
         body["updated_by"] = str(self.owner_user_id)
         approver_id = body.get("approver_id")
 
+
         overlap_sql = text(f"""
             SELECT contract_id 
             FROM {secrets.SCHEMA}.contract_mast
@@ -222,11 +223,26 @@ class ContractService:
         if overlap:
             return {"error": "Overlapping active contract exists for the same vendor and DC."}, 409
 
+        existing_sql = text(f"""
+            SELECT contract_id, vendor_id, contract_name, freight_method,
+                   contract_details, effective_from, effective_to, dc_city, is_active
+            FROM {secrets.SCHEMA}.contract_mast
+            WHERE contract_id = :cid
+        """)
+        existing = self.c.execute(existing_sql, {"cid": contract_id}).mappings().first()
+
+        if not existing:
+            return {"error": f"Contract {contract_id} not found."}, 404
+        existing_dict = dict(existing)
+
         eff_from = body.get("effective_from")
         eff_to = body.get("effective_to")
         if eff_from and eff_to and eff_from > eff_to:
             return {"error": "Invalid date range. 'effective_from' cannot be after 'effective_to'."}, 400
 
+        diff_dict = compute_diff_dict(existing_dict, body)
+        if not diff_dict:
+            return {"message": "No changes detected"}, 200 
         approval_svc = ApprovalService(self.c, self.owner_user_id)
         approval_res = approval_svc.raise_approval(
             entity_type="contract",

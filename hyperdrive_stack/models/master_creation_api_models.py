@@ -354,8 +354,12 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
         schema=apigw.JsonSchema(
             title="ProcessApproval",
             type=apigw.JsonSchemaType.OBJECT,
-            required=["approvalId", "status"],
+            required=["status"],
             properties={
+                "approvalGroupId": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.INTEGER,
+                    description="ID of the approval request"
+                ),
                 "approvalId": apigw.JsonSchema(
                     type=apigw.JsonSchemaType.INTEGER,
                     description="ID of the approval request"
