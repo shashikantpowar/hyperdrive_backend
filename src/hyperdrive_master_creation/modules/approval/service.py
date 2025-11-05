@@ -553,30 +553,29 @@ class ApprovalService:
         params = params or {}
         where = ["1 = 1"]
         qparams: Dict[str, Any] = {}
-
-        if params.get("entity_type") or params.get("entityType"):
+        if params.get("entity_type"):
             where.append("entity_type = :entity_type")
-            qparams["entity_type"] = params.get("entity_type") or params.get("entityType")
+            qparams["entity_type"] = params.get("entity_type")
 
         if params.get("status"):
             where.append("status = :status")
             qparams["status"] = params["status"]
 
-        if params.get("vendor_id") not in (None, "", "null") or params.get("vendorId") not in (None, "", "null"):
+        if params.get("vendor_id") not in (None, "", "null"):
             where.append("""
                 COALESCE((payload_json->>'vendor_id')::int,
                         (current_data_json->>'vendor_id')::int) = :vendor_id
             """)
             qparams["vendor_id"] = int(params.get("vendor_id") or params.get("vendorId"))
 
-        if params.get("freight_method") or params.get("freightMethod"):
+        if params.get("freight_method"):
             where.append("""
                 LOWER(COALESCE(payload_json->>'freight_method', current_data_json->>'freight_method'))
                 = LOWER(:freight_method)
             """)
-            qparams["freight_method"] = params.get("freight_method") or params.get("freightMethod")
+            qparams["freight_method"] = params.get("freight_method")
 
-        if params.get("dc_city") or params.get("dcCity"):
+        if params.get("dc_city"):
             where.append("""
                 LOWER(COALESCE(payload_json->>'dc_city', current_data_json->>'dc_city')) = LOWER(:dc_city)
             """)
@@ -606,7 +605,7 @@ class ApprovalService:
 
         # -------- Pagination --------
         qparams.update({"limit": limit, "offset": offset})
-
+        print(where_sql ,"QQQQQ")
         # -------- Count --------
         count_q = text(f"""
             SELECT COUNT(*) FROM {secrets.SCHEMA}.approval_queue
@@ -625,6 +624,7 @@ class ApprovalService:
         """)
         rows = self.c.execute(page_q, qparams).mappings().all()
 
+        print(page_q, "QQQ")
         def _camelize_map(d: dict) -> dict:
             return {snake_to_camel_case(k): v for k, v in d.items()}
 

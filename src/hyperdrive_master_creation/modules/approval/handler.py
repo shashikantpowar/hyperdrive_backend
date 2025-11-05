@@ -53,13 +53,13 @@ def lists(**kwargs):
 
     search       = (params.get("search") or "").strip()
     status       = (params.get("status") or "").strip() or None   
-    entity_type  = (params.get("entityType") or "").strip() or None
-    sort_by      = (params.get("sortBy") or "").strip() or None 
-    sort_order   = (params.get("sortOrder") or "").strip().upper() or None
+    entity_type  = (params.get("entity_type") or "").strip() or None
+    sort_by      = (params.get("sort_by") or "").strip() or None 
+    sort_order   = (params.get("sort_order") or "").strip().upper() or None
 
-    vendor_id        = params.get("vendorId")
-    freight_method   = (params.get("freightMethod") or "").strip() or None
-    dc_city          = (params.get("dcCity") or "").strip() or None
+    vendor_id        = params.get("vendor_id")
+    freight_method   = (params.get("freight_method") or "").strip() or None
+    dc_city          = (params.get("dc_city") or "").strip() or None
 
     try:
         with session_scope() as s:
