@@ -336,7 +336,7 @@ class RouteService:
         approver_id = payload.get("approver_id")
 
         existing_sql = text(f"""
-            SELECT route_id, route_name, est_km, toll_cost, frequency, effective_from, effective_to,
+            SELECT route_id, route_name, est_km::float, toll_cost::float, frequency, effective_from::varchar, effective_to::varchar,
                    is_active, source_loc, sink_dest, est_time
             FROM {secrets.SCHEMA}.route_mast
             WHERE route_id = :rid
