@@ -34,66 +34,71 @@ class RateService:
         if eff_to < eff_from:
             return {"error": "Invalid date range: effective_to cannot be earlier than effective_from"}, 400
 
-        contract_id = payload["contract_id"]
-        pri_fleet_id = payload["pri_fleet_id"]
+        contract_id = payload.get("contract_id")
+        pri_fleet_id = payload.get("pri_fleet_id")
         cap_min = payload.get("payload_capacity_min")
         cap_max = payload.get("payload_capacity_max")
 
-        contract_sql = text(f"""
-            SELECT effective_from, effective_to 
-            FROM {secrets.SCHEMA}.contract_mast
-            WHERE contract_id = :contract_id
-        """)
-        contract = self.c.execute(contract_sql, {"contract_id": contract_id}).mappings().first()
-        if not contract:
-            return {"error": "Invalid contract_id"}, 404
+        # --- Contract validation (only if contract_id is provided) ---
+        if contract_id:
+            contract_sql = text(f"""
+                SELECT effective_from, effective_to 
+                FROM {secrets.SCHEMA}.contract_mast
+                WHERE contract_id = :contract_id
+            """)
+            contract = self.c.execute(contract_sql, {"contract_id": contract_id}).mappings().first()
+            if not contract:
+                return {"error": "Invalid contract_id"}, 404
 
-        c_from, c_to = contract["effective_from"], contract["effective_to"]
-        if eff_from < c_from or eff_to > c_to:
-            return {"error": "Rate effective range must fall within the contract's effective range"}, 400
+            c_from, c_to = contract["effective_from"], contract["effective_to"]
+            if eff_from < c_from or eff_to > c_to:
+                return {"error": "Rate effective range must fall within the contract's effective range"}, 400
 
-        overlap_sql = text(f"""
-            SELECT rate_id
-            FROM {secrets.SCHEMA}.rate_mast
-            WHERE contract_id = :contract_id
-              AND pri_fleet_id = :pri_fleet_id
-              AND is_active = TRUE
-              AND (
-                    (:eff_from BETWEEN effective_from AND effective_to)
-                    OR (:eff_to BETWEEN effective_from AND effective_to)
-                    OR (effective_from BETWEEN :eff_from AND :eff_to)
-                    OR (effective_to BETWEEN :eff_from AND :eff_to)
-                  )
-        """)
-        overlap = self.c.execute(overlap_sql, {
-            "contract_id": contract_id,
-            "pri_fleet_id": pri_fleet_id,
-            "eff_from": eff_from,
-            "eff_to": eff_to,
-        }).mappings().first()
+        if contract_id and pri_fleet_id:
+            overlap_sql = text(f"""
+                SELECT rate_id
+                FROM {secrets.SCHEMA}.rate_mast
+                WHERE contract_id = :contract_id
+                AND pri_fleet_id = :pri_fleet_id
+                AND is_active = TRUE
+                AND (
+                        (:eff_from BETWEEN effective_from AND effective_to)
+                        OR (:eff_to BETWEEN effective_from AND effective_to)
+                        OR (effective_from BETWEEN :eff_from AND :eff_to)
+                        OR (effective_to BETWEEN :eff_from AND :eff_to)
+                    )
+            """)
+            overlap = self.c.execute(overlap_sql, {
+                "contract_id": contract_id,
+                "pri_fleet_id": pri_fleet_id,
+                "eff_from": eff_from,
+                "eff_to": eff_to,
+            }).mappings().first()
+            if overlap:
+                return {"error": "Overlapping active rate already exists for this contract and fleet."}, 409
 
-        if overlap:
-            return {"error": "Overlapping active rate already exists for this contract and fleet."}, 409
-
-        duplicate_sql = text(f"""
-            SELECT rate_id
-            FROM {secrets.SCHEMA}.rate_mast
-            WHERE contract_id = :contract_id
-              AND pri_fleet_id = :pri_fleet_id
-              AND payload_capacity_min = :cap_min
-              AND payload_capacity_max = :cap_max
-              AND effective_from = :eff_from
-              AND effective_to = :eff_to
-              AND is_active = TRUE
-        """)
-        duplicate = self.c.execute(duplicate_sql, {
-            "contract_id": contract_id,
-            "pri_fleet_id": pri_fleet_id,
-            "cap_min": cap_min,
-            "cap_max": cap_max,
-            "eff_from": eff_from,
-            "eff_to": eff_to
-        }).mappings().first()
+        if contract_id and pri_fleet_id:
+            duplicate_sql = text(f"""
+                SELECT rate_id
+                FROM {secrets.SCHEMA}.rate_mast
+                WHERE contract_id = :contract_id
+                AND pri_fleet_id = :pri_fleet_id
+                AND payload_capacity_min = :cap_min
+                AND payload_capacity_max = :cap_max
+                AND effective_from = :eff_from
+                AND effective_to = :eff_to
+                AND is_active = TRUE
+            """)
+            duplicate = self.c.execute(duplicate_sql, {
+                "contract_id": contract_id,
+                "pri_fleet_id": pri_fleet_id,
+                "cap_min": cap_min,
+                "cap_max": cap_max,
+                "eff_from": eff_from,
+                "eff_to": eff_to
+            }).mappings().first()
+        else:
+            duplicate = None
 
         if duplicate:
             payload["is_active"] = False
@@ -113,31 +118,37 @@ class RateService:
             doc_id = payload_res.get("body", {}).get("result", {}).get("doc_id", [None])[0]
         payload["doc_id"] = doc_id
 
+        columns = [
+            "contract_id", "pri_fleet_id",
+            "payload_capacity_min", "payload_capacity_max",
+            "trip_rate", "trip_rate_route_id", "per_km_rate",
+            "min_guarantee_km", "mg_amount", "waiting_charge_per_hour",
+            "effective_from", "effective_to", "is_active",
+            "updated_by", "doc_id", "name"
+        ]
+
+        insertable_cols = [c for c in columns if c in payload and payload[c] is not None]
+        col_list = ", ".join(insertable_cols)
+        val_list = ", ".join([f":{c}" for c in insertable_cols])
+
         sql = text(f"""
             INSERT INTO {secrets.SCHEMA}.rate_mast (
-                contract_id, pri_fleet_id,
-                payload_capacity_min, payload_capacity_max,
-                trip_rate, trip_rate_route_id, per_km_rate,
-                min_guarantee_km, mg_amount, waiting_charge_per_hour,
-                effective_from, effective_to, is_active,
-                updated_by, doc_id, name
-            )
-            VALUES (
-                :contract_id, :pri_fleet_id,
-                :payload_capacity_min, :payload_capacity_max,
-                :trip_rate, :trip_rate_route_id, :per_km_rate,
-                :min_guarantee_km, :mg_amount, :waiting_charge_per_hour,
-                :effective_from, :effective_to, :is_active,
-                :updated_by, :doc_id, :name
+                {col_list}
+            ) VALUES (
+                {val_list}
             )
             RETURNING rate_id, contract_id, pri_fleet_id, is_active,
-                      effective_from::varchar, effective_to::varchar, created_at::varchar
+                    effective_from::varchar, effective_to::varchar, created_at::varchar
         """)
 
+        # --- Execute safely ---
         try:
             row = self.c.execute(sql, payload).mappings().first()
             self.c.commit()
+
             new_id = row["rate_id"]
+
+            # --- Trigger approval ---
             approval_svc = ApprovalService(self.c, self.owner_user_id)
             approval_svc.raise_approval(
                 entity_type="rate",
@@ -145,14 +156,13 @@ class RateService:
                 action_type="create",
                 payload_json=payload,
                 approver_id=None
-            )            
+            )
             return {snake_to_camel_case(k): v for k, v in row.items()}, 200
         except IntegrityError as e:
             self.c.rollback()
             if "uniq_contract_fleet_active" in str(e.orig):
                 return {"error": "Active rate already exists for this fleet and contract"}, 409
             raise 
-    
     # def update(self, payload):
     #     rate_id = payload.get("rate_id")
     #     if not rate_id:

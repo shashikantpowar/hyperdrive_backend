@@ -15,7 +15,6 @@ class ApprovalService:
         self.c = conn
         self.owner_user_id = owner_user_id
 
-
     def raise_approval(
         self,
         entity_type: str,
@@ -26,12 +25,11 @@ class ApprovalService:
         approver_id: int | None = None
     ):
 
-
         existing_group_q = text(f"""
             SELECT approval_group_id 
             FROM {secrets.SCHEMA}.approval_queue
             WHERE entity_type = :et AND entity_id = :eid
-              AND status = 'pending'
+            AND status = 'pending'
             LIMIT 1
         """)
         row = self.c.execute(existing_group_q, {"et": entity_type, "eid": entity_id}).mappings().first()
@@ -43,31 +41,44 @@ class ApprovalService:
             group_id_q = text(f"SELECT COALESCE(MAX(approval_group_id), 0) + 1 FROM {secrets.SCHEMA}.approval_queue")
             group_id = self.c.execute(group_id_q).scalar() or 1
 
-        # 2️⃣ Insert the new sub-approval row
+        if action_type.lower() == "create":
+            current_data_json = {}
+        else:
+            current_data_json = self.get_current_data(entity_type, entity_id) or {}
+
+        diff_json = diff_json or {}
+        payload_json = payload_json or {}
+
         ins = text(f"""
             INSERT INTO {secrets.SCHEMA}.approval_queue (
                 entity_type, entity_id, action_type,
-                payload_json, diff_json, approver_id,
-                requester_id, status, approval_group_id, created_at, updated_at
-            ) VALUES (
-                :et, :eid, :act, :payload, :diff,
-                :approver, :requester, 'pending', :gid, NOW(), NOW()
+                payload_json, current_data_json, diff_json,
+                approver_id, requester_id, status,
+                approval_group_id, created_at, updated_at
+            )
+            VALUES (
+                :et, :eid, :act,
+                :payload, :current_data, :diff,
+                :approver, :requester, 'pending',
+                :gid, NOW(), NOW()
             )
         """)
+
         self.c.execute(ins, {
             "et": entity_type,
             "eid": entity_id,
             "act": action_type,
             "payload": json.dumps(payload_json),
-            "diff": json.dumps(diff_json or {}),
+            "current_data": json.dumps(current_data_json),
+            "diff": json.dumps(diff_json),
             "approver": approver_id,
             "requester": self.owner_user_id,
             "gid": group_id
         })
+
         self.c.commit()
         print(f"✅ Raised approval for {entity_type} {entity_id}, group {group_id}")
         return group_id
-
     def apply_diff(self, approval_row):
         table_map = {
             "contract": "contract_mast",
@@ -236,9 +247,9 @@ class ApprovalService:
     def lists(self, params, limit: int = 10, offset: int = 0, search: str = "") -> Dict[str, Any]:
         """
         Returns grouped approvals with consistent `original`/`updated` structure,
-        vendor names, and pagination + filters.
+        vendor names, and pagination + filters. Each group includes root-level
+        `entityType` and `actionType` so the UI can show different UIs.
         """
-
         where = ["1 = 1"]
         sort_by = params.get("sort_by")
         sort_order = params.get("sort_order")
@@ -247,14 +258,12 @@ class ApprovalService:
         vendor_id = params.get("vendor_id")
         freight_method = params.get("freight_method")
         dc_city = params.get("dc_city")
-        group_mode = True  # always grouped for UI
+        group_mode = True
 
-        # --- Sorting ---
         if (sort_by and not sort_order) or (sort_order and not sort_by):
             raise ValueError("Both sort_by and sort_order must be provided together")
         order_sql = f"{camel_to_snake_case(sort_by)} {sort_order}" if sort_by and sort_order else "created_at DESC"
 
-        # --- Filters ---
         if entity_type:
             where.append("entity_type = :entity_type")
             params["entity_type"] = entity_type
@@ -298,8 +307,8 @@ class ApprovalService:
         grouped = {}
 
         for r in rows:
-            entity_type = r["entity_type"]
-            entity_id = r["entity_id"]
+            e_type = r["entity_type"]
+            e_id = r["entity_id"]
             diff_data = r["diff_json"] or {}
             payload_data = r["payload_json"] or {}
             current_data = r["current_data_json"] or {}
@@ -316,20 +325,32 @@ class ApprovalService:
                     vendor_cache[vendor_id_val] = vendor_row["sup_name"] if vendor_row else None
                 vendor_name = vendor_cache[vendor_id_val]
 
+            # Build original / updated in camelCase
             original = {}
             updated = {}
 
             if r["action_type"] == "create":
-                updated = {snake_to_camel_case(k): v for k, v in payload_data.items()}
+                # For create: no original, updated = full payload
+                updated = {snake_to_camel_case(k): v for k, v in (payload_data.items())}
+                original = {}
             elif r["action_type"] == "update":
+                # For update: use diff_json for field-level old/new values
                 for key, val in diff_data.items():
                     original[snake_to_camel_case(key)] = val.get("old")
                     updated[snake_to_camel_case(key)] = val.get("new")
+                # Ensure any payload keys not in diff are also shown in updated (if present)
+                for k, v in payload_data.items():
+                    ck = snake_to_camel_case(k)
+                    if ck not in updated:
+                        updated[ck] = v
+            else:
+                updated = {snake_to_camel_case(k): v for k, v in (payload_data.items())}
+                original = {snake_to_camel_case(k): v for k, v in (current_data.items())}
 
             sub_record = {
                 "approvalId": r["approval_id"],
-                "entityType": entity_type,
-                "entityId": entity_id,
+                "entityType": e_type,
+                "entityId": e_id,
                 "actionType": r["action_type"],
                 "status": r["status"],
                 "createdAt": r["created_at"],
@@ -338,33 +359,47 @@ class ApprovalService:
                 "updated": updated
             }
 
-            group_key = (entity_type, entity_id)
-            # approval_group_id = f"{entity_type}_{entity_id}"
+            group_key = (e_type, e_id)
 
             if group_key not in grouped:
                 grouped[group_key] = {
                     "approvalGroupId": approval_group_id,
-                    "entityType": entity_type,
-                    "entityId": entity_id,
+                    "entityType": e_type,
+                    "entityId": e_id,
                     "vendorId": vendor_id_val,
                     "vendorName": vendor_name,
                     "contractName": payload_data.get("contract_name") or current_data.get("contract_name"),
                     "freightMethod": payload_data.get("freight_method") or current_data.get("freight_method"),
                     "dcCity": payload_data.get("dc_city") or current_data.get("dc_city"),
-                    "records": []
+                    "records": [],
+                    "_action_types": set()
                 }
 
             grouped[group_key]["records"].append(sub_record)
+            grouped[group_key]["_action_types"].add(r["action_type"])
 
-        approval_list = list(grouped.values()) if group_mode else list(grouped.values())
+        approval_list = []
+        for g in grouped.values():
+            action_types = g.pop("_action_types", set())
+            if not action_types:
+                root_action = None
+            elif len(action_types) == 1:
+                root_action = next(iter(action_types))
+            else:
+                # multiple action types — give array so UI can decide
+                root_action = sorted(list(action_types))
+            g["actionType"] = root_action
+            # add recordCount to help UI quickly show counts
+            g["recordCount"] = len(g["records"])
+            approval_list.append(g)
 
         result = {
             "approvalList": approval_list,
             "count": int(total)
         }
         return result, "success", 200
-    
-    
+
+        
     # def lists(self, params, limit: int = 10, offset: int = 0, search: str = "") -> Dict[str, Any]:
     #     """
     #     Returns grouped approvals.
