@@ -64,6 +64,7 @@ class ApprovalService:
                 :gid, NOW(), NOW()
             )
         """)
+        print(current_data_json, "JSSS")
 
         self.c.execute(ins, {
             "et": entity_type,
@@ -237,8 +238,8 @@ class ApprovalService:
         if et == "contract":
             q = text(f"""
                 SELECT contract_id, contract_name, vendor_id, freight_method, contract_details,
-                       dc_city, effective_from, effective_to, is_active, doc_id,
-                       approval_date, created_at, updated_at
+                       dc_city, effective_from::varchar, effective_to::varchar, is_active, doc_id,
+                       approval_date::varchar, created_at::varchar, updated_at::varchar
                 FROM {secrets.SCHEMA}.contract_mast
                 WHERE contract_id = :id
             """)
@@ -257,10 +258,10 @@ class ApprovalService:
         if et == "rate":
             q = text(f"""
                 SELECT r.rate_id, r.contract_id, r.pri_fleet_id,
-                       r.payload_capacity_min, r.payload_capacity_max,
-                       r.trip_rate, r.per_km_rate, r.min_guarantee_km, r.mg_amount, r.waiting_charge_per_hour,
-                       r.effective_from, r.effective_to, r.is_active, r.doc_id, r.name,
-                       r.created_at, r.updated_at
+                       r.payload_capacity_min::float, r.payload_capacity_max::float,
+                       r.trip_rate::float, r.per_km_rate::float, r.min_guarantee_km, r.mg_amount, r.waiting_charge_per_hour::float,
+                       r.effective_from::varchar, r.effective_to::varchar, r.is_active, r.doc_id, r.name,
+                       r.created_at::varchar, r.updated_at::varchar
                 FROM {secrets.SCHEMA}.rate_mast r
                 WHERE r.rate_id = :id
             """)
@@ -271,8 +272,8 @@ class ApprovalService:
             if enrich and snap.get("contract_id"):
                 cq = text(f"""
                     SELECT vendor_id, freight_method, dc_city,
-                           effective_from AS contract_effective_from,
-                           effective_to   AS contract_effective_to
+                           effective_from::varchar AS contract_effective_from,
+                           effective_to::varchar   AS contract_effective_to
                     FROM {secrets.SCHEMA}.contract_mast
                     WHERE contract_id = :cid
                 """)
@@ -295,9 +296,9 @@ class ApprovalService:
 
         if et == "route":
             q = text(f"""
-                SELECT route_id, route_name, est_km, est_time, toll_cost, frequency,
-                       effective_from, effective_to, is_active, source_loc, sink_dest,
-                       created_at, updated_at
+                SELECT route_id, route_name, est_km::float, est_time, toll_cost::float, frequency,
+                       effective_from::varchar, effective_to::varchar, is_active, source_loc, sink_dest,
+                       created_at::varchar, updated_at::varchar
                 FROM {secrets.SCHEMA}.route_mast
                 WHERE route_id = :id
             """)
@@ -319,11 +320,11 @@ class ApprovalService:
         if et == "fleet":
             q = text(f"""
                 SELECT fleet_id, vehicle_num, vendor_id, vehicle_type,
-                       payload_wt, payload_vol, length_ft, width_ft, height_ft, volume_cft,
-                       km_type, gps_provider, gps_device_number, is_gps_enabled,
+                       payload_wt::float, payload_vol::float, length_ft::float, width_ft::float, height_ft::float, 
+                        volume_cft::float, km_type, gps_provider, gps_device_number, is_gps_enabled,
                        rc_doc_id, vehicle_category_description, maker_description, maker_model,
-                       permit_number, permit_valid_upto, pucc_upto, insurance_upto, vehicle_category,
-                       created_at, updated_at
+                       permit_number, permit_valid_upto::varchar, pucc_upto::varchar, insurance_upto::varchar, vehicle_category,
+                       created_at::varchar, updated_at::varchar
                 FROM {secrets.SCHEMA}.fleet_mast
                 WHERE fleet_id = :id
             """)
@@ -341,6 +342,38 @@ class ApprovalService:
 
         return {}
 
+    def _enrich_names_in_blocks(self, original: dict, updated: dict):
+
+        if "vendorId" in original:
+            try:
+                vn = self._get_vendor_name(int(original["vendorId"])) if original["vendorId"] is not None else None
+                if vn is not None:
+                    original["vendorName"] = vn
+            except Exception:
+                pass
+        if "vendorId" in updated:
+            try:
+                vn = self._get_vendor_name(int(updated["vendorId"])) if updated["vendorId"] is not None else None
+                if vn is not None:
+                    updated["vendorName"] = vn
+            except Exception:
+                pass
+
+        if "contractId" in original:
+            try:
+                cn = self._get_contract_name(int(original["contractId"])) if original["contractId"] is not None else None
+                if cn is not None:
+                    original["contractName"] = cn
+            except Exception:
+                pass
+        if "contractId" in updated:
+            try:
+                cn = self._get_contract_name(int(updated["contractId"])) if updated["contractId"] is not None else None
+                if cn is not None:
+                    updated["contractName"] = cn
+            except Exception:
+                pass
+
     def lists(self, params: dict | None = None, limit: int = 10, offset: int = 0, search: str = ""):
         """
         Return each approval row in the exact 'previous good' shape:
@@ -349,14 +382,14 @@ class ApprovalService:
         - rate:     rateId, contractId, freightMethod
         - route:    routeId, routeName
         - fleet:    fleetId, vehicleNum
-        - original / updated per your earlier logic
-        Removes any keys with None to avoid nulls in JSON.
+        - original / updated like earlier (create => full payload; update => only diffs)
+        - Adds vendorName when we can resolve it.
+        - Prunes None values to avoid nulls in JSON.
         """
         params = params or {}
         where = ["1 = 1"]
         qparams: Dict[str, Any] = {}
 
-        # -------- Filters (exactly as you asked) --------
         if params.get("entity_type") or params.get("entityType"):
             where.append("entity_type = :entity_type")
             qparams["entity_type"] = params.get("entity_type") or params.get("entityType")
@@ -393,7 +426,6 @@ class ApprovalService:
 
         where_sql = " AND ".join(where)
 
-        # -------- Sorting --------
         sort_by    = (params.get("sort_by") or params.get("sortBy") or "").strip()
         sort_order = (params.get("sort_order") or params.get("sortOrder") or "").strip().upper()
         if sort_order not in ("ASC", "DESC"):
@@ -409,8 +441,6 @@ class ApprovalService:
             order_sql = "created_at DESC"
 
         # -------- Pagination --------
-        # If the caller uses page / pageSize (as in your handler), compute SQL offset here if desired.
-        # We accept explicit limit/offset as arguments, so just pass them through.
         qparams.update({"limit": limit, "offset": offset})
 
         # -------- Count --------
@@ -420,7 +450,6 @@ class ApprovalService:
         """)
         total = int(self.c.execute(count_q, qparams).scalar() or 0)
 
-        # -------- Page rows --------
         page_q = text(f"""
             SELECT id AS approval_id, entity_type, entity_id, action_type,
                 status, created_at::varchar, updated_at::varchar,
@@ -442,6 +471,22 @@ class ApprovalService:
                 return [_prune_nones(v) for v in obj if v is not None]
             return obj
 
+        # cache contract_id -> vendor_id to minimize round-trips
+        contract_vendor_cache: Dict[int, int | None] = {}
+
+        def _get_contract_vendor_id_cached(contract_id: int | None) -> int | None:
+            if contract_id is None:
+                return None
+            if contract_id in contract_vendor_cache:
+                return contract_vendor_cache[contract_id]
+            row = self.c.execute(
+                text(f"SELECT vendor_id FROM {secrets.SCHEMA}.contract_mast WHERE contract_id = :cid"),
+                {"cid": int(contract_id)}
+            ).mappings().first()
+            vid = row["vendor_id"] if row else None
+            contract_vendor_cache[contract_id] = vid
+            return vid
+
         approvals: List[Dict[str, Any]] = []
 
         for r in rows:
@@ -452,7 +497,7 @@ class ApprovalService:
             pay  = r["payload_json"] or {}
             diff = r["diff_json"] or {}
 
-            # ---------- Base record: ALWAYS include approvalId & core meta ----------
+            # ---------- base record (keep previous-good shape & include approvalId) ----------
             record: Dict[str, Any] = {
                 "approvalId": r["approval_id"],
                 "entityType": et,
@@ -463,25 +508,30 @@ class ApprovalService:
                 "updatedAt":  r["updated_at"],
             }
 
-            # ---------- Entity-specific projection (match your previous response) ----------
+            # ---------- entity-specific projection ----------
+            vendor_id_for_name: int | None = None
+
             if et == "contract":
                 record["contractId"]   = eid
                 record["contractName"] = pay.get("contract_name") or cur.get("contract_name")
                 record["freightMethod"]= pay.get("freight_method") or cur.get("freight_method")
+                vendor_id_for_name = pay.get("vendor_id") or cur.get("vendor_id")
 
             elif et == "rate":
-                record["rateId"]       = eid
-                # ensure no null: prefer payload, then current
+                record["rateId"] = eid
                 cid = pay.get("contract_id") or cur.get("contract_id")
                 if cid is not None:
                     record["contractId"] = cid
-                # some schemas keep freight method at contract level; still attempt to surface if present
+                # try resolve vendor via direct vendor_id; fallback via contract.vendor_id
+                vendor_id_for_name = (
+                    pay.get("vendor_id") or cur.get("vendor_id") or _get_contract_vendor_id_cached(cid)
+                )
                 fm = pay.get("freight_method") or cur.get("freight_method")
                 if fm is not None:
                     record["freightMethod"] = fm
 
             elif et == "route":
-                record["routeId"]   = eid
+                record["routeId"] = eid
                 rn = cur.get("route_name") or pay.get("route_name")
                 if rn is not None:
                     record["routeName"] = rn
@@ -491,38 +541,47 @@ class ApprovalService:
                 vn = cur.get("vehicle_num") or pay.get("vehicle_num")
                 if vn is not None:
                     record["vehicleNum"] = vn
+                vendor_id_for_name = pay.get("vendor_id") or cur.get("vendor_id")
 
-            # ---------- original / updated exactly like your earlier code ----------
+            if vendor_id_for_name is not None:
+                vname = self._get_vendor_name(vendor_id_for_name)
+                if vname is not None:
+                    record["vendorName"] = vname
+
             original: Dict[str, Any] = {}
             updated:  Dict[str, Any] = {}
 
             if act == "create":
                 original = {}
-                updated  = _camelize_map(pay)  # all payload, camelCase
+                updated  = _camelize_map(pay)
+                self._enrich_names_in_blocks(original, updated)
+
             elif act == "update":
-                # only changed keys from diff_json (camelCase)
+                original = {}
+                updated  = {}
                 for k, ch in diff.items():
                     ck = snake_to_camel_case(k)
                     original[ck] = ch.get("old")
                     updated[ck]  = ch.get("new")
+
+                self._enrich_names_in_blocks(original, updated)
+
             else:
-                # rare/fallback case: compute minimal diffs between cur & pay
                 keys = set(pay.keys()) | set(cur.keys())
                 for k in keys:
                     if cur.get(k) != pay.get(k):
                         ck = snake_to_camel_case(k)
                         original[ck] = cur.get(k)
                         updated[ck]  = pay.get(k)
-
+                self._enrich_names_in_blocks(original, updated)
             record["original"] = _prune_nones(original)
             record["updated"]  = _prune_nones(updated)
-
             record = _prune_nones(record)
 
             approvals.append(record)
 
         return {"approvalList": approvals, "count": total}, "success", 200
-
+    
     # def lists(self, requester_id: Optional[int] = None, status: Optional[str] = None):
     #     """
     #     Returns a formatted list of approvals with 'original' and 'updated' blocks.
@@ -625,8 +684,8 @@ class ApprovalService:
         if et == "contract":
             q = text(f"""
                 SELECT contract_id, contract_name, vendor_id, freight_method, contract_details,
-                       dc_city, effective_from, effective_to, is_active, doc_id,
-                       approval_date, created_at, updated_at
+                       dc_city, effective_from::varchar, effective_to::varchar, is_active, doc_id,
+                       approval_date::varchar, created_at::varchar, updated_at::varchar
                 FROM {secrets.SCHEMA}.contract_mast
                 WHERE contract_id = :id
             """)
@@ -643,10 +702,10 @@ class ApprovalService:
         elif et == "rate":
             q = text(f"""
                 SELECT r.rate_id, r.contract_id, r.pri_fleet_id,
-                       r.payload_capacity_min, r.payload_capacity_max,
-                       r.trip_rate, r.per_km_rate, r.min_guarantee_km, r.mg_amount, r.waiting_charge_per_hour,
-                       r.effective_from, r.effective_to, r.is_active, r.doc_id, r.name,
-                       r.created_at, r.updated_at
+                       r.payload_capacity_min::float, r.payload_capacity_max::float,
+                       r.trip_rate::float, r.per_km_rate::float, r.min_guarantee_km, r.mg_amount, r.waiting_charge_per_hour::float,
+                       r.effective_from::varchar, r.effective_to::varchar, r.is_active, r.doc_id, r.name,
+                       r.created_at::varchar, r.updated_at::varchar
                 FROM {secrets.SCHEMA}.rate_mast r
                 WHERE r.rate_id = :id
             """)
@@ -657,8 +716,8 @@ class ApprovalService:
             if enrich and snap.get("contract_id"):
                 cq = text(f"""
                     SELECT vendor_id, freight_method, dc_city,
-                           effective_from AS contract_effective_from,
-                           effective_to   AS contract_effective_to
+                           effective_from::varchar AS contract_effective_from,
+                           effective_to::varchar  AS contract_effective_to
                     FROM {secrets.SCHEMA}.contract_mast
                     WHERE contract_id = :cid
                 """)
@@ -679,9 +738,9 @@ class ApprovalService:
 
         elif et == "route":
             q = text(f"""
-                SELECT route_id, route_name, est_km, est_time, toll_cost, frequency,
-                       effective_from, effective_to, is_active, source_loc, sink_dest,
-                       created_at, updated_at
+                SELECT route_id, route_name, est_km::float, est_time, toll_cost::float, frequency,
+                       effective_from::varchar, effective_to::varchar, is_active, source_loc, sink_dest,
+                       created_at::varchar, updated_at::varchar
                 FROM {secrets.SCHEMA}.route_mast
                 WHERE route_id = :id
             """)
@@ -703,11 +762,11 @@ class ApprovalService:
         elif et == "fleet":
             q = text(f"""
                 SELECT fleet_id, vehicle_num, vendor_id, vehicle_type,
-                       payload_wt, payload_vol, length_ft, width_ft, height_ft, volume_cft,
+                       payload_wt::float, payload_vol::float, length_ft::float, width_ft::float, height_ft::float, volume_cft::float,
                        km_type, gps_provider, gps_device_number, is_gps_enabled,
                        rc_doc_id, vehicle_category_description, maker_description, maker_model,
-                       permit_number, permit_valid_upto, pucc_upto, insurance_upto, vehicle_category,
-                       created_at, updated_at
+                       permit_number, permit_valid_upto::varchar, pucc_upto::varchar, insurance_upto::varchar, vehicle_category,
+                       created_at::varchar, updated_at::varchar
                 FROM {secrets.SCHEMA}.fleet_mast
                 WHERE fleet_id = :id
             """)

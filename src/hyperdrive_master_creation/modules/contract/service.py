@@ -251,14 +251,15 @@ class ContractService:
             payload_json=body,
             approver_id=approver_id,
         )
+        print(approval_res, "RRREEEE")
 
         if isinstance(approval_res, tuple) and approval_res[1] != 202:
-            return approval_res
+            return approval_res, 400
         elif isinstance(approval_res, dict) and approval_res.get("status") != "pending":
-            return approval_res
+            return approval_res, 400
 
         print(f"✅ Approval raised for contract ID {contract_id}, skipping immediate DB update.")
-        return approval_res
+        return approval_res, 200
 
     # def update(self, contract_id: int, body: Dict[str, Any]) -> Dict[str, Any]:
     #     body["updated_by"] = str(self.owner_user_id)
