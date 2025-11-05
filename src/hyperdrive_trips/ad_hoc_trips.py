@@ -47,7 +47,7 @@ def get_locs(event):
 
         # FIX: Conditionally add WHERE clauses and parameters correctly
         if 'searchKey' in query_params:
-            where_clauses.append("l.loc::TEXT ILIKE :search_key_param OR l.loc_name::TEXT ILIKE :search_key_param")
+            where_clauses.append("(l.loc::TEXT ILIKE :search_key_param OR l.loc_name ILIKE :search_key_param)")
             params['search_key_param'] = f"%{query_params['searchKey']}%"
 
         where_clause_str = " AND ".join(where_clauses)
@@ -64,6 +64,7 @@ def get_locs(event):
         """) 
 
         logger.info(f"Executing location retrieval query with params: {params}")
+        logger.info(loc_sql)
 
         with postgres_c.begin() as connection:
             locs_df = pd.read_sql(loc_sql, con=connection, params=params)
