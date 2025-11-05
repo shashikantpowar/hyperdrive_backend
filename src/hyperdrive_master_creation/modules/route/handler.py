@@ -75,7 +75,7 @@ def create_route(**kwargs):
                 return error_response(
                     status_code=409,
                     error="Active route already exists for overlapping effective date range.",
-                    result=existing
+                    # details=existing
                 )
 
             service = RouteService(s, 381260)

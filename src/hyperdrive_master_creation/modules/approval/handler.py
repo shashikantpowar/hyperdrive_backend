@@ -36,22 +36,52 @@ def raise_approval(**kwargs):
 
 
 def lists(**kwargs):
-    token = kwargs.get("token_data")
-    print("🐍 File: approval/handler.py | Line: 40 | lists ~ token",token)
+    
+    token = kwargs.get("token_data") or {}
     params = (kwargs.get("params") or {})
-    limit = params.get("pageSize", 10)
-    offset = params.get("page", 0)
-    search = params.get("search", "")    
+
+    try:
+        limit  = int(params.get("pageSize", 10)) or 10
+    except Exception:
+        limit = 10
+
+    try:
+        page   = int(params.get("page", 1)) or 1
+    except Exception:
+        page = 1
+    offset = (page - 1) * limit
+
+    search       = (params.get("search") or "").strip()
+    status       = (params.get("status") or "").strip() or None   
+    entity_type  = (params.get("entityType") or "").strip() or None
+    sort_by      = (params.get("sortBy") or "").strip() or None 
+    sort_order   = (params.get("sortOrder") or "").strip().upper() or None
+
+    vendor_id        = params.get("vendorId")
+    freight_method   = (params.get("freightMethod") or "").strip() or None
+    dc_city          = (params.get("dcCity") or "").strip() or None
+
     try:
         with session_scope() as s:
-            svc = ApprovalService(s, token["employee_id"])
-            res, msg, code = svc.lists(params,limit,offset,search)
+            svc = ApprovalService(s, token.get("employee_id"))
+            res, msg, code = svc.lists(
+                params={
+                    "status": status,
+                    "entity_type": entity_type,
+                    "vendor_id": vendor_id,
+                    "freight_method": freight_method,
+                    "dc_city": dc_city,
+                    "sort_by": sort_by,
+                    "sort_order": sort_order,
+                },
+                limit=limit,
+                offset=offset,
+                search=search,
+            )
             return success_response(status_code=code, msg=msg, result=res)
     except Exception as e:
-        print("🐍 list_approvals:", e)
-        traceback.print_exc()
+        print("🐍 list_approvals error:", e)
         return error_response(status_code=500, error="Unable to fetch approvals.")
-
 
 def process(**kwargs):
     """
