@@ -8,16 +8,51 @@ from app_config.secrets import secrets
 from utils.helper import camel_to_snake_case, snake_to_camel_case
 from typing import Any, Dict, Optional, List
 from sqlalchemy.sql import text
+from datetime import date, datetime
+from decimal import Decimal
 
+
+def _json_default(o):
+    if isinstance(o, (datetime, date)):
+        return o.isoformat()
+    if isinstance(o, Decimal):
+        return float(o)
+    return str(o)
+
+def _normalize_for_json(obj):
+    if isinstance(obj, dict):
+        return {k: _normalize_for_json(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_normalize_for_json(v) for v in obj]
+    if isinstance(obj, (datetime, date)):
+        return obj.isoformat()
+    if isinstance(obj, Decimal):
+        return float(obj)
+    return obj
 
 class ApprovalNotFound(Exception):
     pass
+
+
 
 class ApprovalService:
     def __init__(self, conn, owner_user_id: int):
         self.c = conn
         self.owner_user_id = owner_user_id
 
+    def _compute_diff(old_dict: dict, new_dict: dict) -> dict:
+        """
+        Computes {field: {"old": ..., "new": ...}} only for changed keys.
+        Comparison is shallow (field by field) — extend if you need nested diffs.
+        """
+        diff = {}
+        keys = set(old_dict.keys()) | set(new_dict.keys())
+        for k in keys:
+            old = old_dict.get(k)
+            new = new_dict.get(k)
+            if old != new:
+                diff[k] = {"old": old, "new": new}
+        return diff
     def raise_approval(
         self,
         entity_type: str,
@@ -27,6 +62,80 @@ class ApprovalService:
         diff_json: dict | None = None,
         approver_id: int | None = None
     ):
+        et  = (entity_type or "").strip().lower()
+        act = (action_type or "").strip().lower()
+
+        # Normalize incoming payload/diff to be JSON-safe
+        payload_json = _normalize_for_json(payload_json or {})
+        diff_json    = _normalize_for_json(diff_json or {})
+
+        # 0) See if a pending approval already exists for the SAME trio
+        existing_pending_q = text(f"""
+            SELECT id, approval_group_id, payload_json, current_data_json
+            FROM {secrets.SCHEMA}.approval_queue
+            WHERE entity_type = :et
+              AND entity_id   = :eid
+              AND action_type = :act
+              AND status      = 'pending'
+            ORDER BY created_at
+            LIMIT 1
+        """)
+        existing = self.c.execute(existing_pending_q, {"et": et, "eid": entity_id, "act": act}).mappings().first()
+
+        if existing:
+            # A) UPDATE the same approval row: merge payloads, recompute diff vs ORIGINAL snapshot
+            approval_id   = existing["id"]
+            group_id      = existing["approval_group_id"]
+            prev_payload  = existing["payload_json"] or {}
+            base_snapshot = existing["current_data_json"] or {}
+
+            # Merge (new overrides old)
+            merged_payload = dict(prev_payload)
+            merged_payload.update(payload_json)
+
+            # Recompute diff vs the original snapshot that was captured first time
+            # For CREATE, base snapshot would be {} (that's OK)
+            recomputed_diff = self._compute_diff(base_snapshot, merged_payload)
+
+            upd = text(f"""
+                UPDATE {secrets.SCHEMA}.approval_queue
+                   SET payload_json     = :payload,
+                       diff_json        = :diff,
+                       approver_id      = :approver,
+                       requester_id     = :requester,
+                       updated_at       = NOW()
+                 WHERE id = :id
+                RETURNING approval_group_id
+            """)
+            self.c.execute(
+                upd,
+                {
+                    "payload": json.dumps(merged_payload, default=_json_default),
+                    "diff": json.dumps(recomputed_diff, default=_json_default),
+                    "approver": approver_id,
+                    "requester": self.owner_user_id,
+                    "id": approval_id,
+                },
+            )
+            self.c.commit()
+            print(f"🔁 Merged into existing approval #{approval_id} (group {group_id}) for {et} {entity_id}.")
+            return group_id or 1
+
+        # B) No existing pending: INSERT a fresh approval
+        #    For UPDATE, capture the current DB snapshot now and keep it frozen for future merges.
+        if act == "create":
+            current_data_json = {}
+        else:
+            current_data_json = self._get_current_data(et, entity_id) or {}
+        current_data_json = _normalize_for_json(current_data_json)
+
+        if act == "update":
+            computed_diff = self._compute_diff(current_data_json, payload_json)
+            if not diff_json:
+                diff_json = computed_diff
+            else:
+                diff_json = computed_diff
+
         existing_group_q = text(f"""
             SELECT approval_group_id 
             FROM {secrets.SCHEMA}.approval_queue
@@ -34,21 +143,13 @@ class ApprovalService:
               AND status = 'pending'
             LIMIT 1
         """)
-        row = self.c.execute(existing_group_q, {"et": entity_type, "eid": entity_id}).mappings().first()
+        row = self.c.execute(existing_group_q, {"et": et, "eid": entity_id}).mappings().first()
 
         if row and row["approval_group_id"]:
             group_id = row["approval_group_id"]
         else:
             group_id_q = text(f"SELECT COALESCE(MAX(approval_group_id), 0) + 1 FROM {secrets.SCHEMA}.approval_queue")
             group_id = self.c.execute(group_id_q).scalar() or 1
-
-        if (action_type or "").lower() == "create":
-            current_data_json = {}
-        else:
-            current_data_json = self._get_current_data(entity_type, entity_id) or {}
-
-        diff_json = diff_json or {}
-        payload_json = payload_json or {}
 
         ins = text(f"""
             INSERT INTO {secrets.SCHEMA}.approval_queue (
@@ -59,27 +160,90 @@ class ApprovalService:
             )
             VALUES (
                 :et, :eid, :act,
-                :payload, :current_data, :diff,
+                :payload::jsonb, :current_data::jsonb, :diff::jsonb,
                 :approver, :requester, 'pending',
                 :gid, NOW(), NOW()
             )
+            RETURNING id
         """)
-        print(current_data_json, "JSSS")
 
         self.c.execute(ins, {
-            "et": entity_type,
+            "et": et,
             "eid": entity_id,
-            "act": action_type,
-            "payload": json.dumps(payload_json),
-            "current_data": json.dumps(current_data_json),
-            "diff": json.dumps(diff_json),
+            "act": act,
+            "payload": json.dumps(payload_json, default=_json_default),
+            "current_data": json.dumps(current_data_json, default=_json_default),
+            "diff": json.dumps(diff_json, default=_json_default),
             "approver": approver_id,
             "requester": self.owner_user_id,
             "gid": group_id
         })
         self.c.commit()
-        print(f"✅ Raised approval for {entity_type} {entity_id}, group {group_id}")
+        print(f"✅ Raised new approval for {et} {entity_id}, group {group_id}")
         return group_id
+
+    # def raise_approval(
+    #     self,
+    #     entity_type: str,
+    #     entity_id: int,
+    #     action_type: str,
+    #     payload_json: dict,
+    #     diff_json: dict | None = None,
+    #     approver_id: int | None = None
+    # ):
+    #     existing_group_q = text(f"""
+    #         SELECT approval_group_id 
+    #         FROM {secrets.SCHEMA}.approval_queue
+    #         WHERE entity_type = :et AND entity_id = :eid
+    #           AND status = 'pending'
+    #         LIMIT 1
+    #     """)
+    #     row = self.c.execute(existing_group_q, {"et": entity_type, "eid": entity_id}).mappings().first()
+
+    #     if row and row["approval_group_id"]:
+    #         group_id = row["approval_group_id"]
+    #     else:
+    #         group_id_q = text(f"SELECT COALESCE(MAX(approval_group_id), 0) + 1 FROM {secrets.SCHEMA}.approval_queue")
+    #         group_id = self.c.execute(group_id_q).scalar() or 1
+
+    #     if (action_type or "").lower() == "create":
+    #         current_data_json = {}
+    #     else:
+    #         current_data_json = self._get_current_data(entity_type, entity_id) or {}
+
+    #     diff_json = diff_json or {}
+    #     payload_json = payload_json or {}
+
+    #     ins = text(f"""
+    #         INSERT INTO {secrets.SCHEMA}.approval_queue (
+    #             entity_type, entity_id, action_type,
+    #             payload_json, current_data_json, diff_json,
+    #             approver_id, requester_id, status,
+    #             approval_group_id, created_at, updated_at
+    #         )
+    #         VALUES (
+    #             :et, :eid, :act,
+    #             :payload, :current_data, :diff,
+    #             :approver, :requester, 'pending',
+    #             :gid, NOW(), NOW()
+    #         )
+    #     """)
+    #     print(current_data_json, "JSSS")
+
+    #     self.c.execute(ins, {
+    #         "et": entity_type,
+    #         "eid": entity_id,
+    #         "act": action_type,
+    #         "payload": json.dumps(payload_json),
+    #         "current_data": json.dumps(current_data_json),
+    #         "diff": json.dumps(diff_json),
+    #         "approver": approver_id,
+    #         "requester": self.owner_user_id,
+    #         "gid": group_id
+    #     })
+    #     self.c.commit()
+    #     print(f"✅ Raised approval for {entity_type} {entity_id}, group {group_id}")
+    #     return group_id
 
     def apply_diff(self, approval_row):
         table_map = {
