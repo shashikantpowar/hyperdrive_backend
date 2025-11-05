@@ -334,15 +334,12 @@ class ApprovalService:
                 updated = {snake_to_camel_case(k): v for k, v in (payload_data.items())}
                 original = {}
             elif r["action_type"] == "update":
-                # For update: use diff_json for field-level old/new values
-                for key, val in diff_data.items():
-                    original[snake_to_camel_case(key)] = val.get("old")
-                    updated[snake_to_camel_case(key)] = val.get("new")
-                # Ensure any payload keys not in diff are also shown in updated (if present)
-                for k, v in payload_data.items():
-                    ck = snake_to_camel_case(k)
-                    if ck not in updated:
-                        updated[ck] = v
+                original = {}
+                updated = {}
+                for key, val in (diff_data or {}).items():
+                    ck = snake_to_camel_case(key)
+                    original[ck] = val.get("old")
+                    updated[ck]  = val.get("new")
             else:
                 updated = {snake_to_camel_case(k): v for k, v in (payload_data.items())}
                 original = {snake_to_camel_case(k): v for k, v in (current_data.items())}
