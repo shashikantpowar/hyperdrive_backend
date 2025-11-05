@@ -280,9 +280,9 @@ class RateService:
         approver_id = payload.get("approver_id")
 
         existing_sql = text(f"""
-            SELECT rate_id, contract_id, pri_fleet_id, payload_capacity_min, payload_capacity_max,
-                   trip_rate, per_km_rate, min_guarantee_km, mg_amount, waiting_charge_per_hour,
-                   effective_from, effective_to, is_active, name
+            SELECT rate_id, contract_id, pri_fleet_id, payload_capacity_min::float, payload_capacity_max::float,
+                   trip_rate::float, per_km_rate::float, min_guarantee_km, mg_amount, waiting_charge_per_hour::float,
+                   effective_from::varchar, effective_to::varchar, is_active, name
             FROM {secrets.SCHEMA}.rate_mast
             WHERE rate_id = :rate_id
         """)
