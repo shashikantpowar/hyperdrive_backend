@@ -160,7 +160,7 @@ class ApprovalService:
             )
             VALUES (
                 :et, :eid, :act,
-                :payload::jsonb, :current_data::jsonb, :diff::jsonb,
+                :payload, :current_data, :diff,
                 :approver, :requester, 'pending',
                 :gid, NOW(), NOW()
             )

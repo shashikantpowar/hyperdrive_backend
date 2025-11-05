@@ -330,9 +330,9 @@ class FleetService:
         approver_id = payload.get("approver_id")
 
         existing_sql = text(f"""
-            SELECT fleet_id, vehicle_num, vendor_id, vehicle_type, payload_wt, payload_vol,
+            SELECT fleet_id, vehicle_num, vendor_id, vehicle_type, payload_wt::float, payload_vol::float,
                    km_type, gps_provider, gps_device_number, is_gps_enabled,
-                   manufac_year, reg_date, insurance_upto, rc_doc_id, is_active
+                   manufac_year, reg_date::varchar, insurance_upto::date, rc_doc_id, is_active
             FROM {secrets.SCHEMA}.fleet_mast
             WHERE fleet_id = :fleet_id
         """)
