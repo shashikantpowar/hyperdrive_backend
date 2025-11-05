@@ -2,7 +2,7 @@ import json
 from datetime import datetime
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, List
 
 from app_config.secrets import secrets
 from utils.helper import camel_to_snake_case, snake_to_camel_case
@@ -34,11 +34,62 @@ class ApprovalNotFound(Exception):
     pass
 
 
-
 class ApprovalService:
     def __init__(self, conn, owner_user_id: int):
         self.c = conn
         self.owner_user_id = owner_user_id
+
+    def _fetch_loc_names(self, loc_ids: List[int]) -> Dict[int, str]:
+        """Batch fetch loc_name for given loc IDs."""
+        if not loc_ids:
+            return {}
+        sql = text(f"""
+            SELECT loc, loc_name
+            FROM {secrets.MASTER_SCHEMA}.loc
+            WHERE loc = ANY(:ids)
+        """)
+        rows = self.c.execute(sql, {"ids": list({int(x) for x in loc_ids})}).mappings().all()
+        return {int(r["loc"]): r["loc_name"] for r in rows}
+
+    def _normalize_stop(self, s: dict, name_map: Dict[int, str]) -> dict:
+        """
+        Accept a stop in either snake or camel keys and return camelCase + locName.
+        Input keys supported:
+        - loc
+        - sequence_order / sequenceOrder
+        - distance_prev / distancePrev
+        - time_prev / timePrev
+        - loc_name / locName  (optional; will be filled if missing)
+        """
+        if not isinstance(s, dict):
+            return {}
+        loc = s.get("loc")
+        seq = s.get("sequenceOrder", s.get("sequence_order"))
+        dist = s.get("distancePrev", s.get("distance_prev"))
+        tprev = s.get("timePrev", s.get("time_prev"))
+        loc_name = (
+            s.get("locName") or
+            s.get("loc_name") or
+            (name_map.get(int(loc)) if loc is not None else None)
+        )
+
+        out = {
+            "loc": loc,
+            "sequenceOrder": seq,
+            "distancePrev": dist,
+            "timePrev": tprev,
+        }
+        if loc_name is not None:
+            out["locName"] = loc_name
+        return out
+
+    def _normalize_stops_with_names(self, stops: list) -> list:
+        """Normalize a list of stops (snake/camel) and inject locName."""
+        if not isinstance(stops, list):
+            return []
+        loc_ids = [s.get("loc") for s in stops if isinstance(s, dict) and s.get("loc") is not None]
+        name_map = self._fetch_loc_names([int(x) for x in loc_ids])
+        return [self._normalize_stop(s, name_map) for s in stops if isinstance(s, dict)]
 
     def _compute_diff(old_dict: dict, new_dict: dict) -> dict:
         """
@@ -713,7 +764,9 @@ class ApprovalService:
                     record["vendorName"] = vname
 
             original: Dict[str, Any] = {}
+            print("🐍 File: approval/service.py | Line: 716 | _get_contract_vendor_id_cached ~ original",original)
             updated:  Dict[str, Any] = {}
+            print("🐍 File: approval/service.py | Line: 718 | _get_contract_vendor_id_cached ~ updated",updated)
 
             if act == "create":
                 original = {}
@@ -738,6 +791,11 @@ class ApprovalService:
                         original[ck] = cur.get(k)
                         updated[ck]  = pay.get(k)
                 self._enrich_names_in_blocks(original, updated)
+            if et == "route":
+                if "stops" in original and isinstance(original["stops"], list):
+                    original["stops"] = self._normalize_stops_with_names(original["stops"])
+                if "stops" in updated and isinstance(updated["stops"], list):
+                    updated["stops"] = self._normalize_stops_with_names(updated["stops"])                
             record["original"] = _prune_nones(original)
             record["updated"]  = _prune_nones(updated)
             record = _prune_nones(record)
