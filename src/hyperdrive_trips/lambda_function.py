@@ -177,15 +177,15 @@ def main(event, context):
             req_type = payload.get('type')
             if req_type == 'route':
                 validate(event=payload, schema=schemas.MARK_NON_OPS_ROUTE)
-                return get_trips.mark_non_ops_route(event)
+                return get_trips.mark_non_ops_route(event, token_data=token_data)
             else:
                 validate(event=payload, schema=schemas.MARK_NON_OPS_TRIP)
-                return get_trips.mark_non_ops_trip(event)
+                return get_trips.mark_non_ops_trip(event, token_data=token_data)
 
         if raw_path == '/v1/trips/assign_vehicle':
             payload = get_payload(event)
             validate(event=payload, schema=schemas.ASSIGN_VEHICLE)
-            return get_trips.assign_vehicle(event)
+            return get_trips.assign_vehicle(event, token_data=token_data)
 
         if raw_path == '/v1/update_s3_key':
             payload = get_payload(event)

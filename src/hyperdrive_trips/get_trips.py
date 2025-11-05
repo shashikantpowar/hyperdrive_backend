@@ -579,6 +579,27 @@ def mark_non_ops_route(event, token_data=None, _allowed_locations=None):
             is_active = EXCLUDED.is_active
         """)
 
+        if _allowed_locations is not None:
+                    # This query now correctly checks if the trip contains any stops
+                    # that match the user's list of allowed locations.
+                    auth_sql = text(f"""
+                        SELECT 1
+                        FROM {HYPERDRIVE_SCHEMA}.trip t
+                        JOIN {HYPERDRIVE_SCHEMA}.store_sequence_mast ssm ON t.route_id = ssm.route_id
+                        WHERE t.trip_id = :trip_id
+                        AND ssm.loc = ANY(:allowed_locations)
+                    """)
+
+                    with postgres_c.begin() as connection:
+                        # Pass the Python list directly; ANY() knows how to handle it.
+                        auth_result = connection.execute(
+                            auth_sql,
+                            {'trip_id': trip_id, 'allowed_locations': _allowed_locations}
+                        ).fetchone()
+
+                        if not auth_result:
+                            return _error_response("Forbidden: You do not have permission to modify this trip.", 403)
+
         with postgres_c.begin() as connection:
             connection.execute(
                 insert_sql,
@@ -607,8 +628,8 @@ def mark_non_ops_route(event, token_data=None, _allowed_locations=None):
         logger.error(f"Error marking non-ops: {str(e)}")
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
 
-
-def assign_vehicle(event):
+@require_scope_for_any_location(WRITE_TRIP)
+def assign_vehicle(event, token_data=None, _allowed_locations=None):
     """
     Assigns vehicle_id and a corresponding rate_id to a trip.
     """
@@ -620,6 +641,27 @@ def assign_vehicle(event):
 
         if not trip_id or not vehicle_id:
             return _error_response("Required parameters 'tripId' and 'vehicleId' are missing.", 400)
+
+        if _allowed_locations is not None:
+                    # This query now correctly checks if the trip contains any stops
+                    # that match the user's list of allowed locations.
+                    auth_sql = text(f"""
+                        SELECT 1
+                        FROM {HYPERDRIVE_SCHEMA}.trip t
+                        JOIN {HYPERDRIVE_SCHEMA}.store_sequence_mast ssm ON t.route_id = ssm.route_id
+                        WHERE t.trip_id = :trip_id
+                        AND ssm.loc = ANY(:allowed_locations)
+                    """)
+
+                    with postgres_c.begin() as connection:
+                        # Pass the Python list directly; ANY() knows how to handle it.
+                        auth_result = connection.execute(
+                            auth_sql,
+                            {'trip_id': trip_id, 'allowed_locations': _allowed_locations}
+                        ).fetchone()
+
+                        if not auth_result:
+                            return _error_response("Forbidden: You do not have permission to modify this trip.", 403)
 
         active_statuses = ('R2D', 'InTransit', 'Assigned')
 
