@@ -221,18 +221,112 @@ def format_duration(minutes: float) -> str:
     else:
         return f"{mins}m"
 
+
+def _get_latlong_for_loc(s, loc_id: int) -> tuple[float, float]:
+    """
+    Adjust column names if your master table differs.
+    """
+    q = text(f"""
+        SELECT
+            latitude  AS lat,
+            longitude AS lon
+        FROM {secrets.MASTER_SCHEMA}.loc
+        WHERE loc = :loc
+        LIMIT 1
+    """)
+    row = s.execute(q, {"loc": loc_id}).mappings().first()
+    if not row:
+        raise ValueError(f"Unknown loc {loc_id} (missing coordinates)")
+    return float(row["lat"]), float(row["lon"])
+
+def _fetch_google_distance(from_lat: float, from_lon: float, to_lat: float, to_lon: float) -> tuple[float, int, dict]:
+    """
+    Calls Google Directions API and returns (distance_km, duration_min, raw_json).
+    """
+    api_key = secrets.GOOGLE_MAPS_API_KEY
+
+    url = "https://maps.googleapis.com/maps/api/directions/json"
+    params = {
+        "origin": f"{from_lat},{from_lon}",
+        "destination": f"{to_lat},{to_lon}",
+        "mode": "driving",
+        "key": api_key,
+    }
+    resp = requests.get(url, params=params, timeout=15)
+    resp.raise_for_status()
+    data = resp.json()
+
+    if data.get("status") != "OK" or not data.get("routes"):
+        raise RuntimeError(f"Google Directions error: {data.get('status')}: {data.get('error_message')}")
+
+    leg = data["routes"][0]["legs"][0]
+    meters  = leg["distance"]["value"]
+    seconds = leg["duration"]["value"]
+    km = round(meters / 1000.0, 2)
+    minutes = round(seconds / 60.0)
+
+    return km, minutes, data
+
+
+def _get_or_fetch_distance(s, from_loc: int, to_loc: int) -> tuple[float, int]:
+
+    sel = text(f"""
+        SELECT distance_google AS distance_km, duration_google AS duration_min
+        FROM {secrets.SCHEMA}.distance_matrix
+        WHERE from_loc = :from_loc AND to_loc = :to_loc
+        LIMIT 1
+    """)
+    row = s.execute(sel, {"from_loc": from_loc, "to_loc": to_loc}).mappings().first()
+    if row and row.get("distance_km") is not None:
+        return float(row["distance_km"]), int(row["duration_min"] or 0)
+
+    from_lat, from_lon = _get_latlong_for_loc(s, from_loc)
+    to_lat, to_lon     = _get_latlong_for_loc(s, to_loc)
+
+    distance_km, duration_min, raw_json = _fetch_google_distance(from_lat, from_lon, to_lat, to_lon)
+
+    upsert = text(f"""
+        INSERT INTO {secrets.SCHEMA}.distance_matrix
+            (from_loc, to_loc, distance_google, duration_google, updated_at, from_lat, from_long, to_lat, to_long)
+        VALUES
+            (:from_loc, :to_loc, :distance_km, :duration_min, NOW())
+        ON CONFLICT (from_loc, to_loc)
+        DO UPDATE SET
+            distance_google = EXCLUDED.distance_google,
+            duration_google = EXCLUDED.duration_google,
+            from_lat        = EXCLUDED.from_lat,
+            from_long       = EXCLUDED.from_long,
+            to_lat          = EXCLUDED.to_lat
+            to_long          = EXCLUDED.to_long
+            updated_at      = NOW()
+    """)
+    s.execute(upsert, {
+        "from_loc": from_loc,
+        "to_loc": to_loc,
+        "distance_km": distance_km,
+        "duration_min": duration_min,
+        "from_lat": from_lat,
+        "from_long": from_lon,
+        "to_lat": to_lat,
+        "to_long": to_lon,
+    })
+
+    return distance_km, duration_min
+
+
 @require_scope([VIEW_ROUTE, WRITE_ROUTE, APPROVE_ROUTE])
 def calculate_route_estimates(**kwargs):
     """
-    Expected body:
+    Body:
     {
         "stops": [1594, 1601, 1108]
     }
 
-    Returns:
+    Response:
     {
         "estimatedKm": 94.2,
         "estimatedTime": 120,
+        "formattedEstimatedTime": "2h",
         "stops": [
             {"loc": "1594", "distancePrev": 0, "timePrev": 0},
             {"loc": "1601", "distancePrev": 35.8, "timePrev": 45},
@@ -240,10 +334,9 @@ def calculate_route_estimates(**kwargs):
         ]
     }
     """
-
     try:
-        body = kwargs.get("payload", {})
-        stops = body.get("stops", [])
+        body = kwargs.get("payload", {}) or {}
+        stops = body.get("stops", []) or []
         if not stops or len(stops) < 2:
             return error_response(status_code=400, error="At least two stops are required")
 
@@ -252,42 +345,37 @@ def calculate_route_estimates(**kwargs):
         stop_results = []
 
         with session_scope() as s:
-            for i in range(len(stops)):
+            for i, loc_id in enumerate(stops):
                 if i == 0:
-                    stop_results.append({"loc": str(stops[i]), "distancePrev": 0, "timePrev": 0})
+                    stop_results.append({"loc": str(loc_id), "distancePrev": 0, "timePrev": 0})
                     continue
 
-                from_loc = stops[i - 1]
-                to_loc = stops[i]
+                from_loc = int(stops[i - 1])
+                to_loc   = int(stops[i])
 
-                sql = text(f"""
-                    SELECT distance_google AS distance_km, duration_google AS duration_min
-                    FROM {secrets.SCHEMA}.distance_matrix
-                    WHERE from_loc = :from_loc AND to_loc = :to_loc
-                    LIMIT 1
-                """)
+                try:
+                    distance_km, duration_min = _get_or_fetch_distance(s, from_loc, to_loc)
+                except Exception as fetch_err:
+                    # If Google fails / lat-lon missing, fall back gracefully for that leg
+                    print(f"⚠️ Fetch failed for {from_loc}->{to_loc}: {fetch_err}")
+                    distance_km, duration_min = 0.0, 0
 
-                row = s.execute(sql, {"from_loc": from_loc, "to_loc": to_loc}).mappings().first()
-
-                # if not row:
-                    # raise Exception(f"⚠️ Missing distance record for {from_loc} → {to_loc}")
-
-                distance_km = round((row["distance_km"] / 1000.0), 2) if row and row.get("distance_km") else 0.0
-                duration_min = round(row.get("duration_min", 0)) if row else 0
-
-                total_km += distance_km
+                total_km  += distance_km
                 total_min += duration_min
 
                 stop_results.append({
                     "loc": str(to_loc),
                     "distancePrev": round(distance_km, 2),
-                    "timePrev": round(duration_min)
+                    "timePrev": int(round(duration_min)),
                 })
+
+            # Persist any upserts made by _get_or_fetch_distance
+            s.commit()
 
         result = {
             "estimatedKm": round(total_km, 2),
-            "estimatedTime": round(total_min),
-            "formattedEstimatedTime": format_duration(total_min),
+            "estimatedTime": int(round(total_min)),
+            "formattedEstimatedTime": format_duration(int(round(total_min))),
             "stops": stop_results,
         }
 
@@ -298,6 +386,87 @@ def calculate_route_estimates(**kwargs):
         )
 
     except Exception as e:
-        print("🐍 File: route/handler.py | calculate_route_estimates | Exception:", e)
+        print("🐍 calculate_route_estimates | Exception:", e)
         traceback.print_exc()
         return error_response(status_code=500, error="Failed to calculate route estimates.")
+
+# @require_scope([VIEW_ROUTE, WRITE_ROUTE, APPROVE_ROUTE])
+# def calculate_route_estimates(**kwargs):
+#     """
+#     Expected body:
+#     {
+#         "stops": [1594, 1601, 1108]
+#     }
+
+#     Returns:
+#     {
+#         "estimatedKm": 94.2,
+#         "estimatedTime": 120,
+#         "stops": [
+#             {"loc": "1594", "distancePrev": 0, "timePrev": 0},
+#             {"loc": "1601", "distancePrev": 35.8, "timePrev": 45},
+#             {"loc": "1108", "distancePrev": 58.4, "timePrev": 75}
+#         ]
+#     }
+#     """
+
+#     try:
+#         body = kwargs.get("payload", {})
+#         stops = body.get("stops", [])
+#         if not stops or len(stops) < 2:
+#             return error_response(status_code=400, error="At least two stops are required")
+
+#         total_km = 0.0
+#         total_min = 0
+#         stop_results = []
+
+#         with session_scope() as s:
+#             for i in range(len(stops)):
+#                 if i == 0:
+#                     stop_results.append({"loc": str(stops[i]), "distancePrev": 0, "timePrev": 0})
+#                     continue
+
+#                 from_loc = stops[i - 1]
+#                 to_loc = stops[i]
+
+#                 sql = text(f"""
+#                     SELECT distance_google AS distance_km, duration_google AS duration_min
+#                     FROM {secrets.SCHEMA}.distance_matrix
+#                     WHERE from_loc = :from_loc AND to_loc = :to_loc
+#                     LIMIT 1
+#                 """)
+
+#                 row = s.execute(sql, {"from_loc": from_loc, "to_loc": to_loc}).mappings().first()
+
+#                 # if not row:
+#                     # raise Exception(f"⚠️ Missing distance record for {from_loc} → {to_loc}")
+
+#                 distance_km = round((row["distance_km"] / 1000.0), 2) if row and row.get("distance_km") else 0.0
+#                 duration_min = round(row.get("duration_min", 0)) if row else 0
+
+#                 total_km += distance_km
+#                 total_min += duration_min
+
+#                 stop_results.append({
+#                     "loc": str(to_loc),
+#                     "distancePrev": round(distance_km, 2),
+#                     "timePrev": round(duration_min)
+#                 })
+
+#         result = {
+#             "estimatedKm": round(total_km, 2),
+#             "estimatedTime": round(total_min),
+#             "formattedEstimatedTime": format_duration(total_min),
+#             "stops": stop_results,
+#         }
+
+#         return success_response(
+#             status_code=200,
+#             msg="Route distance & time calculated successfully.",
+#             result=result
+#         )
+
+#     except Exception as e:
+#         print("🐍 File: route/handler.py | calculate_route_estimates | Exception:", e)
+#         traceback.print_exc()
+#         return error_response(status_code=500, error="Failed to calculate route estimates.")
