@@ -24,6 +24,9 @@ class RouteService:
         self.c = conn
         self.owner_user_id = owner_user_id
 
+    def _as_int_loc(self, stop):
+        return int(stop["loc"]) if isinstance(stop, dict) else int(stop)
+
     def create(self, payload):
         payload["updated_by"] = str(self.owner_user_id)
         print("🐍 File: route/service.py | create ~ payload", payload)
@@ -31,12 +34,21 @@ class RouteService:
         if not stops or len(stops) < 2:
             raise Exception("At least two stops are required to create a route.")
 
+        ordered_locs = [self._as_int_loc(s) for s in stops]
+        new_store_set = set(ordered_locs)
         new_stores = {int(stop["loc"]) if isinstance(stop, dict) else int(stop) for stop in stops}
 
+        eff_from = datetime.strptime(payload["start_date"], "%Y-%m-%d").date() if payload.get("start_date") else None
+        eff_to   = datetime.strptime(payload["end_date"],   "%Y-%m-%d").date() if payload.get("end_date")   else None
+
         existing_routes_sql = text(f"""
-            SELECT route_id, ARRAY_AGG(loc ORDER BY sequence_order) AS store_seq
-            FROM {secrets.SCHEMA}.store_sequence_mast
-            GROUP BY route_id
+            SELECT s.route_id,
+                ARRAY_AGG(s.loc ORDER BY s.sequence_order) AS store_seq,
+                r.effective_from::date AS eff_from,
+                r.effective_to::date   AS eff_to
+            FROM {secrets.SCHEMA}.store_sequence_mast s
+            JOIN {secrets.SCHEMA}.route_mast r ON r.route_id = s.route_id
+            GROUP BY s.route_id, r.effective_from, r.effective_to
         """)
         existing_routes = self.c.execute(existing_routes_sql).mappings().all()
 
@@ -45,8 +57,13 @@ class RouteService:
             if not existing_stores:
                 continue
 
-            if new_stores.issubset(existing_stores) or new_stores == existing_stores:
+            same_window = (eff_from == r["eff_from"]) and (eff_to == r["eff_to"])
+
+            print("🐍 File: route/service.py | Line: 61 | create ~ same_window",same_window)
+            if same_window and (new_store_set.issubset(existing_stores) or new_store_set == existing_stores):
                 raise RouteAlreadyExist
+            # if new_stores.issubset(existing_stores) or new_stores == existing_stores:
+            #     raise RouteAlreadyExist
             
         source_loc = list(new_stores)[0]
         sink_dest = list(new_stores)[-1]
