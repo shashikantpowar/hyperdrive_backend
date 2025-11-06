@@ -1367,8 +1367,29 @@ def end_trip(event, token_data=None, _allowed_locations=None):
                 if not auth_result:
                     return _error_response("Forbidden: You do not have permission to modify this trip.", 403)
 
-        # --- All database logic is now in one transaction ---
         with postgres_c.begin() as connection:
+
+            # --- Check for incomplete stops BEFORE ending the trip ---
+            incomplete_stops_sql = text(f"""
+                SELECT COUNT(*)
+                FROM {HYPERDRIVE_SCHEMA}.trip_track
+                WHERE trip_id = :trip_id
+                AND NOT (
+                    -- A stop is "complete" if it has both timestamps
+                    (loc_arr_act IS NOT NULL AND loc_dep_act IS NOT NULL)
+                )
+            """)
+
+            incomplete_count = connection.execute(incomplete_stops_sql, {'trip_id': trip_id}).scalar()
+
+            if incomplete_count and incomplete_count > 0:
+                logger.warning(f"Attempt to end trip {trip_id} failed: {incomplete_count} stops pending.")
+                return _error_response(
+                    "Cannot end trip", 
+                    409,  # 409 Conflict is appropriate for a state mismatch
+                    detail=f"{incomplete_count} stops are still pending and must be completed"
+                )
+            # --- End of check ---
 
             # 1. UPDATE the trip status
             update_sql = text("""
