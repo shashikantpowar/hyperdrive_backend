@@ -53,29 +53,30 @@ class RateService:
             c_from, c_to = contract["effective_from"], contract["effective_to"]
             if eff_from < c_from or eff_to > c_to:
                 return {"error": "Rate effective range must fall within the contract's effective range"}, 400
-
-        if contract_id and pri_fleet_id:
-            overlap_sql = text(f"""
-                SELECT rate_id
-                FROM {secrets.SCHEMA}.rate_mast
-                WHERE contract_id = :contract_id
-                AND pri_fleet_id = :pri_fleet_id
-                AND is_active = TRUE
-                AND (
-                        (:eff_from BETWEEN effective_from AND effective_to)
-                        OR (:eff_to BETWEEN effective_from AND effective_to)
-                        OR (effective_from BETWEEN :eff_from AND :eff_to)
-                        OR (effective_to BETWEEN :eff_from AND :eff_to)
-                    )
-            """)
-            overlap = self.c.execute(overlap_sql, {
-                "contract_id": contract_id,
-                "pri_fleet_id": pri_fleet_id,
-                "eff_from": eff_from,
-                "eff_to": eff_to,
-            }).mappings().first()
-            if overlap:
-                return {"error": "Overlapping active rate already exists for this contract and fleet."}, 409
+        if pri_fleet_id:
+            where_cond = "AND pri_fleet_id = :pri_fleet_id"
+        else:
+            where_cond = "1=1"
+        overlap_sql = text(f"""
+            SELECT rate_id
+            FROM {secrets.SCHEMA}.rate_mast
+            WHERE {where_cond}
+            AND contract_id = :contract_id
+            AND (
+                    (:eff_from BETWEEN effective_from AND effective_to)
+                    OR (:eff_to BETWEEN effective_from AND effective_to)
+                    OR (effective_from BETWEEN :eff_from AND :eff_to)
+                    OR (effective_to BETWEEN :eff_from AND :eff_to)
+                )
+        """)
+        overlap = self.c.execute(overlap_sql, {
+            "contract_id": contract_id,
+            "pri_fleet_id": pri_fleet_id,
+            "eff_from": eff_from,
+            "eff_to": eff_to,
+        }).mappings().first()
+        if overlap:
+            return {"error": "Overlapping active rate already exists"}, 409
 
         if contract_id and pri_fleet_id:
             duplicate_sql = text(f"""
@@ -163,6 +164,8 @@ class RateService:
             if "uniq_contract_fleet_active" in str(e.orig):
                 return {"error": "Active rate already exists for this fleet and contract"}, 409
             raise 
+    
+    
     # def update(self, payload):
     #     rate_id = payload.get("rate_id")
     #     if not rate_id:
