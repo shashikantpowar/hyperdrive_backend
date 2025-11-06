@@ -495,11 +495,17 @@ class FleetService:
             query_params["is_active"] = is_active.lower() == "true"
 
         if freight_method := params.get("freight_method"):
-            join_sql = f"INNER JOIN {secrets.SCHEMA}.contract_mast cm ON cm.vendor_id = fm.vendor_id"
+            join_contract_sql = f"INNER JOIN {secrets.SCHEMA}.contract_mast cm ON cm.vendor_id = fm.vendor_id"
             where.append("cm.freight_method = :freight_method")
             query_params["freight_method"] = freight_method
         else:
-            join_sql = ""
+            join_contract_sql = ""
+
+        # always left-join vehicle_attributes for enrichment
+        join_attrs_sql = f"""
+            LEFT JOIN {secrets.SCHEMA}.vehicle_attributes va
+                ON va.vehicle_number = fm.vehicle_num
+        """
 
         sort_by = params.get("sort_by", "updated_at")
         sort_order = params.get("sort_order", "desc")
@@ -537,11 +543,14 @@ class FleetService:
                 fm.maker_description,
                 fm.maker_model,
                 fm.vehicle_category,
+                (va.vehicle_details::jsonb -> 'data' ->> 'vehicle_gross_weight')::float AS vehicle_gross_weight,
+                (va.vehicle_details::jsonb -> 'data' ->> 'unladen_weight')::float      AS vehicle_unladen_weight,
                 fm.created_at::varchar,
                 fm.updated_at::varchar
             FROM {secrets.SCHEMA}.fleet_mast fm
             INNER JOIN {secrets.MASTER_SCHEMA}.supplier ms ON ms.supplier = fm.vendor_id
-            {join_sql}
+            {join_contract_sql}
+            {join_attrs_sql}
             WHERE {where_sql}
             ORDER BY {order_sql}
             LIMIT :limit OFFSET :offset
@@ -551,8 +560,9 @@ class FleetService:
 
         # --- Count query ---
         c = text(f"""
-            SELECT COUNT(*) FROM {secrets.SCHEMA}.fleet_mast fm
-            {join_sql}
+            SELECT COUNT(*)
+            FROM {secrets.SCHEMA}.fleet_mast fm
+            {join_contract_sql}
             WHERE {where_sql}
         """)
         total = self.c.execute(c, query_params).scalar() or 0
@@ -563,7 +573,6 @@ class FleetService:
 
         result = {"fleetList": fleet_list, "count": int(total)}
         return result, "success", 200
-
 
     # def delete(self, payload):
     #     fleet_id = payload.get("fleet_id")
