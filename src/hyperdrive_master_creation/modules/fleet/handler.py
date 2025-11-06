@@ -391,7 +391,7 @@ def verify_gps_device_status(**kwargs):
     else:
         return success_response(
             status_code=200,
-            msg=f"GPS device is {status}.",
+            msg=f"GPS device is active.",
             result={
                 "vehicleNum": vehicle_num,
                 "gpsProvider": gps_provider,
