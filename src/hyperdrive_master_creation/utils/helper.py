@@ -7,6 +7,10 @@ import json
 import boto3
 import requests
 from app_config.secrets import secrets
+import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
+
 
 def camel_to_snake_case(text: str):
     """
@@ -125,57 +129,106 @@ def push_file_from_a_to_b(source_bucket: str, source_key: str, dest_post_data: d
         raise Exception(f"❌ Unexpected error during upload: {e}")
 
 
-def pre_signed_post(**kwargs):
-    payload = kwargs.get("payload")
+
+def _requests_session():
+    retry = Retry(
+        total=3,
+        backoff_factor=0.25,
+        status_forcelist=(429, 500, 502, 503, 504),
+        allowed_methods=frozenset(["POST"])
+    )
+    s = requests.Session()
+    s.mount("https://", HTTPAdapter(max_retries=retry))
+    s.mount("http://", HTTPAdapter(max_retries=retry))
+    return s
+
+def _post_json(url: str, api_key: str, payload: dict, timeout: int = 15) -> dict:
+    session = _requests_session()
+    headers = {
+        "Content-Type": "application/json",
+        "x-api-key": api_key,
+    }
+    resp = session.post(url, headers=headers, data=json.dumps(payload))
+    # resp.raise_for_status()
+    # print("🐍 File: utils/helper.py | Line: 153 | _post_json ~ resp",resp)
+    try:
+        return resp.json() if resp.content else {}
+    except Exception:
+        return {"raw": resp.text}
+
+
+def pre_signed_post(*, payload: dict) -> dict | None:
     key = payload.get("key")
     content_type = payload.get("content_type")
-    lambda_ = boto3.client("lambda")
-    fn_arn = "docuverse_uat_v2" 
+    if not key or not content_type:
+        raise ValueError("pre_signed_post: 'key' and 'content_type' are required")
 
-    payload = kwargs["payload"]
-    s3_key = key
-    fields={ "Content-Type": payload.get("content_type")}
-    Conditions=[
-        {"Content-Type": payload.get("content_type")},
-    ]
-    s3_client = boto3.client("s3", region_name="ap-south-1")
-    s3_key = f"""temp/{s3_key}"""
+    body = {"key": key, "contentType": content_type}
+
+    data = _post_json(f"{secrets.DOCUVERSE_API_URL}getPreSignedPostUrl", secrets.DOCUVERSE_API_KEY, body)
+    print("🐍 File: utils/helper.py | Line: 172 | pre_signed_post ~ data",data)
+
+    if isinstance(data, dict) and "result" in data:
+        return data["result"]
+
+    if "body" in data and isinstance(data["body"], dict) and "result" in data["body"]:
+        return data["body"]["result"]
+
+    return data if isinstance(data, dict) else None
 
 
-    payload = {
-        "version": "2.0",
-        "routeKey": "$default",
-        "rawPath": "/getPreSignedPostUrl",
-        "headers": {"content-type": "application/json"},
-        "requestContext": {"http": {"method": "POST"}},
-        "body": json.dumps({"key": key, "contentType": content_type}),
-        "isBase64Encoded": False,
-    }
 
-    response = lambda_.invoke(
-        FunctionName=fn_arn,
-        InvocationType="RequestResponse", 
-        Payload=json.dumps(payload).encode("utf-8"),
-    )
+# def pre_signed_post(**kwargs):
+#     payload = kwargs.get("payload")
+#     key = payload.get("key")
+#     content_type = payload.get("content_type")
+#     lambda_ = boto3.client("lambda")
+#     fn_arn = "docuverse_uat_v2" 
 
-    payload_bytes = response["Payload"].read()
-    payload_str = payload_bytes.decode("utf-8")
+#     payload = kwargs["payload"]
+#     s3_key = key
+#     fields={ "Content-Type": payload.get("content_type")}
+#     Conditions=[
+#         {"Content-Type": payload.get("content_type")},
+#     ]
+#     s3_client = boto3.client("s3", region_name="ap-south-1")
+#     s3_key = f"""temp/{s3_key}"""
 
-    try:
-        payload = json.loads(payload_str)
-    except json.JSONDecodeError:
-        payload = payload_str    
+
+#     payload = {
+#         "version": "2.0",
+#         "routeKey": "$default",
+#         "rawPath": "/getPreSignedPostUrl",
+#         "headers": {"content-type": "application/json"},
+#         "requestContext": {"http": {"method": "POST"}},
+#         "body": json.dumps({"key": key, "contentType": content_type}),
+#         "isBase64Encoded": False,
+#     }
+
+#     response = lambda_.invoke(
+#         FunctionName=fn_arn,
+#         InvocationType="RequestResponse", 
+#         Payload=json.dumps(payload).encode("utf-8"),
+#     )
+
+#     payload_bytes = response["Payload"].read()
+#     payload_str = payload_bytes.decode("utf-8")
+
+#     try:
+#         payload = json.loads(payload_str)
+#     except json.JSONDecodeError:
+#         payload = payload_str    
     
-    print("🐍 File: contract/handler.py | Line: 216 | pre_signed_post ~ payload",payload)
-    if payload.get("statusCode") == 200:
-        url = payload.get("body").get("result")
-    else:
-        url = None
-    return url
-    # return success_response(
-    #     status_code=200,
-    #     result=url
-    # )    
+#     print("🐍 File: contract/handler.py | Line: 216 | pre_signed_post ~ payload",payload)
+#     if payload.get("statusCode") == 200:
+#         url = payload.get("body").get("result")
+#     else:
+#         url = None
+#     return url
+#     # return success_response(
+#     #     status_code=200,
+#     #     result=url
+#     # )    
 
 def get_content_type_from_s3(bucket: str, key: str) -> str:
     """Fetch the ContentType of an S3 object without downloading it."""
@@ -188,50 +241,85 @@ def get_content_type_from_s3(bucket: str, key: str) -> str:
         return "application/octet-stream"
     
 
-def invoke_docuverse_api(s3_file_name):
-
-    lambda_ = boto3.client("lambda")
-    fn_arn = "docuverse_uat_v2" 
+def invoke_docuverse_api(s3_file_name: str, orbit_tag: str, sub_orbit_tag: str, tags: list ,owner_id: int = 381260, ) -> dict:
 
     doc_payload = {
-        "ownerId": 381260,
-        "orbitTag": "Legal and Compliance",
-        "subOrbitTag": "Agreement",
+        "ownerId": owner_id,
+        "orbitTag": orbit_tag,
+        "subOrbitTag": sub_orbit_tag,
         "visibility": "private",
-        # "tags": [],
-        "source": "hyperdrive",
+        "tags": tags,
         "uploadedFileName": s3_file_name,
-        "docName": s3_file_name.rsplit('.', 1)[0],
-        # "expiryDate": "2025-10-16",
-        "docFormat":  s3_file_name.split('.')[-1]
-
-    }
-    print(doc_payload, "Payload")
-
-    payload = {
-        "version": "2.0",
-        "routeKey": "$default",
-        "rawPath": "/uploadDocument",
-        "headers": {"content-type": "application/json"},
-        "requestContext": {"http": {"method": "POST"}},
-        "body": json.dumps(doc_payload),
-        "isBase64Encoded": False,
+        "docName": s3_file_name.rsplit(".", 1)[0],
+        "docFormat": s3_file_name.split(".")[-1],
     }
 
-    response = lambda_.invoke(
-        FunctionName=fn_arn,
-        InvocationType="RequestResponse", 
-        Payload=json.dumps(payload).encode("utf-8"),
-    )
-    payload_bytes = response["Payload"].read()
-    payload_str = payload_bytes.decode("utf-8")
+    data = _post_json(f"{secrets.DOCUVERSE_API_URL}uploadDocument", secrets.DOCUVERSE_API_KEY, doc_payload)
+    print("🐍 File: utils/helper.py | Line: 263 | invoke_docuverse_api ~ data",data)
 
-    try:
-        payload = json.loads(payload_str)
-    except json.JSONDecodeError:
-        payload = payload_str    
+    normalized = {"statusCode": 200, "body": {}}
+
+    if isinstance(data, dict):
+        if "result" in data:
+            normalized["body"]["result"] = data["result"]
+        elif "body" in data and isinstance(data["body"], dict):
+            if "result" in data["body"]:
+                normalized["body"]["result"] = data["body"]["result"]
+            else:
+                normalized["body"]["result"] = data["body"]
+        else:
+            if "error" in data:
+                normalized["statusCode"] = 400
+            normalized["body"]["result"] = data
+    else:
+        normalized = {"statusCode": 502, "body": {"error": "Unexpected response from Docuverse API."}}
+
+    return normalized
+
+# def invoke_docuverse_api(s3_file_name):
+
+#     lambda_ = boto3.client("lambda")
+#     fn_arn = "docuverse_uat_v2" 
+
+#     doc_payload = {
+#         "ownerId": 381260,
+#         "orbitTag": "Legal and Compliance",
+#         "subOrbitTag": "Agreement",
+#         "visibility": "private",
+#         # "tags": [],
+#         "source": "hyperdrive",
+#         "uploadedFileName": s3_file_name,
+#         "docName": s3_file_name.rsplit('.', 1)[0],
+#         # "expiryDate": "2025-10-16",
+#         "docFormat":  s3_file_name.split('.')[-1]
+
+#     }
+#     print(doc_payload, "Payload")
+
+#     payload = {
+#         "version": "2.0",
+#         "routeKey": "$default",
+#         "rawPath": "/uploadDocument",
+#         "headers": {"content-type": "application/json"},
+#         "requestContext": {"http": {"method": "POST"}},
+#         "body": json.dumps(doc_payload),
+#         "isBase64Encoded": False,
+#     }
+
+#     response = lambda_.invoke(
+#         FunctionName=fn_arn,
+#         InvocationType="RequestResponse", 
+#         Payload=json.dumps(payload).encode("utf-8"),
+#     )
+#     payload_bytes = response["Payload"].read()
+#     payload_str = payload_bytes.decode("utf-8")
+
+#     try:
+#         payload = json.loads(payload_str)
+#     except json.JSONDecodeError:
+#         payload = payload_str    
     
-    return payload
+#     return payload
 
 
 def generate_diff(current_data, new_data):

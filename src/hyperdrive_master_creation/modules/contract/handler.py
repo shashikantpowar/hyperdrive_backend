@@ -130,6 +130,8 @@ def contract_create(**kwargs):
 
     with session_scope() as s:
         vendor_rows, _ = query_suppliers(s, vendor_id=vendor_id, limit=1, offset=0)
+        payload["vendor_name"] = vendor_rows[0]["sup_name"] if vendor_rows else ""
+        print("🐍 File: contract/handler.py | Line: 133 | contract_create ~ vendor_rows",vendor_rows)
         if not vendor_rows:
             return success_response(status_code=404, msg="Vendor not found or not an FMS vendor")
 
@@ -162,7 +164,8 @@ def contract_create(**kwargs):
                 f"Overlapping contract exists for this vendor and freight method "
                 f"({existing_from:%d-%b-%Y} to {existing_to:%d-%b-%Y})."
             )
-            return success_response(status_code=409, msg=msg)
+            return error_response(status_code=409, error=msg)
+            # return success_response(status_code=409, msg=msg)
 
         svc = ContractService(s, 421523)
         res, status_code = svc.create(payload)
