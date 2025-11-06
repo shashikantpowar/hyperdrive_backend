@@ -81,16 +81,15 @@ def get_payload(event):
 
 def main(event, context):
     logger.info("Event received: %s", event)
-
+    raw_path = event["context"]["resource-path"]
     # Extract token from headers
     print("auth****")
     print(event.get('params').get('header').get('Authorization'))
     token_data = is_authorized(event.get('params').get('header').get('Authorization'))
     print(token_data)
-    if not token_data:
+    if not token_data and raw_path not in WMS_PATHS:
             return _error_response(status_code=401, message=INVALID_TOKEN)
 
-    raw_path = event["context"]["resource-path"]
     logger.info("Routing path: %s", raw_path)
 
     try:

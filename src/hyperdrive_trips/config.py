@@ -28,3 +28,7 @@ encoded_password = quote_plus(DB_PASS)
 postgres_c = create_engine(f"postgresql://{DB_USER}:{encoded_password}@{DB_HOST}:{DB_PORT}/{DB_NAME}", echo=False,connect_args={"application_name": f"{APP_NAME}"}, poolclass=NullPool)
 
 s3_client = boto3.client("s3", region_name="ap-south-1")
+
+WMS_PATHS = {
+    '/v1/trips/wms_trips'
+}
