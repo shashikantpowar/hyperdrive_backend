@@ -219,3 +219,13 @@ class TripsApi(Construct):
             },
             method_responses=method_response
         )
+
+        end_trip_resource = trips_resource.add_resource("end_trip")
+        end_trip_model = models["end_trip"]
+        end_trip_resource.add_method(
+            "POST",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            request_models={"application/json": end_trip_model},
+            method_responses=method_response
+        )
