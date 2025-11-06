@@ -129,6 +129,7 @@ class FleetService:
             return None
 
     def create(self, payload):
+        print("🐍 File: fleet/service.py | Line: 132 | get_vehicle_details ~ payload",payload)
         """
         Create new Fleet entry and push RC file to destination bucket.
         Expected payload:
@@ -164,13 +165,12 @@ class FleetService:
         if not vehicle_num:
             raise Exception("vehicle_num is required.")
 
-        with self.c.begin():
-            attr_query = text(f"""
-                SELECT vehicle_details
-                FROM {secrets.SCHEMA}.vehicle_attributes
-                WHERE vehicle_number = :vehicle_number
-            """)
-            attr_row = self.c.execute(attr_query, {"vehicle_number": vehicle_num}).mappings().first()
+        attr_query = text(f"""
+            SELECT vehicle_details
+            FROM {secrets.SCHEMA}.vehicle_attributes
+            WHERE vehicle_number = :vehicle_number
+        """)
+        attr_row = self.c.execute(attr_query, {"vehicle_number": vehicle_num}).mappings().first()
 
         if not attr_row:
             raise FleetInActive
@@ -198,18 +198,24 @@ class FleetService:
 
 
         gross = float(data.get("vehicle_gross_weight", 0))
+        print("🐍 File: fleet/service.py | Line: 200 | create ~ gross",gross)
         unladen = float(data.get("unladen_weight", 0))
+        print("🐍 File: fleet/service.py | Line: 202 | create ~ unladen",unladen)
         payload_wt = float(payload.get("payload_wt", 0))
+        print("🐍 File: fleet/service.py | Line: 204 | create ~ payload_wt",payload_wt)
 
         if gross <= 0 or unladen <= 0 or payload_wt <= 0:
             raise PayloadDifference
 
         diff = gross - unladen
+        print("🐍 File: fleet/service.py | Line: 210 | create ~ diff",diff)
         if diff <= 0:
             raise PayloadDifference
 
         min_allowed = diff * 0.75
+        print("🐍 File: fleet/service.py | Line: 215 | create ~ min_allowed",min_allowed)
         max_allowed = diff * 1.25
+        print("🐍 File: fleet/service.py | Line: 217 | create ~ max_allowed",max_allowed)
 
         if not (min_allowed <= payload_wt <= max_allowed):
             raise PayloadDifference
@@ -248,19 +254,19 @@ class FleetService:
                 gps_provider, gps_device_number, is_gps_enabled, rc_doc_id,
                 vehicle_category_description, permit_number, permit_valid_upto,
                 pucc_upto, insurance_upto, maker_description, maker_model, vehicle_category,
-                updated_by)
+                manufac_year, updated_by)
             VALUES
                 (:vehicle_num, :vendor_id, :vehicle_type, :payload_wt, :payload_vol,
                 :length_ft, :width_ft, :height_ft, :volume_cft, :km_type,
                 :gps_provider, :gps_device_number, :is_gps_enabled, :rc_doc_id,
                 :vehicle_category_description, :permit_number, :permit_valid_upto,
                 :pucc_upto, :insurance_upto, :maker_description, :maker_model, :vehicle_category,
-                :updated_by)
+                :manufac_year, :updated_by)
             RETURNING fleet_id, vehicle_num, vendor_id, vehicle_type, payload_wt::float, payload_vol::float,
                     vehicle_category_description, maker_description, maker_model,
                     permit_number, permit_valid_upto::varchar, pucc_upto::varchar,
                     insurance_upto::varchar, vehicle_category, is_gps_enabled,
-                    rc_doc_id, created_at::varchar, updated_at::varchar
+                    rc_doc_id, created_at::varchar, manufac_year, updated_at::varchar
         """)
 
         params = {
@@ -286,7 +292,8 @@ class FleetService:
             "maker_description": payload.get("maker_description"),
             "maker_model": payload.get("maker_model"),
             "vehicle_category": payload.get("vehicle_category"),
-            "updated_by": payload["updated_by"]
+            "updated_by": payload["updated_by"],
+            "manufac_year": payload.get("manufac_year")
         }
 
         try:

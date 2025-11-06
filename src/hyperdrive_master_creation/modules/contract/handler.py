@@ -157,6 +157,7 @@ def contract_create(**kwargs):
             "dc_city": payload.get("dc_city")
         }).mappings().first()
 
+
         if overlap:
             existing_from = overlap["effective_from"]
             existing_to = overlap["effective_to"]
