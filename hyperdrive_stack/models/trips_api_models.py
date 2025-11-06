@@ -100,11 +100,25 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
         )
     )
 
+    end_trip_model = apigw.Model(
+        scope, "EndTripModel",
+        rest_api=rest_api,
+        content_type="application/json",
+        schema=apigw.JsonSchema(
+            type=apigw.JsonSchemaType.OBJECT,
+            required=["tripId"],
+            properties={
+                "tripId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER)
+            }
+        )
+    )
+
     return {
         "presigned_url": presigned_url_model,
         "mark_non_ops": mark_non_ops_model,
         "assign_vehicle": assign_vehicle_model,
         "propose_updated_distance": propose_updated_distance_model,
         "update_trip_track": update_trip_track_model,
-        "update_trip_status": update_trip_status_model
+        "update_trip_status": update_trip_status_model,
+        "end_trip": end_trip_model
     }

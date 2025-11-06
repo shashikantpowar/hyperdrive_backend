@@ -1330,3 +1330,111 @@ def update_trip_status(event):
     except Exception as e:
         logger.error(f"Error updating trip status: {str(e)}")
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
+
+
+@require_scope_for_any_location(WRITE_TRIP)
+def end_trip(event, token_data=None, _allowed_locations=None):
+    """
+    Updates the status of a trip to 'Ended' and calculates trip cost
+    within a single, atomic database transaction.
+    """
+    try:
+        payload = event.get('body-json', {}) or event.get('body', {})
+        trip_id = payload.get('tripId')
+
+        if not trip_id:
+            return _error_response("Failed", 400, detail="tripId is required.")
+
+        status = 'Ended'
+        if _allowed_locations is not None:
+            # This query now correctly checks if the trip contains any stops
+            # that match the user's list of allowed locations.
+            auth_sql = text(f"""
+                SELECT 1
+                FROM {HYPERDRIVE_SCHEMA}.trip t
+                JOIN {HYPERDRIVE_SCHEMA}.store_sequence_mast ssm ON t.route_id = ssm.route_id
+                WHERE t.trip_id = :trip_id
+                AND ssm.loc = ANY(:allowed_locations)
+            """)
+
+            with postgres_c.begin() as connection:
+                # Pass the Python list directly; ANY() knows how to handle it.
+                auth_result = connection.execute(
+                    auth_sql,
+                    {'trip_id': trip_id, 'allowed_locations': _allowed_locations}
+                ).fetchone()
+
+                if not auth_result:
+                    return _error_response("Forbidden: You do not have permission to modify this trip.", 403)
+
+        # --- All database logic is now in one transaction ---
+        with postgres_c.begin() as connection:
+
+            # 1. UPDATE the trip status
+            update_sql = text("""
+            UPDATE hyperdrive_dev.trip
+            SET trip_status = :status
+            WHERE trip_id = :trip_id
+            AND is_active IS TRUE
+            """)
+
+            params_update = {
+                'trip_id': trip_id,
+                'status': status
+            }
+
+            result = connection.execute(update_sql, params_update)
+
+            if result.rowcount == 0:
+                return _error_response(f"Trip with ID {trip_id} not found or already processed.", 404)
+
+            # 2. CALCULATE the cost
+            cost_cal_sql = text("""
+            SELECT
+                tp.trip_id,
+                tp.nonops_rev_km AS total_distance,
+                CASE
+                    WHEN cm.freight_method = 'FR' THEN rtm.trip_rate + rm.toll_cost
+                    WHEN cm.freight_method = 'PKM' THEN (tp.nonops_rev_km * rtm.per_km_rate) + rm.toll_cost
+                    ELSE ((rtm.mg_amount / rtm.min_guarantee_km) * tp.nonops_rev_km) + rm.toll_cost
+                END::FLOAT AS total_cost
+            FROM
+                hyperdrive_dev.trip tp
+                LEFT JOIN hyperdrive_dev.route_mast rm ON rm.route_id = tp.route_id
+                LEFT JOIN hyperdrive_dev.contract_mast cm ON cm.contract_id = rm.contract_id
+                LEFT JOIN hyperdrive_dev.rate_mast rtm ON rtm.rate_id = tp.rate_id
+            WHERE
+                tp.trip_status = 'Ended'
+                AND tp.trip_id = :trip_id
+            """)
+
+            params_calc = {'trip_id': trip_id}
+
+            # 3. FETCH the calculated cost
+            cost_result = connection.execute(cost_cal_sql, params_calc).fetchone()
+
+            if not cost_result:
+                # This should not happen if the update succeeded, but it's a good safeguard
+                return _error_response("Failed to calculate cost after ending trip.", 500)
+
+            # Convert the SQLAlchemy Row to a dictionary
+            cost_details = dict(cost_result._mapping)
+
+        logger.info(f"Updated trip ID {trip_id} to status '{status}' and calculated cost.")
+
+        # 4. Format the response with camelCase keys
+        cost_result = {snack_to_camel_case(key): value for key, value in cost_details.items()}
+
+        return {
+            "statusCode": 200,
+            "msg": "Success",
+            "result": {
+                "tripId": trip_id,
+                "tripStatus": status,
+                "tripCostDetails": cost_result
+            }
+        }
+
+    except Exception as e:
+        logger.error(f"Error ending trip: {str(e)}")
+        return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")

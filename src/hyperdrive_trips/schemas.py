@@ -473,3 +473,14 @@ CHECK_GEO_FENCING={
   },
   "required": ["locCode", "userLatitude", "userLongitude"]
 }
+
+END_TRIP={
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "tripId": {
+      "type": "number"
+    }
+  },
+  "required": ["tripId"]
+}

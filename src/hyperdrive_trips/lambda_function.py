@@ -303,6 +303,11 @@ def main(event, context):
             validate(event=params, schema=schemas.CHECK_GEO_FENCING)
             return intermediate_stop_apis.check_geo_fencing(event)
 
+        if raw_path == '/v1/trips/end_trip':
+            payload = get_payload(event)
+            validate(event=payload, schema=schemas.END_TRIP)
+            return get_trips.end_trip(event, token_data=token_data)
+
         else:
             return response(404, "Endpoint not found", "error")
 
