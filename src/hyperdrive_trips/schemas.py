@@ -484,3 +484,14 @@ END_TRIP={
   },
   "required": ["tripId"]
 }
+
+DOC_GEN_STATUS={
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "tripId": {
+      "type": "number"
+    }
+  },
+  "required": ["tripId"]
+}
