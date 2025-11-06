@@ -337,34 +337,60 @@ class FleetService:
 
         existing_sql = text(f"""
             SELECT fleet_id, vehicle_num, vendor_id, vehicle_type, payload_wt::float, payload_vol::float,
-                   km_type, gps_provider, gps_device_number, is_gps_enabled,
-                   manufac_year, reg_date::varchar, insurance_upto::date, rc_doc_id, is_active
+                km_type, gps_provider, gps_device_number, is_gps_enabled,
+                manufac_year, reg_date::varchar, insurance_upto::date, rc_doc_id, is_active
             FROM {secrets.SCHEMA}.fleet_mast
             WHERE fleet_id = :fleet_id
         """)
-        current_data = self.c.execute(existing_sql, {"fleet_id": fleet_id}).mappings().first()
-        if not current_data:
+        current_row = self.c.execute(existing_sql, {"fleet_id": fleet_id}).mappings().first()
+        if not current_row:
             raise FleetNotFound(f"Fleet ID {fleet_id} not found.")
-        current_dict = dict(current_data)
+        current_dict = dict(current_row)
 
-        diff_dict = compute_diff_dict(current_dict, payload)
-        if not diff_dict and not payload.get("s3_file_name"):
-            print("⚠️ No differences detected, skipping approval creation.")
-            return {"message": "No changes detected."}, 200
+        did_toggle_active = False
+        if "is_active" in payload:
+            new_active = payload.get("is_active")
+            if new_active is not None and (bool(new_active) != bool(current_dict.get("is_active"))):
+                upd = text(f"""
+                    UPDATE {secrets.SCHEMA}.fleet_mast
+                    SET is_active = :is_active,
+                        updated_by = :updated_by,
+                        updated_at = NOW()
+                    WHERE fleet_id = :fleet_id
+                """)
+                self.c.execute(
+                    upd,
+                    {
+                        "is_active": bool(new_active),
+                        "updated_by": payload["updated_by"],
+                        "fleet_id": fleet_id,
+                    },
+                )
+                self.c.commit()
+                did_toggle_active = True
 
-        approval_svc = ApprovalService(self.c, self.owner_user_id)
-        approval_svc.raise_approval(
-            entity_type="fleet",
-            entity_id=fleet_id,
-            action_type="update",
-            payload_json=payload,
-            diff_json=diff_dict,
-            approver_id=approver_id,
-        )
+            # Remove from payload before diffing the rest
+            payload = {k: v for k, v in payload.items() if k != "is_active"}
+            return {"is_active": new_active, "fleetId": fleet_id}, 200
+        else:
+            diff_dict = compute_diff_dict(current_dict, payload)
+            if not diff_dict and not payload.get("s3_file_name"):
+                msg = "No changes detected."
+                if did_toggle_active:
+                    msg = "is_active updated successfully."
+                return {"message": msg, "fleetId": fleet_id}, 200
 
-        print(f"✅ Approval raised for fleet ID {fleet_id}, skipping direct DB update.")
+            approval_svc = ApprovalService(self.c, self.owner_user_id)
+            approval_svc.raise_approval(
+                entity_type="fleet",
+                entity_id=fleet_id,
+                action_type="update",
+                payload_json=payload, 
+                diff_json=diff_dict,
+                approver_id=approver_id,
+            )
+
         return {"status": "pending", "fleetId": fleet_id, "diff": diff_dict}, 202
-
      
     # def update(self, payload):
     #     fleet_id = payload.get("fleet_id")
