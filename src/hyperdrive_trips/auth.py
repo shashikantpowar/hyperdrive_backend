@@ -65,7 +65,7 @@ def _resolve_scope_access_from_token(perm: dict, scope: str) -> Tuple[bool, Opti
         if loc == "*":
             continue
         if scope in _norm_scopes(scopes):
-            allowed.append(str(loc))
+            allowed.append(int(loc))
 
     return (False, allowed)
 
