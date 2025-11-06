@@ -308,6 +308,14 @@ def main(event, context):
             validate(event=payload, schema=schemas.END_TRIP)
             return get_trips.end_trip(event, token_data=token_data)
 
+        if raw_path == '/v1/trips/doc_gen_status':
+            query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
+            params = {
+            "tripId": int(query_params.get("tripId"))
+            }
+            validate(event=params, schema=schemas.DOC_GEN_STATUS)
+            return get_trips.doc_gen_status(event, token_data=token_data)
+
         else:
             return response(404, "Endpoint not found", "error")
 

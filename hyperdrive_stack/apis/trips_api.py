@@ -229,3 +229,14 @@ class TripsApi(Construct):
             request_models={"application/json": end_trip_model},
             method_responses=method_response
         )
+
+        doc_gen_status_resource = trips_resource.add_resource("doc_gen_status")
+        doc_gen_status_resource.add_method(
+            "GET",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            request_parameters={
+                "method.request.querystring.tripId": True
+            },
+            method_responses=method_response
+        )

@@ -1459,3 +1459,91 @@ def end_trip(event, token_data=None, _allowed_locations=None):
     except Exception as e:
         logger.error(f"Error ending trip: {str(e)}")
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
+
+@require_scope_for_any_location(VIEW_TRIP)
+def doc_gen_status(event, token_data=None, _allowed_locations=None):
+    """
+    Retrieves the document generation status for a specific trip.
+    """
+    try:
+        query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
+        trip_id = query_params.get('tripId')
+
+        if _allowed_locations is not None:
+            # This query now correctly checks if the trip contains any stops
+            # that match the user's list of allowed locations.
+            auth_sql = text(f"""
+                SELECT 1
+                FROM {HYPERDRIVE_SCHEMA}.trip t
+                JOIN {HYPERDRIVE_SCHEMA}.store_sequence_mast ssm ON t.route_id = ssm.route_id
+                WHERE t.trip_id = :trip_id
+                AND ssm.loc = ANY(:allowed_locations)
+            """)
+
+            with postgres_c.begin() as connection:
+                # Pass the Python list directly; ANY() knows how to handle it.
+                auth_result = connection.execute(
+                    auth_sql,
+                    {'trip_id': trip_id, 'allowed_locations': _allowed_locations}
+                ).fetchone()
+
+                if not auth_result:
+                    return _error_response("Forbidden: You do not have permission to modify this trip.", 403)
+
+        base_sql = text(f"""
+        SELECT
+            DISTINCT sh.bol_no,
+            sh.from_loc,
+            sh.to_loc,
+            l1.gst_region AS from_gst_region,
+            l2.gst_region AS to_gst_region,
+            CASE
+                WHEN l1.gst_region != l2.gst_region THEN TRUE
+                ELSE FALSE
+            END AS tax_invoice_required,
+            CASE
+                WHEN l1.gst_region = l2.gst_region THEN TRUE
+                ELSE FALSE
+            END AS delivery_challan_required,
+            td.irn_no,
+            td.eway_bill_no,
+            td.eway_bill_path,
+            td.delivery_challan_path,
+            td.tax_invoice_path,
+            td.ewb_date
+        FROM
+            tran.shipment sh
+        LEFT JOIN
+            master.loc l1 ON sh.from_loc = l1.loc
+        LEFT JOIN
+            master.loc l2 ON sh.to_loc = l2.loc
+        LEFT JOIN
+            {HYPERDRIVE_SCHEMA}.trip_documents td ON sh.trip_id::BIGINT = td.trip_id
+        WHERE
+            sh.trip_id = :trip_id
+        """)
+
+        params = {'trip_id': trip_id}
+        logger.info(f"Executing doc_gen_status query for trip_id: {trip_id}")
+
+        with postgres_c.begin() as connection:
+            doc_status_df = pd.read_sql(base_sql, con=connection, params=params)
+
+        if doc_status_df.empty:
+            logger.warning(f"No trip found for trip_id: {trip_id}")
+            return _error_response("Trip not found", 404, detail=f"No trip found with ID {trip_id}")
+
+        doc_status_df.columns = [snack_to_camel_case(col) for col in doc_status_df.columns]
+        response_data = doc_status_df.to_dict("records")
+
+        logger.info(f"Successfully retrieved document generation status for trip_id: {trip_id}")
+
+        return {
+            "statusCode": 200,
+            "msg": "Success",
+            "result": response_data
+        }
+
+    except Exception as e:
+        logger.error(f"Error retrieving document generation status for trip_id {trip_id}: {str(e)}")
+        return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
