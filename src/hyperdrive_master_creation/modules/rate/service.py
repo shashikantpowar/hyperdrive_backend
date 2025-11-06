@@ -112,7 +112,7 @@ class RateService:
         dest_post_data = pre_signed_post(payload={"key": s3_file_name, "content_type": content_type})
         push_file_from_a_to_b(source_bucket, source_key, dest_post_data)
 
-        payload_res = invoke_docuverse_api(s3_file_name)
+        payload_res = invoke_docuverse_api(s3_file_name, "Supply Chain", "hyperdrive", tags=["rate master", payload.get("vendor_name")],owner_id=self.owner_user_id)
         doc_id = None
         if payload_res.get("statusCode") == 200:
             doc_id = payload_res.get("body", {}).get("result", {}).get("doc_id", [None])[0]

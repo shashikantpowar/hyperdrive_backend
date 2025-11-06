@@ -17,6 +17,7 @@ from utils.constants import (
     WRITE_ROUTE, VIEW_ROUTE,
     APPROVE_CONTRACT, APPROVE_RATE, APPROVE_ROUTE, APPROVE_VEHICLE)
 from modules.auth.authentication import require_scope
+from modules.contract.handler import query_suppliers
 
 @require_scope([WRITE_VEHICLE])
 def create_fleet(**kwargs):
@@ -45,6 +46,8 @@ def create_fleet(**kwargs):
 
     try:
         with session_scope() as s:
+            vendor_rows, _ = query_suppliers(s, vendor_id=payload.get("vendor_id"), limit=1, offset=0)
+            payload["vendor_name"] = vendor_rows[0]["sup_name"] if vendor_rows else ""
             svc = FleetService(s, 381260)
             res, status_code = svc.create(payload)
             return success_response(status_code=status_code, msg="Fleet created successfully.", result=res)

@@ -65,5 +65,7 @@ class Settings():
     SURE_PASS_API = credentials["SURE_PASS_API"]
     HYPERDRIVE_BUCKET =  os.environ.get("HYPERDRIVE_BUCKET","more-hyperdrive")
     VERIFY_GPS_DEVICE_STATUS = os.environ.get("VERIFY_GPS_DEVICE_STATUS","TRUE")
+    DOCUVERSE_API_URL = "https://gcathln3d4.execute-api.ap-south-1.amazonaws.com/uat/"
+    DOCUVERSE_API_KEY ="docuverse-project-hyperdrive-key-2025"
 
 secrets = Settings()
