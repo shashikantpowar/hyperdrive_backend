@@ -315,6 +315,15 @@ def main(event, context):
             }
             validate(event=params, schema=schemas.DOC_GEN_STATUS)
             return get_trips.doc_gen_status(event, token_data=token_data)
+        
+        if raw_path == '/v1/trips/is_doc_gen_required':
+            query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
+            params = {
+            "tripId": query_params.get("tripId"),
+            "locCode": query_params.get("locCode")
+            }
+            validate(event=params, schema=schemas.IS_DOC_GEN_REQUIRED)
+            return get_trips.is_doc_gen_required(event, token_data=token_data)
 
         else:
             return response(404, "Endpoint not found", "error")
