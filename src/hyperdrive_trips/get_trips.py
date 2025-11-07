@@ -1568,7 +1568,8 @@ def is_doc_gen_required(event, token_data=None, _allowed_locations=None):
 
         # 3. Secure SQL Query
         base_sql = text("""
-            SELECT * FROM tran.shipment 
+            SELECT DISTINCT shipment, order_no, bol_no, from_loc, to_loc,trip_id
+            FROM tran.shipment
             WHERE trip_id = :trip_id_param 
             AND from_loc = :loc_param
         """)
