@@ -36,7 +36,7 @@ def create_route(**kwargs):
     """
     token_data = kwargs.get("token_data")
     payload = kwargs.get("payload") or {}
-
+    user_id = token_data.get("employee_id")
     try:
         start_date = datetime.strptime(payload.get("start_date"), "%Y-%m-%d").date()
         end_date = datetime.strptime(payload.get("end_date"), "%Y-%m-%d").date()
@@ -78,7 +78,7 @@ def create_route(**kwargs):
                     # details=existing
                 )
 
-            service = RouteService(s, 381260)
+            service = RouteService(s, user_id)
             res, status_code = service.create(payload)
 
             if status_code == 200:
@@ -133,10 +133,10 @@ def list_routes(**kwargs):
     limit = int(params.get("pageSize", 10))
     offset = int(params.get("page", 1))
     search = params.get("search", "")
-
+    user_id = kwargs.get("token_data").get("employee_id")
     try:
         with session_scope() as s:
-            svc = RouteService(s, 421523)
+            svc = RouteService(s, user_id)
             res, msg, status_code = svc.list(params, limit, offset, search)
             return success_response(status_code=status_code, msg=msg, result=res)
     except Exception as e:
@@ -149,13 +149,13 @@ def list_routes(**kwargs):
 def update_route(**kwargs):
     token_data = kwargs.get("token_data")
     payload = kwargs.get("payload")
-
+    user_id = token_data.get("employee_id")
     if not payload or not payload.get("route_id"):
         return error_response(status_code=400, error="Missing 'route_id' in payload.")
 
     try:
         with session_scope() as s:
-            svc = RouteService(s, 381260)
+            svc = RouteService(s, user_id)
             res, status = svc.update(payload)
 
             msg = (

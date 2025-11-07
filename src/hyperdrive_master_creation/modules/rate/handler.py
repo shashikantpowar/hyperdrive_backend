@@ -40,9 +40,10 @@ def create_rate(**kwargs):
     """
     token_data = kwargs.get("token_data")
     payload = kwargs.get("payload")
+    user_id = token_data.get("employee_id")
     try:
         with session_scope() as s:
-            svc = RateService(s, 381260)
+            svc = RateService(s, user_id)
             res, status = svc.create(payload)
             if status != 200:
                 return error_response(status_code=status, error=res.get("error"))
@@ -82,13 +83,13 @@ def update_rate(**kwargs):
     """
     payload = kwargs.get("payload")
     token_data = kwargs.get("token_data")
-
+    user_id = token_data.get("employee_id")
     if not payload or not payload.get("rate_id"):
         return error_response(status_code=400, error="Missing 'rate_id' in payload.")
 
     try:
         with session_scope() as s:
-            svc = RateService(s, 381260)
+            svc = RateService(s, user_id)
             res, status = svc.update(payload)
 
             if status in [200, 202]:
@@ -122,10 +123,10 @@ def list_rates(**kwargs):
     limit = int(params.get("pageSize", 10))
     offset = int(params.get("page", 1))
     search = params.get("search", "")
-
+    user_id = kwargs.get('token_data').get("employee_id")
     try:
         with session_scope() as s:
-            svc = RateService(s, 381260)
+            svc = RateService(s, user_id)
             res, msg, status_code = svc.list(params, limit, offset, search)
             return success_response(status_code=status_code, msg=msg, result=res)
 

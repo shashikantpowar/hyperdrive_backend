@@ -43,12 +43,12 @@ def create_fleet(**kwargs):
     """
     token_data = kwargs.get("token_data")
     payload = kwargs.get("payload")
-
+    user_id = kwargs.get("token_data").get("employee_id")
     try:
         with session_scope() as s:
             vendor_rows, _ = query_suppliers(s, vendor_id=payload.get("vendor_id"), limit=1, offset=0)
             payload["vendor_name"] = vendor_rows[0]["sup_name"] if vendor_rows else ""
-            svc = FleetService(s, 381260)
+            svc = FleetService(s, user_id)
             res, status_code = svc.create(payload)
             return success_response(status_code=status_code, msg="Fleet created successfully.", result=res)
     except FleetInActive as e:
@@ -73,13 +73,13 @@ def update_fleet(**kwargs):
     """
     token_data = kwargs.get("token_data")
     payload = kwargs.get("payload")
-
+    user_id = token_data.get("employee_id")
     if not payload or not payload.get("fleet_id"):
         return error_response(status_code=400, error="Missing 'fleet_id' in payload.")
 
     try:
         with session_scope() as s:
-            svc = FleetService(s, 381260)
+            svc = FleetService(s, user_id)
             res, status_code = svc.update(payload)
 
             msg = (
@@ -140,10 +140,10 @@ def list_fleet(**kwargs):
     limit = int(params.get("pageSize", 10))
     offset = int(params.get("page", 1))
     search = params.get("search", "")
-
+    user_id = kwargs.get("token_data").get("employee_id")
     try:
         with session_scope() as s:
-            svc = FleetService(s, 421523)
+            svc = FleetService(s, user_id)
             res, msg, status_code = svc.list(params, limit, offset, search)
             return success_response(status_code=status_code, msg=msg, result=res)
     except Exception as e:
