@@ -1547,3 +1547,62 @@ def doc_gen_status(event, token_data=None, _allowed_locations=None):
     except Exception as e:
         logger.error(f"Error retrieving document generation status for trip_id {trip_id}: {str(e)}")
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
+
+@require_scope_for_any_location(VIEW_TRIP)
+def is_doc_gen_required(event, token_data=None, _allowed_locations=None):
+    """
+    Checks if document generation is required for a specific trip,
+    after validating user authorization for the location.
+    """
+    try:
+        # 1. Extract Query Parameters
+        query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
+        trip_id = query_params.get('tripId')
+        loc = query_params.get('locCode')
+        
+        # 2. Authorization Check
+        if _allowed_locations is not None:
+            if int(loc) not in _allowed_locations:
+                logger.warning(f"AuthZ FAIL: User tried to access loc {loc} without permission.")
+                return _error_response("Forbidden: You do not have permission to access this location.", 403)
+
+        # 3. Secure SQL Query
+        base_sql = text("""
+            SELECT * FROM tran.shipment 
+            WHERE trip_id = :trip_id_param 
+            AND from_loc = :loc_param
+        """)
+        params = {'trip_id_param': trip_id, 'loc_param': int(loc)}
+        
+        logger.info(f"Executing is_doc_gen_required query for trip_id: {trip_id}")
+
+        with postgres_c.begin() as connection:
+            doc_req_df = pd.read_sql(base_sql, con=connection, params=params)
+
+        # 4. Process Results
+        if doc_req_df.empty:
+            is_doc_required = False
+            shipment_data = []
+            logger.warning(f"No shipment found for trip_id: {trip_id} and loc: {loc}. Doc gen not required.")
+        else:
+            is_doc_required = True
+            doc_req_df.columns = [snack_to_camel_case(col) for col in doc_req_df.columns]
+            shipment_data = doc_req_df.to_dict("records")
+
+        # 5. Build a structured, predictable response
+        result_data = {
+            "isDocGenRequired": is_doc_required,
+            "shipments": shipment_data  # This will be an empty list if no docs are required
+        }
+
+        logger.info(f"Successfully checked doc gen status for trip_id: {trip_id}")
+
+        return {
+            "statusCode": 200,
+            "msg": "Success",
+            "result": result_data
+        }
+
+    except Exception as e:
+        logger.error(f"Error checking location shipment for trip_id {trip_id}: {str(e)}")
+        return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")

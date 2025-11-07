@@ -240,3 +240,15 @@ class TripsApi(Construct):
             },
             method_responses=method_response
         )
+        
+        is_doc_gen_required_resource = trips_resource.add_resource("is_doc_gen_required")
+        is_doc_gen_required_resource.add_method(
+            "GET",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            request_parameters={
+                "method.request.querystring.tripId": True,
+                "method.request.querystring.locCode": True
+            },
+            method_responses=method_response
+        )
