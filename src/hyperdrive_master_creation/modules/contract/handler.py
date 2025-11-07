@@ -98,7 +98,7 @@ def contract_create(**kwargs):
     freight_method = (body.get("freight_method") or "").upper()
     s3_file_name = body.get("s3_file_name")
     allowed = kwargs.get("_allowed_locations") 
-
+    user_id = kwargs.get("token_data").get("employee_id")
     payload = {
         "vendor_id": vendor_id,
         "freight_method": freight_method,
@@ -168,7 +168,7 @@ def contract_create(**kwargs):
             return error_response(status_code=409, error=msg)
             # return success_response(status_code=409, msg=msg)
 
-        svc = ContractService(s, 421523)
+        svc = ContractService(s, user_id)
         res, status_code = svc.create(payload)
 
         if status_code == 409:
@@ -186,9 +186,10 @@ def list_contracts(**kwargs):
     limit = params.get("pageSize", 10)
     offset = params.get("page", 0)
     search = params.get("search", "")
-
+    user_id = kwargs.get("token_data").get("employee_id")
     with session_scope() as s:
-        svc = ContractService(s, 421523)
+        
+        svc = ContractService(s, user_id)
         res, msg, status_code = svc.list(params,limit,offset,search)
 
         return success_response(
@@ -203,6 +204,7 @@ def update_contract(**kwargs):
     """
     body = kwargs.get("payload", {})
     contract_id = body.get("contract_id")
+    user_id = kwargs.get("token_data").get("employee_id")
 
     if not contract_id:
         return error_response(status_code=400, error="Missing 'contract_id' in payload.")
@@ -261,10 +263,17 @@ def update_contract(**kwargs):
         }).mappings().first()
 
         if overlap:
+            existing_from = eff_from_date
+            existing_to = eff_to_date
             msg = (
-                f"Overlapping contract exists for Vendor {vendor_id}, "
-                f"Freight Method {freight_method}, DC {dc_city}."
+                f"Overlapping contract exists for this vendor and freight method "
+                f"({existing_from:%d-%b-%Y} to {existing_to:%d-%b-%Y})."
             )
+
+            # msg = (
+            #     f"Overlapping contract exists for Vendor {vendor_id}, "
+            #     f"Freight Method {freight_method}, DC {dc_city}."
+            # )
             return error_response(status_code=409, error=msg)
 
         current_date = datetime.now().date()
@@ -273,7 +282,7 @@ def update_contract(**kwargs):
         else:
             body["is_active"] = current_data.get("is_active", False)
 
-        svc = ContractService(s, 421523)
+        svc = ContractService(s, user_id)
         try:
             res, status_code = svc.update(contract_id, body)
         except Exception as e:
