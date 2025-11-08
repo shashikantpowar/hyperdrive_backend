@@ -428,6 +428,25 @@ class ApprovalService:
         if status.lower() == "approved":
             try:
                 self.apply_diff(row)
+                # ✅ For CREATE approvals: mark master record as approved
+                if row["action_type"].lower() == "create":
+                    entity_type = row["entity_type"]
+                    entity_id = row["entity_id"]
+                    table_map = {
+                        "contract": "contract_mast",
+                        "rate": "rate_mast",
+                        "route": "route_mast",
+                        "fleet": "fleet_mast"
+                    }
+                    table_name = table_map.get(entity_type)
+                    if table_name:
+                        upd_status = text(f"""
+                            UPDATE {secrets.SCHEMA}.{table_name}
+                            SET approval_status = 'approved',
+                                updated_at = NOW()
+                            WHERE {entity_type}_id = :eid
+                        """)
+                        self.c.execute(upd_status, {"eid": entity_id})                
                 if row["entity_type"] == "contract":
                     diff = row["diff_json"] or {}
                     if any(k in diff for k in ("effective_from", "effective_to")):
