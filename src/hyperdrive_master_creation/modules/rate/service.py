@@ -65,8 +65,12 @@ class RateService:
             FROM {secrets.SCHEMA}.rate_mast
             WHERE {where_sql}
             AND contract_id = :contract_id
-            and payload_capacity_min = :cap_min
-            and payload_capacity_max = :cap_max
+            AND (
+                (:cap_min BETWEEN payload_capacity_min AND payload_capacity_max)
+                OR (:cap_max BETWEEN payload_capacity_min AND payload_capacity_max)
+                OR (payload_capacity_min BETWEEN :cap_min AND :cap_max)
+                OR (payload_capacity_max BETWEEN :cap_min AND :cap_max)
+            )
             AND (
                     (:eff_from BETWEEN effective_from AND effective_to)
                     OR (:eff_to BETWEEN effective_from AND effective_to)
@@ -319,21 +323,46 @@ class RateService:
         if eff_from < contract["effective_from"] or eff_to > contract["effective_to"]:
             return {"error": "Rate effective dates must lie within the contract period."}, 400
 
+        # overlap_sql = text(f"""
+        #     SELECT rate_id
+        #     FROM {secrets.SCHEMA}.rate_mast
+        #     WHERE contract_id = :contract_id
+        #       AND pri_fleet_id = :pri_fleet_id
+        #       AND rate_id <> :rate_id
+        #       AND is_active = TRUE
+        #       AND ((effective_from, effective_to) OVERLAPS (:eff_from, :eff_to))
+        # """)
         overlap_sql = text(f"""
             SELECT rate_id
             FROM {secrets.SCHEMA}.rate_mast
             WHERE contract_id = :contract_id
-              AND pri_fleet_id = :pri_fleet_id
-              AND rate_id <> :rate_id
-              AND is_active = TRUE
-              AND ((effective_from, effective_to) OVERLAPS (:eff_from, :eff_to))
+            AND pri_fleet_id = :pri_fleet_id
+            AND rate_id <> :rate_id
+            AND is_active = TRUE
+            AND (
+                    -- payload capacity overlap
+                    (:cap_min BETWEEN payload_capacity_min AND payload_capacity_max)
+                    OR (:cap_max BETWEEN payload_capacity_min AND payload_capacity_max)
+                    OR (payload_capacity_min BETWEEN :cap_min AND :cap_max)
+                    OR (payload_capacity_max BETWEEN :cap_min AND :cap_max)
+                )
+            AND (
+                    -- effective date overlap
+                    (:eff_from BETWEEN effective_from AND effective_to)
+                    OR (:eff_to BETWEEN effective_from AND effective_to)
+                    OR (effective_from BETWEEN :eff_from AND :eff_to)
+                    OR (effective_to BETWEEN :eff_from AND :eff_to)
+                )
         """)
+
         overlap = self.c.execute(overlap_sql, {
             "contract_id": contract_id,
             "pri_fleet_id": pri_fleet_id,
             "eff_from": eff_from,
             "eff_to": eff_to,
             "rate_id": rate_id,
+            "cap_min": cap_min,
+            "cap_max": cap_max
         }).mappings().first()
         if overlap:
             return {"error": "Another active rate overlaps this period for the same contract and fleet."}, 409
@@ -455,8 +484,9 @@ class RateService:
                 rm.effective_from::varchar, rm.effective_to::varchar,
                 rm.approver_id, rm.pri_fleet_id,
                 rm.doc_id, cm.freight_method, cm.dc_city,
+                CONCAT('https://docuverse.dev.more.in/documents/?docId=', rm.doc_id) AS docuverse_link,
                 rm.created_at::varchar, rm.updated_at::varchar
-                {", ms.supplier_name AS vendor_name" if vendor_id else ""}
+                {", ms.supplier_name AS vendor_name" if vendor_id else ""},
             FROM {secrets.SCHEMA}.rate_mast rm
             {final_joins}
             WHERE {where_sql}

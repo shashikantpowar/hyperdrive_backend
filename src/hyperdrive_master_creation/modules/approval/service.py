@@ -33,7 +33,6 @@ def _normalize_for_json(obj):
 class ApprovalNotFound(Exception):
     pass
 
-
 class ApprovalService:
     def __init__(self, conn, owner_user_id: int):
         self.c = conn
@@ -233,69 +232,6 @@ class ApprovalService:
         print(f"✅ Raised new approval for {et} {entity_id}, group {group_id}")
         return group_id
 
-    # def raise_approval(
-    #     self,
-    #     entity_type: str,
-    #     entity_id: int,
-    #     action_type: str,
-    #     payload_json: dict,
-    #     diff_json: dict | None = None,
-    #     approver_id: int | None = None
-    # ):
-    #     existing_group_q = text(f"""
-    #         SELECT approval_group_id 
-    #         FROM {secrets.SCHEMA}.approval_queue
-    #         WHERE entity_type = :et AND entity_id = :eid
-    #           AND status = 'pending'
-    #         LIMIT 1
-    #     """)
-    #     row = self.c.execute(existing_group_q, {"et": entity_type, "eid": entity_id}).mappings().first()
-
-    #     if row and row["approval_group_id"]:
-    #         group_id = row["approval_group_id"]
-    #     else:
-    #         group_id_q = text(f"SELECT COALESCE(MAX(approval_group_id), 0) + 1 FROM {secrets.SCHEMA}.approval_queue")
-    #         group_id = self.c.execute(group_id_q).scalar() or 1
-
-    #     if (action_type or "").lower() == "create":
-    #         current_data_json = {}
-    #     else:
-    #         current_data_json = self._get_current_data(entity_type, entity_id) or {}
-
-    #     diff_json = diff_json or {}
-    #     payload_json = payload_json or {}
-
-    #     ins = text(f"""
-    #         INSERT INTO {secrets.SCHEMA}.approval_queue (
-    #             entity_type, entity_id, action_type,
-    #             payload_json, current_data_json, diff_json,
-    #             approver_id, requester_id, status,
-    #             approval_group_id, created_at, updated_at
-    #         )
-    #         VALUES (
-    #             :et, :eid, :act,
-    #             :payload, :current_data, :diff,
-    #             :approver, :requester, 'pending',
-    #             :gid, NOW(), NOW()
-    #         )
-    #     """)
-    #     print(current_data_json, "JSSS")
-
-    #     self.c.execute(ins, {
-    #         "et": entity_type,
-    #         "eid": entity_id,
-    #         "act": action_type,
-    #         "payload": json.dumps(payload_json),
-    #         "current_data": json.dumps(current_data_json),
-    #         "diff": json.dumps(diff_json),
-    #         "approver": approver_id,
-    #         "requester": self.owner_user_id,
-    #         "gid": group_id
-    #     })
-    #     self.c.commit()
-    #     print(f"✅ Raised approval for {entity_type} {entity_id}, group {group_id}")
-    #     return group_id
-
     def apply_diff(self, approval_row):
         table_map = {
             "contract": "contract_mast",
@@ -322,6 +258,68 @@ class ApprovalService:
         self.c.execute(update_sql, params)
         print(f"✅ Applied diff for {entity_type} {approval_row['entity_id']}")
 
+    def _sync_rate_effective_dates(self, contract_id: int, new_from: str, new_to: str):
+        """
+        Align all rate cards under the contract with the new contract effective dates.
+        Only updates rates that fall outside the new contract range,
+        and skips any rate already under approval.
+        """
+        # Step 1: Parse as dates
+        from datetime import date
+        from dateutil.parser import parse
+
+        try:
+            new_from_dt = parse(new_from).date()
+            new_to_dt = parse(new_to).date()
+        except Exception:
+            print(f"⚠️ Invalid date format for contract {contract_id}")
+            return
+
+        # Step 2: Fetch linked rates
+        rate_q = text(f"""
+            SELECT rate_id, effective_from::date AS rf, effective_to::date AS rt
+            FROM {secrets.SCHEMA}.rate_mast
+            WHERE contract_id = :cid
+            AND COALESCE(is_active, true)
+        """)
+        rates = self.c.execute(rate_q, {"cid": contract_id}).mappings().all()
+
+        for r in rates:
+            rid, rf, rt = r["rate_id"], r["rf"], r["rt"]
+
+            # Skip if rate already within range
+            if rf >= new_from_dt and rt <= new_to_dt:
+                continue
+
+            # Step 3: Skip if a pending approval already exists for this rate
+            pending_q = text(f"""
+                SELECT 1 FROM {secrets.SCHEMA}.approval_queue
+                WHERE entity_type = 'rate'
+                AND entity_id = :rid
+                AND status = 'pending'
+                LIMIT 1
+            """)
+            exists = self.c.execute(pending_q, {"rid": rid}).scalar()
+            if exists:
+                print(f"⏩ Skipping rate {rid} (pending approval exists)")
+                continue
+
+            # Step 4: Clamp new dates within contract range
+            adj_from = max(rf, new_from_dt)
+            adj_to = min(rt, new_to_dt)
+
+            upd = text(f"""
+                UPDATE {secrets.SCHEMA}.rate_mast
+                SET effective_from = :ef,
+                    effective_to   = :et,
+                    updated_at = NOW()
+                WHERE rate_id = :rid
+            """)
+            self.c.execute(upd, {"ef": adj_from, "et": adj_to, "rid": rid})
+            print(f"🔄 Updated rate {rid} effective period → {adj_from} to {adj_to}")
+
+        self.c.commit()    
+        
     def process_single(self, approval_id: int, status: str, remarks: str = None):
         q = text(f"""
             SELECT *
@@ -339,6 +337,14 @@ class ApprovalService:
         if status.lower() == "approved":
             try:
                 self.apply_diff(row)
+                if row["entity_type"] == "contract":
+                    diff = row["diff_json"] or {}
+                    if any(k in diff for k in ("effective_from", "effective_to")):
+                        new_from = (diff.get("effective_from") or {}).get("new")
+                        new_to = (diff.get("effective_to") or {}).get("new")
+                        if new_from and new_to:
+                            self._sync_rate_effective_dates(row["entity_id"], new_from, new_to)
+
                 upd = text(f"""
                     UPDATE {secrets.SCHEMA}.approval_queue
                     SET status = 'approved',
@@ -729,7 +735,22 @@ class ApprovalService:
             if et == "contract":
                 record["contractId"]   = eid
                 record["contractName"] = pay.get("contract_name") or cur.get("contract_name")
-                record["freightMethod"]= pay.get("freight_method") or cur.get("freight_method")
+                # record["freightMethod"]= pay.get("freight_method") or cur.get("freight_method")
+                fm = pay.get("freight_method") or cur.get("freight_method")
+                if not fm and eid:
+                    row_fm = self.c.execute(
+                        text(f"""
+                            SELECT freight_method
+                            FROM {secrets.SCHEMA}.contract_mast
+                            WHERE contract_id = :cid
+                        """),
+                        {"cid": eid}
+                    ).mappings().first()
+                    fm = row_fm["freight_method"] if row_fm else None
+                if fm:
+                    record["freightMethod"] = fm
+
+                vendor_id_for_name = pay.get("vendor_id") or cur.get("vendor_id")                
                 vendor_id_for_name = pay.get("vendor_id") or cur.get("vendor_id")
 
             elif et == "rate":
@@ -737,13 +758,24 @@ class ApprovalService:
                 cid = pay.get("contract_id") or cur.get("contract_id")
                 if cid is not None:
                     record["contractId"] = cid
-                # try resolve vendor via direct vendor_id; fallback via contract.vendor_id
+
+                fm = pay.get("freight_method") or cur.get("freight_method")
+                if not fm and cid:
+                    row_fm = self.c.execute(
+                        text(f"""
+                            SELECT freight_method
+                            FROM {secrets.SCHEMA}.contract_mast
+                            WHERE contract_id = :cid
+                        """),
+                        {"cid": cid}
+                    ).mappings().first()
+                    fm = row_fm["freight_method"] if row_fm else None
+                if fm:
+                    record["freightMethod"] = fm
+
                 vendor_id_for_name = (
                     pay.get("vendor_id") or cur.get("vendor_id") or _get_contract_vendor_id_cached(cid)
                 )
-                fm = pay.get("freight_method") or cur.get("freight_method")
-                if fm is not None:
-                    record["freightMethod"] = fm
 
             elif et == "route":
                 record["routeId"] = eid

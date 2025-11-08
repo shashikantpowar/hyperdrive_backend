@@ -170,7 +170,17 @@ class ContractService:
         q = text(f"""
             SELECT contract_id, contract_name, vendor_id, sup_name as vendor_name, freight_method, contract_details,
                    approval_date::varchar, effective_from::varchar, effective_to::varchar,
-                   is_active, created_at::varchar, updated_at::varchar, doc_id, dc_city
+                   is_active, created_at::varchar, updated_at::varchar, doc_id, dc_city,
+                    CONCAT('https://docuverse.dev.more.in/documents/?docId=', cm.doc_id) AS docuverse_link,
+                    CASE 
+                        WHEN EXISTS (
+                            SELECT 1 
+                            FROM {secrets.SCHEMA}.approval_queue aq
+                            WHERE aq.entity_id = cm.contract_id 
+                            AND LOWER(aq.status) = 'pending'
+                        ) THEN 'pending'
+                        ELSE 'approved'
+                    END AS approval_status
             FROM {secrets.SCHEMA}.contract_mast cm
             INNER JOIN {secrets.MASTER_SCHEMA}.supplier ms on ms.supplier = cm.vendor_id
             WHERE {where_sql}
