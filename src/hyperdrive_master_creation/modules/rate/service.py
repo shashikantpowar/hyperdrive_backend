@@ -471,6 +471,10 @@ class RateService:
                 ON cm.contract_id = rm.contract_id
             LEFT JOIN {secrets.SCHEMA}.route_mast rt 
                 ON rt.route_id = rm.trip_rate_route_id
+            LEFT JOIN {secrets.SCHEMA}.fleet_mast fm_primary
+                ON fm_primary.fleet_id = rm.pri_fleet_id
+            LEFT JOIN {secrets.SCHEMA}.fleet_mast fm_secondary
+                ON fm_secondary.fleet_id = rm.sec_fleet_id                
         """
 
         final_joins = base_joins + join_sql
@@ -485,7 +489,9 @@ class RateService:
                 rm.approver_id, rm.pri_fleet_id,
                 rm.doc_id, cm.freight_method, cm.dc_city,
                 CONCAT('https://docuverse.dev.more.in/documents/?docId=', rm.doc_id) AS docuverse_link,
-                rm.created_at::varchar, rm.updated_at::varchar
+                rm.created_at::varchar, rm.updated_at::varchar,
+                fm_primary.vehicle_num AS primary_vehicle_num,
+                fm_secondary.vehicle_num AS secondary_vehicle_num              
                 {", ms.supplier_name AS vendor_name" if vendor_id else ""}
             FROM {secrets.SCHEMA}.rate_mast rm
             {final_joins}
