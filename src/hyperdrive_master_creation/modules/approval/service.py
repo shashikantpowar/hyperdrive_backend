@@ -806,7 +806,7 @@ class ApprovalService:
 
         def _prune_nones(obj):
             if isinstance(obj, dict):
-                return {k: _prune_nones(v) for k, v in obj.items() if not (v is None and k not in ("remarks", "doc_id"))}
+                return {k: _prune_nones(v) for k, v in obj.items() if not (v is None and k not in ("remarks", "docuverse_link"))}
             if isinstance(obj, list):
                 return [_prune_nones(v) for v in obj if v is not None]
             return obj
@@ -859,8 +859,9 @@ class ApprovalService:
                 print("🐍 File: approval/service.py | Line: 859 | _get_contract_vendor_id_cached ~ updated",updated)
                 self._enrich_names_in_blocks(original, updated)
                 doc_id = updated.get("doc_id")
-                if doc_id:
-                    record["docuverse_link"] = f"https://docuverse.dev.more.in/documents/?docId={doc_id}"
+                print("🐍 File: approval/service.py | Line: 862 | _get_contract_vendor_id_cached ~ doc_id",doc_id)                
+                record["docuverse_link"] = f"https://docuverse.dev.more.in/documents/?docId={doc_id}"  if doc_id else None
+                
             elif act == "update":
                 for k, ch in diff.items():
                     original[k] = ch.get("old")
