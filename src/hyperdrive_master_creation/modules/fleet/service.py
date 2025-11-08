@@ -237,7 +237,7 @@ class FleetService:
             raise Exception("Upload to destination bucket failed; aborting fleet creation.")
 
         print("✅ File moved to destination bucket successfully.")
-        payload_res = invoke_docuverse_api(s3_file_name, "Supply Chain", "hyperdrive", tags=[payload.get("vendor_name")],owner_id=self.owner_user_id)
+        payload_res = invoke_docuverse_api(s3_file_name, "Supply Chain", "hyperdrive", tags=[payload.get("vendor_name")],owner_id=int(self.owner_user_id))
         print("🐍 File: fleet/service.py | create ~ payload_res", payload_res)
 
         if payload_res.get("statusCode") == 200:
@@ -532,9 +532,8 @@ class FleetService:
                 fm.gps_device_number,
                 fm.is_gps_enabled,
                 fm.is_active,
-                fm.manufac_year,
-                fm.reg_date::varchar,
                 fm.rc_doc_id,
+                fm.manufac_year,
                 fm.vehicle_category_description,
                 fm.permit_number,
                 fm.permit_valid_upto::varchar,
@@ -543,18 +542,68 @@ class FleetService:
                 fm.maker_description,
                 fm.maker_model,
                 fm.vehicle_category,
-                (va.vehicle_details::jsonb -> 'data' ->> 'vehicle_gross_weight')::float AS vehicle_gross_weight,
-                (va.vehicle_details::jsonb -> 'data' ->> 'unladen_weight')::float      AS vehicle_unladen_weight,
+                fm.updated_by,
+                fm.reg_date::varchar,
                 fm.created_at::varchar,
-                fm.updated_at::varchar
+                fm.updated_at::varchar,
+                CONCAT('https://docuverse.dev.more.in/documents/?docId=', fm.rc_doc_id) AS docuverse_link,
+                -- Enrichment fields from vehicle_attributes
+                (va.vehicle_details::jsonb -> 'data' ->> 'rc_status') AS rc_status,
+                (va.vehicle_details::jsonb -> 'data' ->> 'vehicle_gross_weight')::float AS vehicle_gross_weight,
+                (va.vehicle_details::jsonb -> 'data' ->> 'unladen_weight')::float AS vehicle_unladen_weight,
+                (va.vehicle_details::jsonb -> 'data' ->> 'vehicle_class') AS vehicle_class,
+                -- (va.vehicle_details::jsonb -> 'data' ->> 'registration_authority') AS registration_authority,
+                -- (va.vehicle_details::jsonb -> 'data' ->> 'rc_owner_name') AS owner_name
             FROM {secrets.SCHEMA}.fleet_mast fm
             INNER JOIN {secrets.MASTER_SCHEMA}.supplier ms ON ms.supplier = fm.vendor_id
             {join_contract_sql}
-            {join_attrs_sql}
+            LEFT JOIN {secrets.SCHEMA}.vehicle_attributes va
+                ON va.vehicle_number = fm.vehicle_num
             WHERE {where_sql}
             ORDER BY {order_sql}
             LIMIT :limit OFFSET :offset
-        """)
+        """)        
+        # q = text(f"""
+        #     SELECT
+        #         fm.fleet_id,
+        #         fm.vehicle_num,
+        #         fm.vendor_id,
+        #         ms.sup_name AS vendor_name,
+        #         fm.vehicle_type,
+        #         fm.payload_wt::float,
+        #         fm.payload_vol::float,
+        #         fm.length_ft::float,
+        #         fm.width_ft::float,
+        #         fm.height_ft::float,
+        #         fm.volume_cft::float,
+        #         fm.km_type,
+        #         fm.gps_provider,
+        #         fm.gps_device_number,
+        #         fm.is_gps_enabled,
+        #         fm.is_active,
+        #         fm.manufac_year,
+        #         fm.reg_date::varchar,
+        #         fm.rc_doc_id,
+        #         fm.vehicle_category_description,
+        #         fm.permit_number,
+        #         fm.permit_valid_upto::varchar,
+        #         fm.pucc_upto::varchar,
+        #         fm.insurance_upto::varchar,
+        #         fm.maker_description,
+        #         fm.maker_model,
+        #         fm.vehicle_category,
+        #         (va.vehicle_details::jsonb -> 'data' ->> 'vehicle_gross_weight')::float AS vehicle_gross_weight,
+        #         (va.vehicle_details::jsonb -> 'data' ->> 'unladen_weight')::float      AS vehicle_unladen_weight,
+        #         fm.created_at::varchar,
+        #         fm.updated_at::varchar
+        #     FROM {secrets.SCHEMA}.fleet_mast fm
+        #     INNER JOIN {secrets.MASTER_SCHEMA}.supplier ms ON ms.supplier = fm.vendor_id
+        #     {join_contract_sql}
+        #     {join_attrs_sql}
+        #     WHERE {where_sql}
+        #     ORDER BY {order_sql}
+        #     LIMIT :limit OFFSET :offset
+        # """)
 
         query_params.update({"limit": limit, "offset": (offset - 1) * limit})
 

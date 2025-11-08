@@ -334,6 +334,10 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
                     type=apigw.JsonSchemaType.STRING,
                     description="Vehicle registration number to verify GPS activity for"
                 ),
+                "actionType": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.STRING,
+                    description="Action to define the verification method"
+                ),                
                 "gpsProvider": apigw.JsonSchema(
                     type=apigw.JsonSchemaType.STRING,
                     description="GPS provider name (e.g., Fleetx, Loconav, AlphaTech, etc.)",
