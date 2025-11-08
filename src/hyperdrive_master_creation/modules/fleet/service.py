@@ -551,7 +551,17 @@ class FleetService:
                 (va.vehicle_details::jsonb -> 'data' ->> 'rc_status') AS rc_status,
                 (va.vehicle_details::jsonb -> 'data' ->> 'vehicle_gross_weight')::float AS vehicle_gross_weight,
                 (va.vehicle_details::jsonb -> 'data' ->> 'unladen_weight')::float AS vehicle_unladen_weight,
-                (va.vehicle_details::jsonb -> 'data' ->> 'vehicle_class') AS vehicle_class
+                (va.vehicle_details::jsonb -> 'data' ->> 'vehicle_class') AS vehicle_class,
+                CASE 
+                    WHEN EXISTS (
+                        SELECT 1 
+                        FROM {secrets.SCHEMA}.approval_queue aq
+                        WHERE aq.entity_id = fm.fleet_id 
+                        AND LOWER(aq.status) = 'pending'
+                    ) THEN 'pending'
+                    ELSE 'approved'
+                END AS approval_status
+
                 -- (va.vehicle_details::jsonb -> 'data' ->> 'registration_authority') AS registration_authority,
                 -- (va.vehicle_details::jsonb -> 'data' ->> 'rc_owner_name') AS owner_name
             FROM {secrets.SCHEMA}.fleet_mast fm

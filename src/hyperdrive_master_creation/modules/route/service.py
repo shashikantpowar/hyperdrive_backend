@@ -288,7 +288,16 @@ class RouteService:
                     rm.route_id, rm.route_name, est_km, toll_cost::float, frequency,
                     rm.effective_from::varchar, rm.effective_to::varchar,
                     rm.is_active, rm.created_at::varchar, rm.updated_at::varchar,
-                    rm.updated_by, rm.freight_method, est_time
+                    rm.updated_by, rm.freight_method, est_time,
+                    CASE 
+                        WHEN EXISTS (
+                            SELECT 1 
+                            FROM {secrets.SCHEMA}.approval_queue aq
+                            WHERE aq.entity_id = rm.route_id 
+                            AND LOWER(aq.status) = 'pending'
+                        ) THEN 'pending'
+                        ELSE 'approved'
+                    END AS approval_status                    
                 FROM {secrets.SCHEMA}.route_mast rm
                 {join_sql}
                 WHERE {where_sql}
