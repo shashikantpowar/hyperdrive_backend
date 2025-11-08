@@ -486,7 +486,7 @@ class RateService:
                 rm.doc_id, cm.freight_method, cm.dc_city,
                 CONCAT('https://docuverse.dev.more.in/documents/?docId=', rm.doc_id) AS docuverse_link,
                 rm.created_at::varchar, rm.updated_at::varchar
-                {", ms.supplier_name AS vendor_name" if vendor_id else ""},
+                {", ms.supplier_name AS vendor_name" if vendor_id else ""}
             FROM {secrets.SCHEMA}.rate_mast rm
             {final_joins}
             WHERE {where_sql}
