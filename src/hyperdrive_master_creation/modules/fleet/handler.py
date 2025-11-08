@@ -338,213 +338,77 @@ def list_gps_vendors(**kwargs):
 
 
 
-@require_scope([WRITE_VEHICLE])
-def verify_gps_device_status(**kwargs):
-    """
-    Expected payload:
-    {
-        "vehicle_num": "MH12AB1234",
-        "gps_provider": "fleetx",
-        "action_type": "create" | "update" | "sync"
-    }
-
-    Behavior:
-    - If action_type = 'create' and gps_provider is provided → check that specific provider table.
-    - Otherwise → search across all provider tables (union query).
-    """
-    payload = kwargs.get("payload", {})
-    vehicle_num = (payload.get("vehicle_num") or "").strip()
-    gps_provider = (payload.get("gps_provider") or "").lower().strip()
-    action_type = payload.get("action_type")
-    if (not vehicle_num) or (not action_type):
-        return error_response(status_code=400, error="Missing required field: vehicle_num or action")
-
-    provider_table_map = {
-        "wheelseye": {"table": "gps_wheels_eye", "datetime_col": "created_date", "vehicle_num": "vehicle_number"},
-        "alphatech": {"table": "gps_alphatech", "datetime_col": "datetime", "vehicle_num": "vehicle_no"},
-        "compasstransight": {"table": "gps_transight", "datetime_col": "time", "vehicle_num": "vehicle"},
-        "fleetx": {"table": "gps_fleetx", "datetime_col": "last_updated_at", "vehicle_num": "vehicle_number"},
-        "jtrack": {"table": "gps_jtrack", "datetime_col": "gps_datetime", "vehicle_num": "vehicle_number"},
-        "hitecpoint": {"table": "gps_hitecpoint", "datetime_col": "lastdate", "vehicle_num": "veh_name"},
-        "apmkingstrack": {"table": "gps_apm_kingstrack", "datetime_col": "timestamp", "vehicle_num": "plate_no"},
-        "loconav": {"table": "gps_loconav", "datetime_col": "location_timestamp", "vehicle_num": "vehicle_number"},
-        "kttelemetic": {"table": "gps_kttelemetic", "datetime_col": "timestamp", "vehicle_num": "vehicle"},
-        "navilap": {"table": "gps_navilap", "datetime_col": "timestamp", "vehicle_num": "vehicle_no"},
-        "gati": {"table": "gps_gati", "datetime_col": "last_update", "vehicle_num": "name"},
-        "volty": {"table": "gps_volty", "datetime_col": "time", "vehicle_num": "regno"},
-        "pidge": {"table": "gps_pidge", "datetime_col": "dttime", "vehicle_num": "vname"},
-    }
-
-    try:
-        with session_scope() as s:
-            # --- CASE 1: "create" with gps_provider (specific table check)
-            if action_type == "create" and gps_provider:
-                if gps_provider not in provider_table_map:
-                    return error_response(status_code=400, error=f"Unknown GPS provider '{gps_provider}'")
-
-                p = provider_table_map[gps_provider]
-                q = text(f"""
-                    SELECT {p['datetime_col']} AS last_signal_time
-                    FROM {secrets.FMS_SCHEMA}.{p['table']}
-                    WHERE {p['vehicle_num']} = :vehicle_num
-                    ORDER BY {p['datetime_col']} DESC
-                    LIMIT 1
-                """)
-                row = s.execute(q, {"vehicle_num": vehicle_num}).mappings().first()
-
-                if not row or not row.get("last_signal_time"):
-                    return error_response(
-                        status_code=404,
-                        error=f"No GPS data found for vehicle '{vehicle_num}' in {gps_provider}."
-                    )
-
-                last_signal_time = row["last_signal_time"]
-                if isinstance(last_signal_time, str):
-                    try:
-                        last_signal_time = datetime.fromisoformat(last_signal_time)
-                    except Exception:
-                        last_signal_time = datetime.strptime(last_signal_time.split(".")[0], "%Y-%m-%d %H:%M:%S")
-
-                status = "active" if (datetime.now() - last_signal_time).days < 1 else "inactive"
-                return success_response(
-                    status_code=200,
-                    msg=f"GPS device in {gps_provider} is {status}.",
-                    result={
-                        "vehicleNum": vehicle_num,
-                        "gpsProvider": gps_provider,
-                        "status": status,
-                        "lastSignalTime": last_signal_time.isoformat()
-                    }
-                )
-
-            # --- CASE 2: other action_type (search across all providers)
-            else:
-                union_queries = [
-                    f"SELECT '{provider}' AS provider, {p['datetime_col']}::timestamp AS last_signal_time "
-                    f"FROM {secrets.FMS_SCHEMA}.{p['table']} "
-                    f"WHERE {p['vehicle_num']} = :vehicle_num"
-                    for provider, p in provider_table_map.items()
-                ]
-
-                union_sql = " UNION ALL ".join(union_queries)
-                final_sql = f"""
-                    SELECT provider, last_signal_time
-                    FROM (
-                        {union_sql}
-                    ) AS combined
-                    WHERE last_signal_time IS NOT NULL
-                    ORDER BY last_signal_time DESC
-                    LIMIT 1
-                """
-
-                row = s.execute(text(final_sql), {"vehicle_num": vehicle_num}).mappings().first()
-                if not row:
-                    return error_response(status_code=404, error=f"No GPS data found for vehicle '{vehicle_num}' in any provider.")
-
-                provider = row["provider"]
-                last_signal_time = row["last_signal_time"]
-
-                if isinstance(last_signal_time, str):
-                    try:
-                        last_signal_time = datetime.fromisoformat(last_signal_time)
-                    except Exception:
-                        last_signal_time = datetime.strptime(last_signal_time.split(".")[0], "%Y-%m-%d %H:%M:%S")
-
-                status = "active" if (datetime.now() - last_signal_time).days < 1 else "inactive"
-
-                return success_response(
-                    status_code=200,
-                    msg=f"Vehicle found in {provider} (status: {status}).",
-                    result={
-                        "vehicleNum": vehicle_num,
-                        "gpsProvider": provider,
-                        "status": status,
-                        "lastSignalTime": last_signal_time.isoformat()
-                    }
-                )
-    except Exception as e:
-        print(f"🐍 verify_gps_device_status | Exception: {e}")
-        return error_response(status_code=500, error=f"Failed to verify GPS device status: {e}")
-
 # @require_scope([WRITE_VEHICLE])
 # def verify_gps_device_status(**kwargs):
 #     """
 #     Expected payload:
 #     {
 #         "vehicle_num": "MH12AB1234",
-#         "gps_provider": "fleetx"
-#     }
-
-#     Returns:
-#     {
-#         "vehicle_num": "MH12AB1234",
 #         "gps_provider": "fleetx",
-#         "status": "active" | "inactive",
-#         "last_signal_time": "2025-10-16T14:05:23"
+#         "action_type": "create" | "update" | "sync"
 #     }
+
+#     Behavior:
+#     - If action_type = 'create' and gps_provider is provided → check that specific provider table.
+#     - Otherwise → search across all provider tables (union query).
 #     """
-
 #     payload = kwargs.get("payload", {})
-#     vehicle_num = payload.get("vehicle_num")
+#     vehicle_num = (payload.get("vehicle_num") or "").strip()
 #     gps_provider = (payload.get("gps_provider") or "").lower().strip()
+#     action_type = payload.get("action_type")
+#     if (not vehicle_num) or (not action_type):
+#         return error_response(status_code=400, error="Missing required field: vehicle_num or action")
 
-#     if not vehicle_num or not gps_provider:
-#         return error_response(status_code=400, error="Missing required fields: vehicle_num or gps_provider")
+#     provider_table_map = {
+#         "wheelseye": {"table": "gps_wheels_eye", "datetime_col": "created_date", "vehicle_num": "vehicle_number"},
+#         "alphatech": {"table": "gps_alphatech", "datetime_col": "datetime", "vehicle_num": "vehicle_no"},
+#         "compasstransight": {"table": "gps_transight", "datetime_col": "time", "vehicle_num": "vehicle"},
+#         "fleetx": {"table": "gps_fleetx", "datetime_col": "last_updated_at", "vehicle_num": "vehicle_number"},
+#         "jtrack": {"table": "gps_jtrack", "datetime_col": "gps_datetime", "vehicle_num": "vehicle_number"},
+#         "hitecpoint": {"table": "gps_hitecpoint", "datetime_col": "lastdate", "vehicle_num": "veh_name"},
+#         "apmkingstrack": {"table": "gps_apm_kingstrack", "datetime_col": "timestamp", "vehicle_num": "plate_no"},
+#         "loconav": {"table": "gps_loconav", "datetime_col": "location_timestamp", "vehicle_num": "vehicle_number"},
+#         "kttelemetic": {"table": "gps_kttelemetic", "datetime_col": "timestamp", "vehicle_num": "vehicle"},
+#         "navilap": {"table": "gps_navilap", "datetime_col": "timestamp", "vehicle_num": "vehicle_no"},
+#         "gati": {"table": "gps_gati", "datetime_col": "last_update", "vehicle_num": "name"},
+#         "volty": {"table": "gps_volty", "datetime_col": "time", "vehicle_num": "regno"},
+#         "pidge": {"table": "gps_pidge", "datetime_col": "dttime", "vehicle_num": "vname"},
+#     }
 
-#     if secrets.VERIFY_GPS_DEVICE_STATUS.upper() == "TRUE":
-#         provider_table_map = {
-#             "wheelseye": {"table": "gps_wheels_eye", "datetime_col": "created_date", "vehicle_num":"vehicle_num"},
-#             "alphatech": {"table": "gps_alphatech", "datetime_col": "datetime","vehicle_num":"vehicle_no"},
-#             "compasstransight": {"table": "gps_transight", "datetime_col": "time","vehicle_num":"vehicle"},
-#             "fleetx": {"table": "gps_fleetx", "datetime_col": "last_updated_at","vehicle_num":"vehicle_number"},
-#             "jtrack": {"table": "gps_jtrack", "datetime_col": "gps_datetime","vehicle_num":"vehicle_number"},
-#             "hitecpoint": {"table": "gps_hitecpoint", "datetime_col": "lastdate","vehicle_num":"veh_name"},
-#             "apmkingstrack": {"table": "gps_apm_kingstrack", "datetime_col": "timestamp","vehicle_num":"plate_no"},
-#             "loconav": {"table": "gps_loconav", "datetime_col": "location_timestamp","vehicle_num":"vehicle_number"},
-#             "kttelemetic": {"table": "gps_kttelemetic", "datetime_col": "timestamp","vehicle_num":"vehicle"},
-#             "navilap": {"table": "gps_navilap", "datetime_col": "timestamp","vehicle_num":"vehicle_no"},
-#             "gati": {"table": "gps_gati", "datetime_col": "last_update","vehicle_num":"name"},
-#             "volty": {"table": "gps_volty", "datetime_col": "time","vehicle_num":"regno"},
-#             "pidge": {"table": "gps_pidge", "datetime_col": "dttime","vehicle_num":"vname"}
-#         }
+#     try:
+#         with session_scope() as s:
+#             # --- CASE 1: "create" with gps_provider (specific table check)
+#             if action_type == "create" and gps_provider:
+#                 if gps_provider not in provider_table_map:
+#                     return error_response(status_code=400, error=f"Unknown GPS provider '{gps_provider}'")
 
-#         if gps_provider not in provider_table_map:
-#             return error_response(status_code=400, error=f"Unknown GPS provider '{gps_provider}'")
-
-#         provider_info = provider_table_map[gps_provider]
-#         table_name = provider_info["table"]
-#         datetime_col = provider_info["datetime_col"]
-#         vehicle_num = provider_info["vehicle_num"]
-
-#         try:
-#             with session_scope() as s:
+#                 p = provider_table_map[gps_provider]
 #                 q = text(f"""
-#                     SELECT {datetime_col} 
-#                     FROM {secrets.FMS_SCHEMA}.{table_name}
-#                     WHERE {vehicle_num} = :vehicle_num
-#                     ORDER BY {datetime_col} DESC
+#                     SELECT {p['datetime_col']} AS last_signal_time
+#                     FROM {secrets.FMS_SCHEMA}.{p['table']}
+#                     WHERE {p['vehicle_num']} = :vehicle_num
+#                     ORDER BY {p['datetime_col']} DESC
 #                     LIMIT 1
 #                 """)
 #                 row = s.execute(q, {"vehicle_num": vehicle_num}).mappings().first()
 
-#                 if not row or not row.get(datetime_col):
+#                 if not row or not row.get("last_signal_time"):
 #                     return error_response(
-#                         status_code=400,
-#                         error=f"No GPS data found for vehicle '{vehicle_num}' in {gps_provider}.",
+#                         status_code=404,
+#                         error=f"No GPS data found for vehicle '{vehicle_num}' in {gps_provider}."
 #                     )
 
-#                 last_signal_time = row[datetime_col]
+#                 last_signal_time = row["last_signal_time"]
 #                 if isinstance(last_signal_time, str):
-#                     last_signal_time = datetime.fromisoformat(last_signal_time)
+#                     try:
+#                         last_signal_time = datetime.fromisoformat(last_signal_time)
+#                     except Exception:
+#                         last_signal_time = datetime.strptime(last_signal_time.split(".")[0], "%Y-%m-%d %H:%M:%S")
 
-#                 current_date = datetime.now().date()
-#                 last_signal_date = last_signal_time.date()
-
-#                 status = "active" if current_date == last_signal_date else "inactive"
-
+#                 status = "active" if (datetime.now() - last_signal_time).days < 1 else "inactive"
 #                 return success_response(
 #                     status_code=200,
-#                     msg=f"GPS device is {status}.",
+#                     msg=f"GPS device in {gps_provider} is {status}.",
 #                     result={
 #                         "vehicleNum": vehicle_num,
 #                         "gpsProvider": gps_provider,
@@ -553,19 +417,155 @@ def verify_gps_device_status(**kwargs):
 #                     }
 #                 )
 
-#         except Exception as e:
-#             print(f"🐍 File: fleet/handler.py | verify_gps_device_status | Exception: {e}")
-#             return error_response(status_code=500, error=f"Failed to verify GPS device status: {e}")
-#     else:
-#         return success_response(
-#             status_code=200,
-#             msg=f"GPS device is active.",
-#             result={
-#                 "vehicleNum": vehicle_num,
-#                 "gpsProvider": gps_provider,
-#                 "status": "active",
-#                 "lastSignalTime": datetime.now().isoformat()
-#             }
-#         )        
+#             # --- CASE 2: other action_type (search across all providers)
+#             else:
+#                 union_queries = [
+#                     f"SELECT '{provider}' AS provider, {p['datetime_col']}::timestamp AS last_signal_time "
+#                     f"FROM {secrets.FMS_SCHEMA}.{p['table']} "
+#                     f"WHERE {p['vehicle_num']} = :vehicle_num"
+#                     for provider, p in provider_table_map.items()
+#                 ]
+
+#                 union_sql = " UNION ALL ".join(union_queries)
+#                 final_sql = f"""
+#                     SELECT provider, last_signal_time
+#                     FROM (
+#                         {union_sql}
+#                     ) AS combined
+#                     WHERE last_signal_time IS NOT NULL
+#                     ORDER BY last_signal_time DESC
+#                     LIMIT 1
+#                 """
+
+#                 row = s.execute(text(final_sql), {"vehicle_num": vehicle_num}).mappings().first()
+#                 if not row:
+#                     return error_response(status_code=404, error=f"No GPS data found for vehicle '{vehicle_num}' in any provider.")
+
+#                 provider = row["provider"]
+#                 last_signal_time = row["last_signal_time"]
+
+#                 if isinstance(last_signal_time, str):
+#                     try:
+#                         last_signal_time = datetime.fromisoformat(last_signal_time)
+#                     except Exception:
+#                         last_signal_time = datetime.strptime(last_signal_time.split(".")[0], "%Y-%m-%d %H:%M:%S")
+
+#                 status = "active" if (datetime.now() - last_signal_time).days < 1 else "inactive"
+
+#                 return success_response(
+#                     status_code=200,
+#                     msg=f"Vehicle found in {provider} (status: {status}).",
+#                     result={
+#                         "vehicleNum": vehicle_num,
+#                         "gpsProvider": provider,
+#                         "status": status,
+#                         "lastSignalTime": last_signal_time.isoformat()
+#                     }
+#                 )
+#     except Exception as e:
+#         print(f"🐍 verify_gps_device_status | Exception: {e}")
+#         return error_response(status_code=500, error=f"Failed to verify GPS device status: {e}")
+
+@require_scope([WRITE_VEHICLE])
+def verify_gps_device_status(**kwargs):
+    """
+    Expected payload:
+    {
+        "vehicle_num": "MH12AB1234",
+        "gps_provider": "fleetx"
+    }
+
+    Returns:
+    {
+        "vehicle_num": "MH12AB1234",
+        "gps_provider": "fleetx",
+        "status": "active" | "inactive",
+        "last_signal_time": "2025-10-16T14:05:23"
+    }
+    """
+
+    payload = kwargs.get("payload", {})
+    vehicle_num = payload.get("vehicle_num")
+    gps_provider = (payload.get("gps_provider") or "").lower().strip()
+    action_type = payload.get("action_type")
+    if (not vehicle_num) or (not action_type):
+        return error_response(status_code=400, error="Missing required field: vehicle_num or action")
+
+    if secrets.VERIFY_GPS_DEVICE_STATUS.upper() == "TRUE":
+        provider_table_map = {
+            "wheelseye": {"table": "gps_wheels_eye", "datetime_col": "created_date", "vehicle_num":"vehicle_num"},
+            "alphatech": {"table": "gps_alphatech", "datetime_col": "datetime","vehicle_num":"vehicle_no"},
+            "compasstransight": {"table": "gps_transight", "datetime_col": "time","vehicle_num":"vehicle"},
+            "fleetx": {"table": "gps_fleetx", "datetime_col": "last_updated_at","vehicle_num":"vehicle_number"},
+            "jtrack": {"table": "gps_jtrack", "datetime_col": "gps_datetime","vehicle_num":"vehicle_number"},
+            "hitecpoint": {"table": "gps_hitecpoint", "datetime_col": "lastdate","vehicle_num":"veh_name"},
+            "apmkingstrack": {"table": "gps_apm_kingstrack", "datetime_col": "timestamp","vehicle_num":"plate_no"},
+            "loconav": {"table": "gps_loconav", "datetime_col": "location_timestamp","vehicle_num":"vehicle_number"},
+            "kttelemetic": {"table": "gps_kttelemetic", "datetime_col": "timestamp","vehicle_num":"vehicle"},
+            "navilap": {"table": "gps_navilap", "datetime_col": "timestamp","vehicle_num":"vehicle_no"},
+            "gati": {"table": "gps_gati", "datetime_col": "last_update","vehicle_num":"name"},
+            "volty": {"table": "gps_volty", "datetime_col": "time","vehicle_num":"regno"},
+            "pidge": {"table": "gps_pidge", "datetime_col": "dttime","vehicle_num":"vname"}
+        }
+
+        if gps_provider not in provider_table_map:
+            return error_response(status_code=400, error=f"Unknown GPS provider '{gps_provider}'")
+
+        provider_info = provider_table_map[gps_provider]
+        table_name = provider_info["table"]
+        datetime_col = provider_info["datetime_col"]
+        vehicle_num = provider_info["vehicle_num"]
+
+        try:
+            with session_scope() as s:
+                q = text(f"""
+                    SELECT {datetime_col} 
+                    FROM {secrets.FMS_SCHEMA}.{table_name}
+                    WHERE {vehicle_num} = :vehicle_num
+                    ORDER BY {datetime_col} DESC
+                    LIMIT 1
+                """)
+                row = s.execute(q, {"vehicle_num": vehicle_num}).mappings().first()
+
+                if not row or not row.get(datetime_col):
+                    return error_response(
+                        status_code=400,
+                        error=f"No GPS data found for vehicle '{vehicle_num}' in {gps_provider}.",
+                    )
+
+                last_signal_time = row[datetime_col]
+                if isinstance(last_signal_time, str):
+                    last_signal_time = datetime.fromisoformat(last_signal_time)
+
+                current_date = datetime.now().date()
+                last_signal_date = last_signal_time.date()
+
+                status = "active" if current_date == last_signal_date else "inactive"
+
+                return success_response(
+                    status_code=200,
+                    msg=f"GPS device is {status}.",
+                    result={
+                        "vehicleNum": vehicle_num,
+                        "gpsProvider": gps_provider,
+                        "status": status,
+                        "lastSignalTime": last_signal_time.isoformat()
+                    }
+                )
+
+        except Exception as e:
+            print(f"🐍 File: fleet/handler.py | verify_gps_device_status | Exception: {e}")
+            return error_response(status_code=500, error=f"Failed to verify GPS device status: {e}")
+    else:
+        return success_response(
+            status_code=200,
+            msg=f"GPS device is active.",
+            result={
+                "vehicleNum": vehicle_num,
+                "gpsProvider": gps_provider,
+                "status": "active",
+                "lastSignalTime": datetime.now().isoformat()
+            }
+        )        
 
 
