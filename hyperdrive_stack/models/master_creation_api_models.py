@@ -301,7 +301,9 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
                 "manufacYear": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
                 "regDate": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, format="date"),
                 "isActive": apigw.JsonSchema(type=apigw.JsonSchemaType.BOOLEAN),
-                "s3FileName": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING)
+                "s3FileName": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "vehicleNum": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "vendorId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
             }
         )
     )     
