@@ -9,7 +9,7 @@ from aws_cdk import (
     CfnOutput
 )
 
-from .apis import MasterCreationApi, TripsApi, LocationsApi, AdhocTripsApi, S3MappingApi, ApprovalApi
+from .apis import MasterCreationApi, TripsApi, LocationsApi, AdhocTripsApi, S3MappingApi, ApprovalApi, GeneralApplicationApi
 from .models import master_creation_api_models, trips_api_models, locations_api_models, s3_mapping_models, ad_hoc_trips_api_models
 from constructs import Construct
 
@@ -210,6 +210,13 @@ class HyperdriveUatStack(Stack):
             request_validator=api_request_validator,
             master_lambda=hyperdrive_master_creation_uat_lambda
         )
+        
+        GeneralApplicationApi(self, "GeneralApplicationApi",
+            rest_api=hyperdrive_uat_api,
+            api_v1_resource=api_v1_resource,
+            request_validator=api_request_validator,
+            master_lambda=hyperdrive_master_creation_uat_lambda
+        )        
 
         CfnOutput(self, "ApiGatewayEndpoint", description="API Gateway Endpoint for Hyperdrive UAT/PROD Lambda", value=hyperdrive_uat_api.url)
         
