@@ -38,7 +38,7 @@ class RateService:
         pri_fleet_id = payload.get("pri_fleet_id")
         cap_min = payload.get("payload_capacity_min")
         cap_max = payload.get("payload_capacity_max")
-
+        where_cond = ["1 = 1"]
         # --- Contract validation (only if contract_id is provided) ---
         if contract_id:
             contract_sql = text(f"""
@@ -54,14 +54,19 @@ class RateService:
             if eff_from < c_from or eff_to > c_to:
                 return {"error": "Rate effective range must fall within the contract's effective range"}, 400
         if pri_fleet_id:
-            where_cond = "AND pri_fleet_id = :pri_fleet_id"
-        else:
-            where_cond = "1=1"
+            where_cond.append(f"""pri_fleet_id = :pri_fleet_id""")
+        # else:
+        #     where_cond = "1=1"
+        
+
+        where_sql = " AND ".join(where_cond)            
         overlap_sql = text(f"""
             SELECT rate_id
             FROM {secrets.SCHEMA}.rate_mast
-            WHERE {where_cond}
+            WHERE {where_sql}
             AND contract_id = :contract_id
+            and payload_capacity_min = :cap_min
+            and payload_capacity_max = :cap_max
             AND (
                     (:eff_from BETWEEN effective_from AND effective_to)
                     OR (:eff_to BETWEEN effective_from AND effective_to)
@@ -74,10 +79,11 @@ class RateService:
             "pri_fleet_id": pri_fleet_id,
             "eff_from": eff_from,
             "eff_to": eff_to,
+            "cap_min": cap_min,
+            "cap_max": cap_max
         }).mappings().first()
         if overlap:
             return {"error": "Overlapping active rate already exists"}, 409
-
         if contract_id and pri_fleet_id:
             duplicate_sql = text(f"""
                 SELECT rate_id
@@ -113,7 +119,7 @@ class RateService:
         dest_post_data = pre_signed_post(payload={"key": s3_file_name, "content_type": content_type})
         push_file_from_a_to_b(source_bucket, source_key, dest_post_data)
 
-        payload_res = invoke_docuverse_api(s3_file_name, "Supply Chain", "hyperdrive", tags=["rate master", payload.get("vendor_name")],owner_id=self.owner_user_id)
+        payload_res = invoke_docuverse_api(s3_file_name, "Supply Chain", "hyperdrive", tags=["rate master", payload.get("vendor_name")],owner_id=int(self.owner_user_id))
         doc_id = None
         if payload_res.get("statusCode") == 200:
             doc_id = payload_res.get("body", {}).get("result", {}).get("doc_id", [None])[0]
@@ -457,7 +463,7 @@ class RateService:
             ORDER BY {order_sql}
             LIMIT :limit OFFSET :offset
         """)
-
+        print(q, "QQQ")
         c = text(f"""
             SELECT COUNT(*) 
             FROM {secrets.SCHEMA}.rate_mast rm

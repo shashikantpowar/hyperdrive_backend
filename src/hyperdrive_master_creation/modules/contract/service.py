@@ -54,7 +54,7 @@ class ContractService:
             self.c.commit()
             contract = {snake_to_camel_case(k): v for k, v in row.items()} if row else {}
             new_id = contract.get("contractId")
-            payload_res = invoke_docuverse_api(s3_file_name,"Supply Chain", "Hyperdrive", ["contract master", payload.get("vendor_name")], owner_id=self.owner_user_id)
+            payload_res = invoke_docuverse_api(s3_file_name,"Supply Chain", "Hyperdrive", ["contract master", payload.get("vendor_name")], owner_id=int(self.owner_user_id))
             print("🐍 File: contract/handler.py | Line: 216 | pre_signed_post ~ payload",payload_res)
             
             if payload_res.get("statusCode") == 200:
