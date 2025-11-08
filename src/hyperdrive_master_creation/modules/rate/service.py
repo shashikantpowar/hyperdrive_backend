@@ -491,7 +491,16 @@ class RateService:
                 CONCAT('https://docuverse.dev.more.in/documents/?docId=', rm.doc_id) AS docuverse_link,
                 rm.created_at::varchar, rm.updated_at::varchar,
                 fm_primary.vehicle_num AS primary_vehicle_num,
-                fm_secondary.vehicle_num AS secondary_vehicle_num              
+                fm_secondary.vehicle_num AS secondary_vehicle_num,
+                CASE 
+                    WHEN EXISTS (
+                        SELECT 1 
+                        FROM {secrets.SCHEMA}.approval_queue aq
+                        WHERE aq.entity_id = rm.rate_id 
+                        AND LOWER(aq.status) = 'pending'
+                    ) THEN 'pending'
+                    ELSE 'approved'
+                END AS approval_status                             
                 {", ms.supplier_name AS vendor_name" if vendor_id else ""}
             FROM {secrets.SCHEMA}.rate_mast rm
             {final_joins}

@@ -794,7 +794,7 @@ class ApprovalService:
 
         # -------- Data Query --------
         page_q = text(f"""
-            SELECT id AS approval_id, entity_type, entity_id, action_type,
+            SELECT id AS approval_id, entity_type, entity_id, action_type, remarks,
                 status, created_at::varchar, updated_at::varchar,
                 requester_id, approver_id, diff_json, payload_json, current_data_json
             FROM {secrets.SCHEMA}.approval_queue
@@ -806,7 +806,7 @@ class ApprovalService:
 
         def _prune_nones(obj):
             if isinstance(obj, dict):
-                return {k: _prune_nones(v) for k, v in obj.items() if v is not None}
+                return {k: _prune_nones(v) for k, v in obj.items() if not (v is None and k not in ("remarks", "doc_id"))}
             if isinstance(obj, list):
                 return [_prune_nones(v) for v in obj if v is not None]
             return obj
@@ -836,6 +836,7 @@ class ApprovalService:
             cur = r["current_data_json"] or {}
             pay = r["payload_json"] or {}
             diff = r["diff_json"] or {}
+            remarks = r["remarks"]
 
             record: Dict[str, Any] = {
                 "approval_id": r["approval_id"],
@@ -845,6 +846,7 @@ class ApprovalService:
                 "status": r["status"],
                 "created_at": r["created_at"],
                 "updated_at": r["updated_at"],
+                "remarks": remarks
             }
 
             vendor_id_for_name: int | None = None
@@ -854,8 +856,11 @@ class ApprovalService:
             # -------- Handle action type --------
             if act == "create":
                 updated = pay
+                print("🐍 File: approval/service.py | Line: 859 | _get_contract_vendor_id_cached ~ updated",updated)
                 self._enrich_names_in_blocks(original, updated)
-
+                doc_id = updated.get("doc_id")
+                if doc_id:
+                    record["docuverse_link"] = f"https://docuverse.dev.more.in/documents/?docId={doc_id}"
             elif act == "update":
                 for k, ch in diff.items():
                     original[k] = ch.get("old")
@@ -929,7 +934,9 @@ class ApprovalService:
             # -------- Finalize --------
             record["original"] = _prune_nones(original)
             record["updated"] = _prune_nones(updated)
+            print("🐍 File: approval/service.py | Line: 934 | _get_contract_vendor_id_cached ~ record",record)
             record = _prune_nones(record)
+            print("🐍 File: approval/service.py | Line: 936 | _get_contract_vendor_id_cached ~ record",record)
 
             approvals.append(record)
         camel_result = convert_keys_to_camel({"approval_list": approvals, "count": total})
