@@ -1,26 +1,21 @@
-from .service import RouteService, RouteNotFound, RouteAlreadyExist
+from .service import RouteService, RouteAlreadyExist
 from app_config.session import session_scope
 from datetime import datetime
 from utils.http_response import error_response, success_response
 from sqlalchemy import text
 from app_config.secrets import secrets
-import json
-import boto3
 import requests
 import traceback
 from utils.constants import (
-    WRITE_CONTRACT, VIEW_CONTRACT, 
-    WRITE_RATE, VIEW_RATE,
-    WRITE_VEHICLE, VIEW_VEHICLE,
-    WRITE_ROUTE, VIEW_ROUTE,
-    APPROVE_CONTRACT, APPROVE_RATE, APPROVE_ROUTE, APPROVE_VEHICLE)
+ROUTE_APPROVE, ROUTE_VIEW, ROUTE_WRITE,
+)
 from modules.auth.authentication import require_scope
 
 
 GOOGLE_MAPS_API_KEY = secrets.GOOGLE_MAPS_API_KEY
 
 
-@require_scope([WRITE_ROUTE])
+@require_scope([ROUTE_WRITE])
 def create_route(**kwargs):
     """
     Expected body (JSON):
@@ -111,7 +106,7 @@ def create_route(**kwargs):
 
         return error_response(status_code=500, error="Something went wrong while creating the route.")
 
-@require_scope([VIEW_ROUTE, WRITE_ROUTE])
+@require_scope([ROUTE_VIEW, ROUTE_WRITE, ROUTE_APPROVE])
 def list_routes(**kwargs):
     """
     List all routes with filters, pagination, and sorting.
@@ -145,7 +140,7 @@ def list_routes(**kwargs):
         return error_response(status_code=500, error="Failed to fetch route list")
 
 
-@require_scope([WRITE_ROUTE])
+@require_scope([ROUTE_WRITE])
 def update_route(**kwargs):
     token_data = kwargs.get("token_data")
     payload = kwargs.get("payload")
@@ -175,32 +170,6 @@ def update_route(**kwargs):
                 error="Update failed: Another active route already exists for the overlapping date range."
             )
         return error_response(status_code=500, error="Unexpected error while updating route.")
-        
-# @require_scope([WRITE_ROUTE])
-# def update_route(**kwargs):
-#     token_data = kwargs.get("token_data")
-#     payload = kwargs.get("payload")
-
-#     try:
-#         with session_scope() as s:
-#             svc = RouteService(s, 381260)
-#             res, status_code = svc.update(payload)
-#             return success_response(status_code=status_code, msg="Route updated successfully.", result=res)
-
-#     except RouteNotFound as e:
-#         return error_response(status_code=404, error=str(e))
-
-#     except Exception as e:
-#         print("🐍 route/handler.py | update_route:", e)
-#         traceback.print_exc()
-
-#         if "overlapping date range" in str(e).lower():
-#             return error_response(
-#                 status_code=409,
-#                 error="Update failed: Another active route already exists for the overlapping date range."
-#             )
-
-#         return error_response(status_code=500, error="Something went wrong while updating the route.")
 
 def format_duration(minutes: float) -> str:
     """
@@ -220,7 +189,6 @@ def format_duration(minutes: float) -> str:
         return f"{hours}h"
     else:
         return f"{mins}m"
-
 
 def _get_latlong_for_loc(s, loc_id: int) -> tuple[float, float]:
     """
@@ -313,7 +281,7 @@ def _get_or_fetch_distance(s, from_loc: int, to_loc: int) -> tuple[float, int]:
     return distance_km, duration_min
 
 
-@require_scope([VIEW_ROUTE, WRITE_ROUTE, APPROVE_ROUTE])
+@require_scope([ROUTE_WRITE])
 def calculate_route_estimates(**kwargs):
     """
     Body:
