@@ -30,6 +30,20 @@ def _normalize_for_json(obj):
         return float(obj)
     return obj
 
+def to_camel_case(s: str) -> str:
+    """Convert snake_case string to camelCase."""
+    parts = s.split('_')
+    return parts[0] + ''.join(p.capitalize() for p in parts[1:])
+
+def convert_keys_to_camel(obj):
+    """Recursively convert dict keys to camelCase."""
+    if isinstance(obj, list):
+        return [convert_keys_to_camel(v) for v in obj]
+    elif isinstance(obj, dict):
+        return {to_camel_case(k): convert_keys_to_camel(v) for k, v in obj.items()}
+    else:
+        return obj
+
 class ApprovalNotFound(Exception):
     pass
 
@@ -37,7 +51,83 @@ class ApprovalService:
     def __init__(self, conn, owner_user_id: int):
         self.c = conn
         self.owner_user_id = owner_user_id
+    def _enrich_route_geo_and_frequency(self, block: dict):
+        """Add lat/lng to stops, sink/source (both snake and camel), and normalize frequency list."""
+        if not block:
+            return block
 
+        # Normalize frequency if stringified JSON
+        freq = block.get("frequency")
+        if isinstance(freq, str):
+            try:
+                block["frequency"] = json.loads(freq)
+            except Exception:
+                pass
+
+        # --- Collect all loc IDs (from stops + sink/source)
+        loc_ids = set()
+        stops = block.get("stops") or []
+        for s in stops:
+            if s.get("loc"):
+                loc_ids.add(str(s["loc"]))
+
+        # handle both snake and camel keys
+        for key in ("sink_dest", "sinkDest", "source_loc", "sourceLoc"):
+            val = block.get(key)
+            if val:
+                loc_ids.add(str(val))
+
+        if not loc_ids:
+            return block
+
+        # --- Query locations
+        placeholders = ", ".join([f":loc_{i}" for i, _ in enumerate(loc_ids)])
+        params = {f"loc_{i}": loc for i, loc in enumerate(loc_ids)}
+
+        loc_sql = text(f"""
+            SELECT loc::varchar, loc_name, latitude, longitude
+            FROM {secrets.MASTER_SCHEMA}.loc
+            WHERE loc::varchar IN ({placeholders})
+        """)
+        rows = self.c.execute(loc_sql, params).mappings().all()
+        loc_map = {
+            str(r["loc"]): {
+                "lat": r["latitude"],
+                "lng": r["longitude"],
+                "loc_name": r["loc_name"]
+            }
+            for r in rows
+        }
+
+        # --- Update stops with lat/lng
+        enriched_stops = []
+        for s in stops:
+            loc = str(s.get("loc"))
+            merged = dict(s)
+            if loc in loc_map:
+                merged.update({
+                    "lat": loc_map[loc]["lat"],
+                    "lng": loc_map[loc]["lng"],
+                    "loc_name": loc_map[loc]["loc_name"]
+                })
+            enriched_stops.append(merged)
+        block["stops"] = enriched_stops
+
+        # --- Enrich sink/source loc-level coordinates
+        def apply_loc_latlng(key_base):
+            """Handles both snake and camel versions."""
+            val = block.get(key_base) or block.get(camel_to_snake_case(key_base))
+            if not val:
+                return
+            val = str(val)
+            if val in loc_map:
+                block[f"{key_base}_lat"] = loc_map[val]["lat"]
+                block[f"{key_base}_lng"] = loc_map[val]["lng"]
+
+        apply_loc_latlng("sink_dest")
+        apply_loc_latlng("source_loc")
+
+        return block
     def _fetch_loc_names(self, loc_ids: List[int]) -> Dict[int, str]:
         """Batch fetch loc_name for given loc IDs."""
         if not loc_ids:
@@ -103,6 +193,7 @@ class ApprovalService:
             if old != new:
                 diff[k] = {"old": old, "new": new}
         return diff
+    
     def raise_approval(
         self,
         entity_type: str,
@@ -610,6 +701,7 @@ class ApprovalService:
         params = params or {}
         where = ["1 = 1"]
         qparams: Dict[str, Any] = {}
+        
         if params.get("entity_type"):
             where.append("entity_type = :entity_type")
             qparams["entity_type"] = params.get("entity_type")
@@ -646,23 +738,23 @@ class ApprovalService:
 
         where_sql = " AND ".join(where)
 
-        sort_by    = (params.get("sort_by") or params.get("sortBy") or "").strip()
+        sort_by = (params.get("sort_by") or params.get("sortBy") or "").strip()
         sort_order = (params.get("sort_order") or params.get("sortOrder") or "").strip().upper()
         if sort_order not in ("ASC", "DESC"):
             sort_order = "DESC"
 
-        if sort_by == "createdAt":
+        if sort_by == "created_at":
             order_sql = f"created_at {sort_order}"
-        elif sort_by == "updatedAt":
+        elif sort_by == "updated_at":
             order_sql = f"updated_at {sort_order}"
-        elif sort_by == "contractName":
+        elif sort_by == "contract_name":
             order_sql = f"COALESCE(payload_json->>'contract_name', current_data_json->>'contract_name') {sort_order}"
         else:
             order_sql = "created_at DESC"
 
         # -------- Pagination --------
         qparams.update({"limit": limit, "offset": offset})
-        print(where_sql ,"QQQQQ")
+
         # -------- Count --------
         count_q = text(f"""
             SELECT COUNT(*) FROM {secrets.SCHEMA}.approval_queue
@@ -670,6 +762,7 @@ class ApprovalService:
         """)
         total = int(self.c.execute(count_q, qparams).scalar() or 0)
 
+        # -------- Data Query --------
         page_q = text(f"""
             SELECT id AS approval_id, entity_type, entity_id, action_type,
                 status, created_at::varchar, updated_at::varchar,
@@ -681,10 +774,6 @@ class ApprovalService:
         """)
         rows = self.c.execute(page_q, qparams).mappings().all()
 
-        print(page_q, "QQQ")
-        def _camelize_map(d: dict) -> dict:
-            return {snake_to_camel_case(k): v for k, v in d.items()}
-
         def _prune_nones(obj):
             if isinstance(obj, dict):
                 return {k: _prune_nones(v) for k, v in obj.items() if v is not None}
@@ -692,7 +781,6 @@ class ApprovalService:
                 return [_prune_nones(v) for v in obj if v is not None]
             return obj
 
-        # cache contract_id -> vendor_id to minimize round-trips
         contract_vendor_cache: Dict[int, int | None] = {}
 
         def _get_contract_vendor_id_cached(contract_id: int | None) -> int | None:
@@ -710,219 +798,113 @@ class ApprovalService:
 
         approvals: List[Dict[str, Any]] = []
 
+        # -------- Loop through approvals --------
         for r in rows:
-            et   = r["entity_type"]
-            eid  = r["entity_id"]
-            act  = (r["action_type"] or "").lower()
-            cur  = r["current_data_json"] or {}
-            pay  = r["payload_json"] or {}
+            et = r["entity_type"]
+            eid = r["entity_id"]
+            act = (r["action_type"] or "").lower()
+            cur = r["current_data_json"] or {}
+            pay = r["payload_json"] or {}
             diff = r["diff_json"] or {}
 
-            # ---------- base record (keep previous-good shape & include approvalId) ----------
             record: Dict[str, Any] = {
-                "approvalId": r["approval_id"],
-                "entityType": et,
-                "entityId":   eid,
-                "actionType": r["action_type"],
-                "status":     r["status"],
-                "createdAt":  r["created_at"],
-                "updatedAt":  r["updated_at"],
+                "approval_id": r["approval_id"],
+                "entity_type": et,
+                "entity_id": eid,
+                "action_type": r["action_type"],
+                "status": r["status"],
+                "created_at": r["created_at"],
+                "updated_at": r["updated_at"],
             }
 
-            # ---------- entity-specific projection ----------
             vendor_id_for_name: int | None = None
-
-            if et == "contract":
-                record["contractId"]   = eid
-                record["contractName"] = pay.get("contract_name") or cur.get("contract_name")
-                # record["freightMethod"]= pay.get("freight_method") or cur.get("freight_method")
-                fm = pay.get("freight_method") or cur.get("freight_method")
-                if not fm and eid:
-                    row_fm = self.c.execute(
-                        text(f"""
-                            SELECT freight_method
-                            FROM {secrets.SCHEMA}.contract_mast
-                            WHERE contract_id = :cid
-                        """),
-                        {"cid": eid}
-                    ).mappings().first()
-                    fm = row_fm["freight_method"] if row_fm else None
-                if fm:
-                    record["freightMethod"] = fm
-
-                vendor_id_for_name = pay.get("vendor_id") or cur.get("vendor_id")                
-                vendor_id_for_name = pay.get("vendor_id") or cur.get("vendor_id")
-
-            elif et == "rate":
-                record["rateId"] = eid
-                cid = pay.get("contract_id") or cur.get("contract_id")
-                if cid is not None:
-                    record["contractId"] = cid
-
-                fm = pay.get("freight_method") or cur.get("freight_method")
-                if not fm and cid:
-                    row_fm = self.c.execute(
-                        text(f"""
-                            SELECT freight_method
-                            FROM {secrets.SCHEMA}.contract_mast
-                            WHERE contract_id = :cid
-                        """),
-                        {"cid": cid}
-                    ).mappings().first()
-                    fm = row_fm["freight_method"] if row_fm else None
-                if fm:
-                    record["freightMethod"] = fm
-
-                vendor_id_for_name = (
-                    pay.get("vendor_id") or cur.get("vendor_id") or _get_contract_vendor_id_cached(cid)
-                )
-
-            elif et == "route":
-                record["routeId"] = eid
-                rn = cur.get("route_name") or pay.get("route_name")
-                if rn is not None:
-                    record["routeName"] = rn
-
-            elif et == "fleet":
-                record["fleetId"] = eid
-                vn = cur.get("vehicle_num") or pay.get("vehicle_num")
-                if vn is not None:
-                    record["vehicleNum"] = vn
-                vendor_id_for_name = pay.get("vendor_id") or cur.get("vendor_id")
-
-            if vendor_id_for_name is not None:
-                vname = self._get_vendor_name(vendor_id_for_name)
-                if vname is not None:
-                    record["vendorName"] = vname
-
             original: Dict[str, Any] = {}
-            print("🐍 File: approval/service.py | Line: 716 | _get_contract_vendor_id_cached ~ original",original)
-            updated:  Dict[str, Any] = {}
-            print("🐍 File: approval/service.py | Line: 718 | _get_contract_vendor_id_cached ~ updated",updated)
+            updated: Dict[str, Any] = {}
 
+            # -------- Handle action type --------
             if act == "create":
-                original = {}
-                updated  = _camelize_map(pay)
+                updated = pay
                 self._enrich_names_in_blocks(original, updated)
 
             elif act == "update":
-                original = {}
-                updated  = {}
                 for k, ch in diff.items():
-                    ck = snake_to_camel_case(k)
-                    original[ck] = ch.get("old")
-                    updated[ck]  = ch.get("new")
-
+                    original[k] = ch.get("old")
+                    updated[k] = ch.get("new")
                 self._enrich_names_in_blocks(original, updated)
 
             else:
                 keys = set(pay.keys()) | set(cur.keys())
                 for k in keys:
                     if cur.get(k) != pay.get(k):
-                        ck = snake_to_camel_case(k)
-                        original[ck] = cur.get(k)
-                        updated[ck]  = pay.get(k)
+                        original[k] = cur.get(k)
+                        updated[k] = pay.get(k)
                 self._enrich_names_in_blocks(original, updated)
-            if et == "route":
-                if "stops" in original and isinstance(original["stops"], list):
-                    original["stops"] = self._normalize_stops_with_names(original["stops"])
-                if "stops" in updated and isinstance(updated["stops"], list):
-                    updated["stops"] = self._normalize_stops_with_names(updated["stops"])                
+
+            # -------- Entity-specific enrichments --------
+            if et == "contract":
+                record["contract_id"] = eid
+                record["contract_name"] = updated.get("contract_name") or original.get("contract_name")
+                fm = updated.get("freight_method") or original.get("freight_method")
+                if not fm and eid:
+                    row_fm = self.c.execute(
+                        text(f"SELECT freight_method FROM {secrets.SCHEMA}.contract_mast WHERE contract_id = :cid"),
+                        {"cid": eid}
+                    ).mappings().first()
+                    fm = row_fm["freight_method"] if row_fm else None
+                if fm:
+                    record["freight_method"] = fm
+
+                vendor_id_for_name = updated.get("vendor_id") or original.get("vendor_id")
+
+            elif et == "rate":
+                record["rate_id"] = eid
+                cid = updated.get("contract_id") or original.get("contract_id")
+                if cid:
+                    record["contract_id"] = cid
+                fm = updated.get("freight_method") or original.get("freight_method")
+                if not fm and cid:
+                    row_fm = self.c.execute(
+                        text(f"SELECT freight_method FROM {secrets.SCHEMA}.contract_mast WHERE contract_id = :cid"),
+                        {"cid": cid}
+                    ).mappings().first()
+                    fm = row_fm["freight_method"] if row_fm else None
+                if fm:
+                    record["freight_method"] = fm
+                record["contract_name"] = updated.get("contract_name") or original.get("contract_name")
+                vendor_id_for_name = (
+                    updated.get("vendor_id")
+                    or original.get("vendor_id")
+                    or _get_contract_vendor_id_cached(cid)
+                )
+
+            elif et == "route":
+                record["route_id"] = eid
+                record["route_name"] = updated.get("route_name") or original.get("route_name")
+
+                # Enrich with lat/lng + frequency fix
+                original = self._enrich_route_geo_and_frequency(original)
+                updated = self._enrich_route_geo_and_frequency(updated)
+
+            elif et == "fleet":
+                record["fleet_id"] = eid
+                record["vehicle_num"] = updated.get("vehicle_num") or original.get("vehicle_num")
+                vendor_id_for_name = updated.get("vendor_id") or original.get("vendor_id")
+
+            # -------- Vendor name enrichment --------
+            if vendor_id_for_name is not None:
+                vname = self._get_vendor_name(vendor_id_for_name)
+                if vname:
+                    record["vendor_name"] = vname
+
+            # -------- Finalize --------
             record["original"] = _prune_nones(original)
-            record["updated"]  = _prune_nones(updated)
+            record["updated"] = _prune_nones(updated)
             record = _prune_nones(record)
 
             approvals.append(record)
-
-        return {"approvalList": approvals, "count": total}, "success", 200
-    
-    # def lists(self, requester_id: Optional[int] = None, status: Optional[str] = None):
-    #     """
-    #     Returns a formatted list of approvals with 'original' and 'updated' blocks.
-    #     """
-    #     where = ["1=1"]
-    #     params = {}
-
-    #     if requester_id:
-    #         where.append("requester_id != :requester_id")
-    #         params["requester_id"] = requester_id
-    #     if status:
-    #         where.append("status = :status")
-    #         params["status"] = status
-
-    #     q = text(f"""
-    #         SELECT id AS approval_id, entity_type, entity_id, action_type,
-    #             status, created_at::varchar, updated_at::varchar,
-    #             requester_id, approver_id,
-    #             diff_json, payload_json, current_data_json
-    #         FROM {secrets.SCHEMA}.approval_queue
-    #         WHERE {' AND '.join(where)}
-    #         ORDER BY created_at DESC
-    #     """)
-    #     rows = self.c.execute(q, params).mappings().all()
-
-    #     approvals = []
-    #     for r in rows:
-    #         entity_type = r["entity_type"]
-    #         entity_id = r["entity_id"]  
-
-    #         current_data = r["current_data_json"] if r["current_data_json"] else {}
-    #         payload_data = r["payload_json"] if r["payload_json"] else {}
-    #         diff_data = r["diff_json"] if r["diff_json"] else {}
-
-    #         record = {
-    #             "approvalId": r["approval_id"],
-    #             "entityType": entity_type,
-    #             "entityId": entity_id,
-    #             "actionType": r["action_type"],
-    #             "status": r["status"],
-    #         }
-
-    #         if entity_type == "contract":
-    #             record["contractId"] = entity_id
-    #             record["contractName"] = current_data.get("contract_name") or payload_data.get("contract_name")
-    #             record["freightMethod"] = (
-    #                 payload_data.get("freight_method") or current_data.get("freight_method")
-    #             )
-
-    #         elif entity_type == "rate":
-    #             record["rateId"] = entity_id
-    #             record["contractId"] = payload_data.get("contract_id") or current_data.get("contract_id")
-    #             record["freightMethod"] = current_data.get("freight_method") or payload_data.get("freight_method")
-
-    #         elif entity_type == "route":
-    #             record["routeId"] = entity_id
-    #             record["routeName"] = current_data.get("route_name") or payload_data.get("route_name")
-
-    #         elif entity_type == "fleet":
-    #             record["fleetId"] = entity_id
-    #             record["vehicleNum"] = current_data.get("vehicle_num") or payload_data.get("vehicle_num")
-
-    #         original = {}
-    #         updated = {}
-
-    #         for key, change in diff_data.items():
-    #             original[key] = change.get("old")
-    #             updated[key] = change.get("new")
-
-    #         if r["action_type"] == "create":
-    #             original = {}
-    #             updated = payload_data
-
-    #         elif r["action_type"] == "update":
-    #             for key, val in current_data.items():
-    #                 if key not in updated:
-    #                     original[key] = val
-    #             for key, val in payload_data.items():
-    #                 updated[key] = val
-
-    #         record["original"] = original
-    #         record["updated"] = updated
-
-    #         approvals.append(record)
-    #         result={"approvalList": approvals}
-    #     return approvals, "success", 200
-    
+        camel_result = convert_keys_to_camel({"approval_list": approvals, "count": total})
+        return camel_result, "success", 200
+        # return {"approvalList": approvals, "count": total}, "success", 200
     
     def _compute_diff(self, current: Dict[str, Any], proposed: Dict[str, Any]) -> Dict[str, Any]:
         diff = {}
