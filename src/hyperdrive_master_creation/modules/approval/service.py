@@ -897,6 +897,16 @@ class ApprovalService:
                 cid = updated.get("contract_id") or original.get("contract_id")
                 if cid:
                     record["contract_id"] = cid
+                    if "contract_name" not in updated and "contract_name" not in original:
+                        print("222")
+                        cname_row = self.c.execute(
+                            text(f"SELECT contract_name FROM {secrets.SCHEMA}.contract_mast WHERE contract_id = :cid"),
+                            {"cid": cid}
+                        ).mappings().first()
+                        if cname_row:
+                            record["contract_name"] = cname_row["contract_name"]                    
+                    else:
+                        record["contract_name"] = updated.get("contract_name") or original.get("contract_name")
                 fm = updated.get("freight_method") or original.get("freight_method")
                 if not fm and cid:
                     row_fm = self.c.execute(
@@ -906,7 +916,7 @@ class ApprovalService:
                     fm = row_fm["freight_method"] if row_fm else None
                 if fm:
                     record["freight_method"] = fm
-                record["contract_name"] = updated.get("contract_name") or original.get("contract_name")
+                # record["contract_name"] = updated.get("contract_name") or original.get("contract_name")
                 vendor_id_for_name = (
                     updated.get("vendor_id")
                     or original.get("vendor_id")
