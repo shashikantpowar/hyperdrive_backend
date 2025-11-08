@@ -371,7 +371,7 @@ class ApprovalService:
             SELECT rate_id, effective_from::date AS rf, effective_to::date AS rt
             FROM {secrets.SCHEMA}.rate_mast
             WHERE contract_id = :cid
-            AND COALESCE(is_active, true)
+            -- AND COALESCE(is_active, true)
         """)
         rates = self.c.execute(rate_q, {"cid": contract_id}).mappings().all()
 
@@ -452,8 +452,19 @@ class ApprovalService:
                     if any(k in diff for k in ("effective_from", "effective_to")):
                         new_from = (diff.get("effective_from") or {}).get("new")
                         new_to = (diff.get("effective_to") or {}).get("new")
+                        if not (new_from and new_to):
+                            current_contract = self._get_current_data("contract", row["entity_id"], enrich=False)
+                            if not new_from:
+                                new_from = current_contract.get("effective_from")
+                            if not new_to:
+                                new_to = current_contract.get("effective_to")
+
+                        # Final validation
                         if new_from and new_to:
-                            self._sync_rate_effective_dates(row["entity_id"], new_from, new_to)
+                            self._sync_rate_effective_dates(row["entity_id"], new_from, new_to)                        
+                        # if new_from and new_to:
+                        #     print("1111")
+                        #     self._sync_rate_effective_dates(row["entity_id"], new_from, new_to)
 
                 upd = text(f"""
                     UPDATE {secrets.SCHEMA}.approval_queue
