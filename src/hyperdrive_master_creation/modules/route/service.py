@@ -38,8 +38,8 @@ class RouteService:
         new_store_set = set(ordered_locs)
         new_stores = {int(stop["loc"]) if isinstance(stop, dict) else int(stop) for stop in stops}
 
-        eff_from = datetime.strptime(payload["start_date"], "%Y-%m-%d").date() if payload.get("start_date") else None
-        eff_to   = datetime.strptime(payload["end_date"],   "%Y-%m-%d").date() if payload.get("end_date")   else None
+        eff_from = datetime.strptime(payload["effective_from"], "%Y-%m-%d").date() if payload.get("effective_from") else None
+        eff_to   = datetime.strptime(payload["effective_to"],   "%Y-%m-%d").date() if payload.get("effective_to")   else None
 
         existing_routes_sql = text(f"""
             SELECT s.route_id,
@@ -90,8 +90,8 @@ class RouteService:
                 "est_km": payload.get("estimated_km"),
                 "toll_cost": payload.get("toll_cost", 0),
                 "frequency": json.dumps(payload.get("frequency")),
-                "effective_from": payload.get("start_date"),
-                "effective_to": payload.get("end_date"),
+                "effective_from": payload.get("effective_from"),
+                "effective_to": payload.get("effective_to"),
                 "updated_by": payload["updated_by"],
                 "source_loc": source_loc,
                 "sink_dest": sink_dest,
@@ -157,8 +157,8 @@ class RouteService:
         freight_method = params.get("freight_method")
         dc_city = params.get("dc_city")
         is_active = params.get("is_active")
-        start_date = params.get("start_date")
-        end_date = params.get("end_date")
+        start_date = params.get("effective_from")
+        end_date = params.get("effective_to")
         source_loc = params.get("source")
         dest_loc = params.get("destination")
         frequency = params.get("frequency")
@@ -296,7 +296,7 @@ class RouteService:
                             WHERE aq.entity_id = rm.route_id 
                             AND LOWER(aq.status) = 'pending'
                         ) THEN 'pending'
-                        ELSE 'approved'
+                        ELSE COALESCE(rm.approval_status, 'approved')
                     END AS approval_status                    
                 FROM {secrets.SCHEMA}.route_mast rm
                 {join_sql}
@@ -372,8 +372,8 @@ class RouteService:
             raise RouteNotFound(f"Route ID {route_id} not found.")
         existing_dict = dict(existing)
 
-        start_date = payload.get("start_date") or existing_dict["effective_from"]
-        end_date = payload.get("end_date") or existing_dict["effective_to"]
+        start_date = payload.get("effective_from") or existing_dict["effective_from"]
+        end_date = payload.get("effective_to") or existing_dict["effective_to"]
 
         if start_date and end_date:
             overlap_q = text(f"""

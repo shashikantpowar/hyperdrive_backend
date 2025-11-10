@@ -497,7 +497,7 @@ class RateService:
                 rm.effective_from::varchar, rm.effective_to::varchar,
                 rm.approver_id, rm.pri_fleet_id,
                 rm.doc_id, cm.freight_method, cm.dc_city,
-                CONCAT('https://docuverse.dev.more.in/documents/?docId=', rm.doc_id) AS docuverse_link,
+                CONCAT('{secrets.DOCUVERSE_DASHBOARD_URL}?docId=', rm.doc_id) AS docuverse_link,
                 rm.created_at::varchar, rm.updated_at::varchar,
                 fm_primary.vehicle_num AS primary_vehicle_num,
                 fm_secondary.vehicle_num AS secondary_vehicle_num,
@@ -508,7 +508,7 @@ class RateService:
                         WHERE aq.entity_id = rm.rate_id 
                         AND LOWER(aq.status) = 'pending'
                     ) THEN 'pending'
-                    ELSE 'approved'
+                    ELSE COALESCE(rm.approval_status, 'approved')
                 END AS approval_status                             
                 {", ms.supplier_name AS vendor_name" if vendor_id else ""}
             FROM {secrets.SCHEMA}.rate_mast rm

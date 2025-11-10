@@ -73,7 +73,7 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
             required=[
                 "routeName", "stops",
                 "estimatedKm", "tollCost", "frequency",
-                "startDate", "endDate"
+                "effectiveFrom", "effectiveTo"
             ],
             properties={
                 # "contractId": apigw.JsonSchema(
@@ -122,12 +122,12 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
                     ),
                     description="Operating days (e.g., [Mon, Tue, Wed])"
                 ),
-                "startDate": apigw.JsonSchema(
+                "effectiveFrom": apigw.JsonSchema(
                     type=apigw.JsonSchemaType.STRING,
                     format="date",
                     description="Effective start date"
                 ),
-                "endDate": apigw.JsonSchema(
+                "effectiveTo": apigw.JsonSchema(
                     type=apigw.JsonSchemaType.STRING,
                     format="date",
                     description="Effective end date"
@@ -154,8 +154,8 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
                         enum=["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
                     )
                 ),
-                "startDate": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, format="date"),
-                "endDate": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, format="date"),
+                "effectiveFrom": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, format="date"),
+                "effectiveTo": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, format="date"),
                 "isActive": apigw.JsonSchema(type=apigw.JsonSchemaType.BOOLEAN),
                 "stops": apigw.JsonSchema(
                     type=apigw.JsonSchemaType.ARRAY,

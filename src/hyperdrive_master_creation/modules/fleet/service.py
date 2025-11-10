@@ -546,7 +546,7 @@ class FleetService:
                 fm.reg_date::varchar,
                 fm.created_at::varchar,
                 fm.updated_at::varchar,
-                CONCAT('https://docuverse.dev.more.in/documents/?docId=', fm.rc_doc_id) AS docuverse_link,
+                CONCAT('{secrets.DOCUVERSE_DASHBOARD_URL}?docId=', fm.rc_doc_id) AS docuverse_link,
                 -- Enrichment fields from vehicle_attributes
                 (va.vehicle_details::jsonb -> 'data' ->> 'rc_status') AS rc_status,
                 (va.vehicle_details::jsonb -> 'data' ->> 'vehicle_gross_weight')::float AS vehicle_gross_weight,
@@ -559,7 +559,7 @@ class FleetService:
                         WHERE aq.entity_id = fm.fleet_id 
                         AND LOWER(aq.status) = 'pending'
                     ) THEN 'pending'
-                    ELSE 'approved'
+                    ELSE COALESCE(fm.approval_status, 'approved')
                 END AS approval_status
 
                 -- (va.vehicle_details::jsonb -> 'data' ->> 'registration_authority') AS registration_authority,
