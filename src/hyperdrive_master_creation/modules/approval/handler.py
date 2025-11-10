@@ -112,6 +112,8 @@ def process(**kwargs):
     }
     """
     body = kwargs.get("payload") or {}
+    token_data = kwargs.get("token_data")
+    user_id = token_data.get("employee_id")
     try:
         approval_goup_id = body.get("approval_goup_id")
         single_id = body.get("approval_id")
@@ -129,12 +131,14 @@ def process(**kwargs):
                     approval_ids=approval_goup_id,
                     status=status,
                     remarks=remarks,
+                    approver_id = user_id
                 )
             elif single_id:
                 res, code = svc.process_single(
                     approval_id=single_id,
                     status=status,
                     remarks=remarks,
+                    approver_id = user_id
                 )
             else:
                 return error_response(status_code=400, error="Either approval Id or approval group Id must be provided.")

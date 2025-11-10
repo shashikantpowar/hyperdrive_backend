@@ -411,7 +411,7 @@ class ApprovalService:
 
         self.c.commit()    
         
-    def process_single(self, approval_id: int, status: str, remarks: str = None):
+    def process_single(self, approver_id: int, approval_id: int, status: str, remarks: str = None):
         q = text(f"""
             SELECT *
             FROM {secrets.SCHEMA}.approval_queue
@@ -443,10 +443,11 @@ class ApprovalService:
                         upd_status = text(f"""
                             UPDATE {secrets.SCHEMA}.{table_name}
                             SET approval_status = 'approved',
+                                approver_id = :approver_id,
                                 updated_at = NOW()
                             WHERE {entity_type}_id = :eid
                         """)
-                        self.c.execute(upd_status, {"eid": entity_id})                
+                        self.c.execute(upd_status, {"eid": entity_id, "approver_id": approver_id})                
                 if row["entity_type"] == "contract":
                     diff = row["diff_json"] or {}
                     if any(k in diff for k in ("effective_from", "effective_to")):
@@ -470,10 +471,11 @@ class ApprovalService:
                     UPDATE {secrets.SCHEMA}.approval_queue
                     SET status = 'approved',
                         remarks = :remarks,
+                        approver_id = :approver_id
                         updated_at = NOW()
                     WHERE id = :id
                 """)
-                self.c.execute(upd, {"id": approval_id, "remarks": remarks})
+                self.c.execute(upd, {"id": approval_id, "remarks": remarks, "approver_id": approver_id})
                 self.c.commit()
                 return {
                     "status": "approved",
