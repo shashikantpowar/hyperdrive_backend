@@ -207,6 +207,10 @@ class ContractService:
         body["updated_by"] = str(self.owner_user_id)
         approver_id = body.get("approver_id")
 
+        DIRECT_UPDATE_FIELDS = {
+            "contract_details",
+            "contract_name",
+        }
 
         overlap_sql = text(f"""
             SELECT contract_id 
@@ -253,23 +257,37 @@ class ContractService:
         diff_dict = compute_diff_dict(existing_dict, body)
         if not diff_dict:
             return {"message": "No changes detected"}, 200 
-        approval_svc = ApprovalService(self.c, self.owner_user_id)
-        approval_res = approval_svc.raise_approval(
-            entity_type="contract",
-            entity_id=contract_id,
-            action_type="update",
-            payload_json=body,
-            approver_id=approver_id,
-        )
-        print(approval_res, "RRREEEE")
+        
 
-        if isinstance(approval_res, tuple) and approval_res[1] != 202:
-            return approval_res, 400
-        elif isinstance(approval_res, dict) and approval_res.get("status") != "pending":
-            return approval_res, 400
+        allowed_update_keys = DIRECT_UPDATE_FIELDS & body.keys()
+        set_cols = ", ".join(f"{k} = :{k}" for k in allowed_update_keys)
+        upd_sql = text(f"""
+            UPDATE {secrets.SCHEMA}.contract_mast
+            SET {set_cols}, updated_at = NOW(), updated_by = :updated_by
+            WHERE contract_id = :cid
+        """)
+        params = {**body, "updated_by": body["updated_by"], "cid": contract_id}
+        self.c.execute(upd_sql, params)
+        remaining_update = body.keys() - DIRECT_UPDATE_FIELDS
+        self.c.commit()  
+        if remaining_update:
+            approval_svc = ApprovalService(self.c, self.owner_user_id)
+            approval_res = approval_svc.raise_approval(
+                entity_type="contract",
+                entity_id=contract_id,
+                action_type="update",
+                payload_json=body,
+                approver_id=approver_id,
+            )
 
-        print(f"✅ Approval raised for contract ID {contract_id}, skipping immediate DB update.")
-        return approval_res, 200
+            if isinstance(approval_res, tuple) and approval_res[1] != 202:
+                return approval_res, 400
+            elif isinstance(approval_res, dict) and approval_res.get("status") != "pending":
+                return approval_res, 400
+
+            print(f"✅ Approval raised for contract ID {contract_id}, skipping immediate DB update.")
+            return approval_res, 202
+        return remaining_update, 200
 
     # def update(self, contract_id: int, body: Dict[str, Any]) -> Dict[str, Any]:
     #     body["updated_by"] = str(self.owner_user_id)
