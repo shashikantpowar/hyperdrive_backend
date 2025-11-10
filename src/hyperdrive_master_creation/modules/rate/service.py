@@ -298,6 +298,9 @@ class RateService:
         if not rate_id:
             raise Exception("rate_id is required for update.")
 
+        DIRECT_UPDATE_FIELDS = {
+            "rate_name",
+        }
         payload["updated_by"] = str(self.owner_user_id)
         approver_id = payload.get("approver_id")
 
@@ -407,18 +410,31 @@ class RateService:
             print("⚠️ No differences detected, skipping approval creation.")
             return {"message": "No changes detected."}, 200
 
-        approval_svc = ApprovalService(self.c, self.owner_user_id)
-        approval_svc.raise_approval(
-            entity_type="rate",
-            entity_id=rate_id,
-            action_type="update",
-            payload_json=payload,
-            diff_json=diff_dict,
-            approver_id=approver_id,
-        )
+        allowed_update_keys = DIRECT_UPDATE_FIELDS & payload.keys()
+        set_cols = ", ".join(f"{k} = :{k}" for k in allowed_update_keys)
+        upd_sql = text(f"""
+            UPDATE {secrets.SCHEMA}.rate_mast
+            SET {set_cols}, updated_at = NOW(), updated_by = :updated_by
+            WHERE rate_id = :rid
+        """)
+        params = {**payload, "updated_by": payload["updated_by"], "rid": rate_id}
+        self.c.execute(upd_sql, params)
+        remaining_update = payload.keys() - DIRECT_UPDATE_FIELDS
+        self.c.commit()  
+        if remaining_update:
+            approval_svc = ApprovalService(self.c, self.owner_user_id)
+            approval_svc.raise_approval(
+                entity_type="rate",
+                entity_id=rate_id,
+                action_type="update",
+                payload_json=payload,
+                diff_json=diff_dict,
+                approver_id=approver_id,
+            )
 
-        print(f"✅ Approval raised for rate ID {rate_id}, skipping immediate DB update.")
-        return {"status": "pending", "rateId": rate_id, "diff": diff_dict}, 202
+            print(f"✅ Approval raised for rate ID {rate_id}, skipping immediate DB update.")
+            return {"status": "pending", "rateId": rate_id, "diff": diff_dict}, 202
+        return remaining_update, 200
     
     def list(self, params, limit=10, offset=1, search=""):
 

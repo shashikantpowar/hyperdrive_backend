@@ -354,6 +354,9 @@ class RouteService:
         return result, "success", 200
 
     def update(self, payload):
+        DIRECT_UPDATE_FIELDS = {
+            "route_name",
+        }        
         route_id = payload.get("route_id")
         if not route_id:
             raise Exception("route_id is required for update.")
@@ -406,15 +409,28 @@ class RouteService:
             print("⚠️ No differences detected, skipping approval creation.")
             return {"message": "No changes detected."}, 200
 
-        approval_svc = ApprovalService(self.c, self.owner_user_id)
-        approval_svc.raise_approval(
-            entity_type="route",
-            entity_id=route_id,
-            action_type="update",
-            payload_json=payload,
-            diff_json=diff_dict,
-            approver_id=approver_id,
-        )
+        allowed_update_keys = DIRECT_UPDATE_FIELDS & payload.keys()
+        set_cols = ", ".join(f"{k} = :{k}" for k in allowed_update_keys)
+        upd_sql = text(f"""
+            UPDATE {secrets.SCHEMA}.route_mast
+            SET {set_cols}, updated_at = NOW(), updated_by = :updated_by
+            WHERE rate_id = :rid
+        """)
+        params = {**payload, "updated_by": payload["updated_by"], "rid": route_id}
+        self.c.execute(upd_sql, params)
+        remaining_update = payload.keys() - DIRECT_UPDATE_FIELDS
+        self.c.commit()  
+        if remaining_update:
+            approval_svc = ApprovalService(self.c, self.owner_user_id)
+            approval_svc.raise_approval(
+                entity_type="route",
+                entity_id=route_id,
+                action_type="update",
+                payload_json=payload,
+                diff_json=diff_dict,
+                approver_id=approver_id,
+            )
 
-        print(f"✅ Approval raised for route ID {route_id}, skipping immediate DB update.")
-        return {"status": "pending", "routeId": route_id, "diff": diff_dict}, 202
+            print(f"✅ Approval raised for route ID {route_id}, skipping immediate DB update.")
+            return {"status": "pending", "routeId": route_id, "diff": diff_dict}, 202
+        return remaining_update, 200
