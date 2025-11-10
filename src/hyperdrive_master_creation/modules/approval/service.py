@@ -1049,8 +1049,8 @@ class ApprovalService:
         KEY_ALIASES = {
             "est_km": "estimated_km",
             "est_time": "estimated_time",
-            "effective_from": "start_date",
-            "effective_to": "end_date",
+            "start_date":"effective_from",
+            "end_date": "effective_to",
         }
 
         def normalize_key(k: str) -> str:
