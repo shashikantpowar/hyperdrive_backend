@@ -16,8 +16,7 @@ RATE_APPROVE, RATE_VIEW, RATE_WRITE,
 ROUTE_APPROVE, ROUTE_VIEW, ROUTE_WRITE,
 VEHICLE_APPROVE, VEHICLE_VIEW, VEHICLE_WRITE, 
 )
-from modules.auth.authentication import require_scope,
-
+from modules.auth.authentication import require_scope
 
 from modules.contract.handler import query_suppliers
 
