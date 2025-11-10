@@ -20,7 +20,7 @@ from modules.auth.authentication import require_scope
 
 from modules.contract.handler import query_suppliers
 
-@require_scope([VEHICLE_WRITE])
+@require_scope([VEHICLE_WRITE], module="vehicle create")
 def create_fleet(**kwargs):
     """
     Expected body:
@@ -89,7 +89,7 @@ def create_fleet(**kwargs):
         traceback.print_exc()
         return error_response(status_code=500, error="Something went wrong while creating the fleet.")
 
-@require_scope([VEHICLE_WRITE])
+@require_scope([VEHICLE_WRITE], module="vehicle update")
 def update_fleet(**kwargs):
     """
     Handles fleet update — triggers approval flow.
@@ -145,7 +145,7 @@ def update_fleet(**kwargs):
         traceback.print_exc()
         return error_response(status_code=500, error="Something went wrong while updating the fleet.")
 
-@require_scope([VEHICLE_VIEW, VEHICLE_WRITE, VEHICLE_APPROVE])
+@require_scope([VEHICLE_VIEW, VEHICLE_WRITE, VEHICLE_APPROVE], module="vehicle listing")
 def list_fleet(**kwargs):
     """
     Query Params:
@@ -174,7 +174,7 @@ def list_fleet(**kwargs):
         return error_response(status_code=500, error="Something went wrong while fetching fleet list.")
 
 
-@require_scope([VEHICLE_WRITE])
+@require_scope([VEHICLE_WRITE],module="vehicle creation")
 def verify_vehicle_details(**kwargs):
     """
     Expected payload:
@@ -309,7 +309,7 @@ def list_gps_vendors(**kwargs):
     return success_response(result=res)
 
 
-@require_scope([VEHICLE_WRITE])
+@require_scope([VEHICLE_WRITE], module="vehicle creation")
 def verify_gps_device_status(**kwargs):
     """
     Expected payload:

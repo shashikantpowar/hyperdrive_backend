@@ -17,7 +17,7 @@ ALL_ENTITY_SCOPES = [
     VEHICLE_APPROVE, VEHICLE_VIEW, VEHICLE_WRITE, 
 ]
 
-@require_scope([CONTRACT_WRITE, RATE_WRITE, ROUTE_WRITE, VEHICLE_WRITE])
+@require_scope([CONTRACT_WRITE, RATE_WRITE, ROUTE_WRITE, VEHICLE_WRITE],module="raise approvals")
 def raise_approval(**kwargs):
     """
     Body:
@@ -49,7 +49,7 @@ def raise_approval(**kwargs):
         return error_response(status_code=500, error="Error while creating approval request.")
 
 
-@require_scope([ALL_ENTITY_SCOPES])
+@require_scope([ALL_ENTITY_SCOPES],module="list approvals")
 def lists(**kwargs):
     
     token = kwargs.get("token_data") or {}
@@ -98,7 +98,7 @@ def lists(**kwargs):
         print("🐍 list_approvals error:", e)
         return error_response(status_code=500, error="Unable to fetch approvals.")
 
-@require_scope([CONTRACT_APPROVE, RATE_APPROVE, ROUTE_APPROVE, VEHICLE_APPROVE])
+@require_scope([CONTRACT_APPROVE, RATE_APPROVE, ROUTE_APPROVE, VEHICLE_APPROVE],module="process approvals")
 def process(**kwargs):
     """
     Handles both single and group approval processing.

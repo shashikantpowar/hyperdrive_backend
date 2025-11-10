@@ -15,7 +15,7 @@ from modules.auth.authentication import require_scope
 GOOGLE_MAPS_API_KEY = secrets.GOOGLE_MAPS_API_KEY
 
 
-@require_scope([ROUTE_WRITE])
+@require_scope([ROUTE_WRITE], module="route creations")
 def create_route(**kwargs):
     """
     Expected body (JSON):
@@ -106,7 +106,7 @@ def create_route(**kwargs):
 
         return error_response(status_code=500, error="Something went wrong while creating the route.")
 
-@require_scope([ROUTE_VIEW, ROUTE_WRITE, ROUTE_APPROVE])
+@require_scope([ROUTE_VIEW, ROUTE_WRITE, ROUTE_APPROVE],module="route listings")
 def list_routes(**kwargs):
     """
     List all routes with filters, pagination, and sorting.
@@ -140,7 +140,7 @@ def list_routes(**kwargs):
         return error_response(status_code=500, error="Failed to fetch route list")
 
 
-@require_scope([ROUTE_WRITE])
+@require_scope([ROUTE_WRITE], module="route updates")
 def update_route(**kwargs):
     token_data = kwargs.get("token_data")
     payload = kwargs.get("payload")
@@ -281,7 +281,7 @@ def _get_or_fetch_distance(s, from_loc: int, to_loc: int) -> tuple[float, int]:
     return distance_km, duration_min
 
 
-@require_scope([ROUTE_WRITE])
+@require_scope([ROUTE_WRITE], module="route creation")
 def calculate_route_estimates(**kwargs):
     """
     Body:

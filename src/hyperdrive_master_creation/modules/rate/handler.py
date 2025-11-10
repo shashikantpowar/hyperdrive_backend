@@ -9,7 +9,7 @@ from modules.auth.authentication import require_scope
 
 
 
-@require_scope([RATE_WRITE])
+@require_scope([RATE_WRITE], module="rate creations")
 def create_rate(**kwargs):
     """
     Expected body (JSON):
@@ -45,7 +45,7 @@ def create_rate(**kwargs):
         print("🐍 rate/handler.py | create_rate:", e)
         return error_response(status_code=500, error="Unexpected error while creating rate.")
 
-@require_scope([RATE_WRITE])
+@require_scope([RATE_WRITE], module="rate updates")
 def update_rate(**kwargs):
     """
     Update a rate — validates range, overlap, and creates approval request.
@@ -74,7 +74,7 @@ def update_rate(**kwargs):
         print("🐍 rate/handler.py | update_rate:", e)
         return error_response(status_code=500, error="Unexpected error while updating rate.")
 
-@require_scope([RATE_VIEW, RATE_WRITE, RATE_APPROVE])
+@require_scope([RATE_VIEW, RATE_WRITE, RATE_APPROVE],module="rate listings")
 def list_rates(**kwargs):
     """
     Query Params:

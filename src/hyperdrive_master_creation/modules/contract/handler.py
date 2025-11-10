@@ -78,7 +78,7 @@ def supplier_list(**kwargs):
             result={"supplierList": supplier_list_payload, "count": int(total)}
         )
 
-@require_scope([CONTRACT_WRITE])
+@require_scope([CONTRACT_WRITE],module="contract creations")
 def contract_create(**kwargs):
     """
     Expected body (JSON):
@@ -181,7 +181,7 @@ def contract_create(**kwargs):
 
         return success_response(status_code=status_code, msg=msg, result=res)
 
-@require_scope([CONTRACT_VIEW, CONTRACT_WRITE, CONTRACT_APPROVE])
+@require_scope([CONTRACT_VIEW, CONTRACT_WRITE, CONTRACT_APPROVE],module="contract listings")
 def list_contracts(**kwargs):
     params = (kwargs.get("params") or {})
     limit = params.get("pageSize", 10)
@@ -198,7 +198,7 @@ def list_contracts(**kwargs):
             result=res
         )
 
-@require_scope([CONTRACT_WRITE])
+@require_scope([CONTRACT_WRITE], module="contract updates")
 def update_contract(**kwargs):
     """
     Handles contract update request — validates overlap, triggers approval.
@@ -322,7 +322,7 @@ def dc_city_list(**kwargs):
             result={"cityList": dc_city_list_payload}
         )
 
-@require_scope([CONTRACT_WRITE, RATE_WRITE, VEHICLE_WRITE])
+@require_scope([CONTRACT_WRITE, RATE_WRITE, VEHICLE_WRITE], module="updates")
 def pre_signed_post(**kwargs):
     payload = kwargs.get("payload")
     key = payload.get("key")
