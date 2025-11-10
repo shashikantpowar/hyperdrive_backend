@@ -124,15 +124,15 @@ class RateService:
         push_file_from_a_to_b(source_bucket, source_key, dest_post_data)
         cname_row = self.c.execute(
             text(f"""SELECT ms.sup_name FROM {secrets.SCHEMA}.contract_mast cm
-                    INNER JOIN master_dev.supplier ms ON cm.vendor_id = ms.supplier;
+                    INNER JOIN master_dev.supplier ms ON cm.vendor_id = ms.supplier
                     WHERE cm.contract_id = :cid"""),
-            {"rid": contract_id}
+            {"cid": contract_id}
         ).mappings().first()
-        custom_tags = ["rate master"]
+        custom_tags = ["Rate Master"]
         if cname_row:
             custom_tags.append(cname_row["sup_name"])
         
-        payload_res = invoke_docuverse_api(s3_file_name, "Supply Chain", "hyperdrive", tags=custom_tags,owner_id=int(self.owner_user_id))
+        payload_res = invoke_docuverse_api(s3_file_name, "Supply Chain", "Hyperdrive", tags=custom_tags,owner_id=int(self.owner_user_id))
         doc_id = None
         if payload_res.get("statusCode") == 200:
             doc_id = payload_res.get("body", {}).get("result", {}).get("doc_id", [None])[0]
@@ -167,6 +167,7 @@ class RateService:
             self.c.commit()
 
             new_id = row["rate_id"]
+            payload["doc_id"] = doc_id
 
             # --- Trigger approval ---
             approval_svc = ApprovalService(self.c, self.owner_user_id)
@@ -412,13 +413,15 @@ class RateService:
 
         allowed_update_keys = DIRECT_UPDATE_FIELDS & payload.keys()
         set_cols = ", ".join(f"{k} = :{k}" for k in allowed_update_keys)
-        upd_sql = text(f"""
-            UPDATE {secrets.SCHEMA}.rate_mast
-            SET {set_cols}, updated_at = NOW(), updated_by = :updated_by
-            WHERE rate_id = :rid
-        """)
-        params = {**payload, "updated_by": payload["updated_by"], "rid": rate_id}
-        self.c.execute(upd_sql, params)
+        remaining_update = None
+        if set_cols:
+            upd_sql = text(f"""
+                UPDATE {secrets.SCHEMA}.rate_mast
+                SET {set_cols}, updated_at = NOW(), updated_by = :updated_by
+                WHERE rate_id = :rid
+            """)
+            params = {**payload, "updated_by": payload["updated_by"], "rid": rate_id}
+            self.c.execute(upd_sql, params)
         remaining_update = payload.keys() - DIRECT_UPDATE_FIELDS
         self.c.commit()  
         if remaining_update:

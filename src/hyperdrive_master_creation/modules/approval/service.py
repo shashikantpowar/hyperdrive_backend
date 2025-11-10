@@ -471,7 +471,7 @@ class ApprovalService:
                     UPDATE {secrets.SCHEMA}.approval_queue
                     SET status = 'approved',
                         remarks = :remarks,
-                        approver_id = :approver_id
+                        approver_id = :approver_id,
                         updated_at = NOW()
                     WHERE id = :id
                 """)
@@ -717,7 +717,7 @@ class ApprovalService:
                     updated["contractName"] = cn
             except Exception:
                 pass
-
+        
     def lists(self, params: dict | None = None, limit: int = 10, offset: int = 0, search: str = ""):
         """
         Return each approval row in the exact 'previous good' shape:
@@ -854,13 +854,18 @@ class ApprovalService:
 
             vendor_id_for_name: int | None = None
             original: Dict[str, Any] = {}
+            print("🐍 File: approval/service.py | Line: 857 | _get_contract_vendor_id_cached ~ original",original)
             updated: Dict[str, Any] = {}
+            print("🐍 File: approval/service.py | Line: 859 | _get_contract_vendor_id_cached ~ updated",updated)
 
             # -------- Handle action type --------
+            print("acttt ," ,act)
             if act == "create":
                 updated = pay
-                print("🐍 File: approval/service.py | Line: 859 | _get_contract_vendor_id_cached ~ updated",updated)
                 self._enrich_names_in_blocks(original, updated)
+                original = self._enrich_route_geo_and_frequency(original)
+                updated = self._enrich_route_geo_and_frequency(updated)                
+
                 doc_id = updated.get("doc_id")
                 print("🐍 File: approval/service.py | Line: 862 | _get_contract_vendor_id_cached ~ doc_id",doc_id)                
                 record["docuverse_link"] = f"{secrets.DOCUVERSE_DASHBOARD_URL}?docId={doc_id}"  if doc_id else None
@@ -903,7 +908,6 @@ class ApprovalService:
                         original[k] = cur.get(k)
                         updated[k] = pay.get(k)
                 self._enrich_names_in_blocks(original, updated)
-
             # -------- Entity-specific enrichments --------
             if et == "contract":
                 record["contract_id"] = eid
@@ -992,12 +996,10 @@ class ApprovalService:
                 # ✅ Enrich route stops with lat/lng and proper frequency format
                 
             if any(k in diff for k in ("stops", "source_loc", "sink_dest", "frequency")):
-                print("DDD")
                 original = self._enrich_route_geo_and_frequency(original)
                 updated = self._enrich_route_geo_and_frequency(updated)                
                 # original = self._enrich_route_geo_and_frequency(original)
                 # updated = self._enrich_route_geo_and_frequency(updated)
-
 
             elif et == "fleet":
                 record["fleet_id"] = eid

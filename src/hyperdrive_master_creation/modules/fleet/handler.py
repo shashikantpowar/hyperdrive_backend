@@ -64,10 +64,11 @@ def create_fleet(**kwargs):
 
             if existing:
                 vendor_name = existing.get("vendor_name", vendor_id)
-                raise Exception(
-                    f"Active fleet already exists for vehicle '{vehicle_num}' "
-                    f"and vendor '{vendor_name}'. Please deactivate the existing record before creating a new one."
-                )
+                return error_response(status_code=500, error=f"Active fleet already exists for vehicle '{vehicle_num} nd vendor '{vendor_name}'. Please deactivate the existing record before creating a new one.'")
+                # raise Exception(
+                #     f"Active fleet already exists for vehicle '{vehicle_num}' "
+                #     f"and vendor '{vendor_name}'. Please deactivate the existing record before creating a new one."
+                # )
             vendor_rows, _ = query_suppliers(s, vendor_id=payload.get("vendor_id"), limit=1, offset=0)
             payload["vendor_name"] = vendor_rows[0]["sup_name"] if vendor_rows else ""
             svc = FleetService(s, user_id)

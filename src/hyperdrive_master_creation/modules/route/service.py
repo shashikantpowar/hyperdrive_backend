@@ -411,13 +411,15 @@ class RouteService:
 
         allowed_update_keys = DIRECT_UPDATE_FIELDS & payload.keys()
         set_cols = ", ".join(f"{k} = :{k}" for k in allowed_update_keys)
-        upd_sql = text(f"""
-            UPDATE {secrets.SCHEMA}.route_mast
-            SET {set_cols}, updated_at = NOW(), updated_by = :updated_by
-            WHERE rate_id = :rid
-        """)
-        params = {**payload, "updated_by": payload["updated_by"], "rid": route_id}
-        self.c.execute(upd_sql, params)
+        remaining_update = None
+        if set_cols:
+            upd_sql = text(f"""
+                UPDATE {secrets.SCHEMA}.route_mast
+                SET {set_cols}, updated_at = NOW(), updated_by = :updated_by
+                WHERE route_id = :rid
+            """)
+            params = {**payload, "updated_by": payload["updated_by"], "rid": route_id}
+            self.c.execute(upd_sql, params)
         remaining_update = payload.keys() - DIRECT_UPDATE_FIELDS
         self.c.commit()  
         if remaining_update:
