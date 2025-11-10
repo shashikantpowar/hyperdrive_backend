@@ -68,6 +68,7 @@ class ContractService:
                 WHERE contract_id = :contract_id
             """)
             self.c.execute(upd_q, {"doc_id": doc_id, "contract_id": contract.get("contractId")})
+            payload["doc_id"] = doc_id
             approval_svc = ApprovalService(self.c, self.owner_user_id)
             approval_svc.raise_approval(
                 entity_type="contract",
@@ -260,14 +261,16 @@ class ContractService:
         
 
         allowed_update_keys = DIRECT_UPDATE_FIELDS & body.keys()
+        remaining_update = None
         set_cols = ", ".join(f"{k} = :{k}" for k in allowed_update_keys)
-        upd_sql = text(f"""
-            UPDATE {secrets.SCHEMA}.contract_mast
-            SET {set_cols}, updated_at = NOW(), updated_by = :updated_by
-            WHERE contract_id = :cid
-        """)
-        params = {**body, "updated_by": body["updated_by"], "cid": contract_id}
-        self.c.execute(upd_sql, params)
+        if set_cols:
+            upd_sql = text(f"""
+                UPDATE {secrets.SCHEMA}.contract_mast
+                SET {set_cols}, updated_at = NOW(), updated_by = :updated_by
+                WHERE contract_id = :cid
+            """)
+            params = {**body, "updated_by": body["updated_by"], "cid": contract_id}
+            self.c.execute(upd_sql, params)
         remaining_update = body.keys() - DIRECT_UPDATE_FIELDS
         self.c.commit()  
         if remaining_update:
