@@ -124,7 +124,7 @@ class ContractService:
     ) -> Dict[str, Any]:
 
         # where = ["effective_to >= CURRENT_DATE"]
-        where = ["1 = 1"]
+        where = ["cm.approval_status = 'approved' "]
         vendor_id  = params.get("vendor_id")
         freight_type  = params.get("freight_type")
         dc_city = params.get("dc_city")

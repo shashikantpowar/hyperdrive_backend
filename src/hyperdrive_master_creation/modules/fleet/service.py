@@ -474,7 +474,7 @@ class FleetService:
 
 
     def list(self, params, limit=10, offset=1, search=""):
-        where = ["1=1"]
+        where = ["fm.approval_status = 'approved' "]
         query_params = {}
 
         # --- Filters ---

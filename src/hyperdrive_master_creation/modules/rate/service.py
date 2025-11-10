@@ -421,7 +421,8 @@ class RateService:
         return {"status": "pending", "rateId": rate_id, "diff": diff_dict}, 202
     
     def list(self, params, limit=10, offset=1, search=""):
-        where = ["1=1"]
+
+        where = ["rm.approval_status = 'approved' "]
         query_params = {}
         join_sql = ""
 

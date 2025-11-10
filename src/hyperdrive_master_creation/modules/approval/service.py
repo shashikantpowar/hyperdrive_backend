@@ -731,7 +731,7 @@ class ApprovalService:
         - Prunes None values to avoid nulls in JSON.
         """
         params = params or {}
-        where = ["1 = 1"]
+        where = ["status != 'approved' "]
         qparams: Dict[str, Any] = {}
         
         if params.get("entity_type"):
