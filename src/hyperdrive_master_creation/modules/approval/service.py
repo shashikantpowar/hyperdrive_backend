@@ -863,7 +863,7 @@ class ApprovalService:
                 self._enrich_names_in_blocks(original, updated)
                 doc_id = updated.get("doc_id")
                 print("🐍 File: approval/service.py | Line: 862 | _get_contract_vendor_id_cached ~ doc_id",doc_id)                
-                record["docuverse_link"] = f"https://docuverse.dev.more.in/documents/?docId={doc_id}"  if doc_id else None
+                record["docuverse_link"] = f"{secrets.DOCUVERSE_DASHBOARD_URL}?docId={doc_id}"  if doc_id else None
                 cid = updated.get("contract_id")
                 if cid and not updated.get("contract_name"):
                     cname_row = self.c.execute(
@@ -1049,8 +1049,8 @@ class ApprovalService:
         KEY_ALIASES = {
             "est_km": "estimated_km",
             "est_time": "estimated_time",
-            "effective_from": "start_date",
-            "effective_to": "end_date",
+            "start_date":"effective_from",
+            "end_date": "effective_to",
         }
 
         def normalize_key(k: str) -> str:

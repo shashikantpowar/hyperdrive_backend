@@ -33,8 +33,8 @@ def create_route(**kwargs):
     payload = kwargs.get("payload") or {}
     user_id = token_data.get("employee_id")
     try:
-        start_date = datetime.strptime(payload.get("start_date"), "%Y-%m-%d").date()
-        end_date = datetime.strptime(payload.get("end_date"), "%Y-%m-%d").date()
+        start_date = datetime.strptime(payload.get("effective_from"), "%Y-%m-%d").date()
+        end_date = datetime.strptime(payload.get("effective_to"), "%Y-%m-%d").date()
 
         if start_date > end_date:
             return error_response(
