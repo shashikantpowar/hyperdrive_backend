@@ -330,8 +330,8 @@ def verify_gps_device_status(**kwargs):
     vehicle_num = payload.get("vehicle_num")
     gps_provider = (payload.get("gps_provider") or "").lower().strip()
     action_type = payload.get("action_type")
-    if (not vehicle_num) or (not action_type):
-        return error_response(status_code=400, error="Missing required field: vehicle_num or action")
+    if not vehicle_num:
+        return error_response(status_code=400, error="Missing required field: vehicle_num")
 
     if secrets.VERIFY_GPS_DEVICE_STATUS.upper() == "TRUE":
         provider_table_map = {

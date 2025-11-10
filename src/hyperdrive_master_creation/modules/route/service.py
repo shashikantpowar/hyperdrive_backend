@@ -150,7 +150,7 @@ class RouteService:
         search: str = ""
     ) -> Tuple[List[Dict[str, Any]], str, int]:
 
-        where = ["rm.approval_status = 'approved' "]
+        where = ["approval_status = 'approved' "]
         query_params = {}
 
         contract_id = params.get("contract_id")
