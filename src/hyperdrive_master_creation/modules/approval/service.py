@@ -180,19 +180,19 @@ class ApprovalService:
         name_map = self._fetch_loc_names([int(x) for x in loc_ids])
         return [self._normalize_stop(s, name_map) for s in stops if isinstance(s, dict)]
 
-    def _compute_diff(old_dict: dict, new_dict: dict) -> dict:
-        """
-        Computes {field: {"old": ..., "new": ...}} only for changed keys.
-        Comparison is shallow (field by field) — extend if you need nested diffs.
-        """
-        diff = {}
-        keys = set(old_dict.keys()) | set(new_dict.keys())
-        for k in keys:
-            old = old_dict.get(k)
-            new = new_dict.get(k)
-            if old != new:
-                diff[k] = {"old": old, "new": new}
-        return diff
+    # def _compute_diff(old_dict: dict, new_dict: dict) -> dict:
+    #     """
+    #     Computes {field: {"old": ..., "new": ...}} only for changed keys.
+    #     Comparison is shallow (field by field) — extend if you need nested diffs.
+    #     """
+    #     diff = {}
+    #     keys = set(old_dict.keys()) | set(new_dict.keys())
+    #     for k in keys:
+    #         old = old_dict.get(k)
+    #         new = new_dict.get(k)
+    #         if old != new:
+    #             diff[k] = {"old": old, "new": new}
+    #     return diff
     
     def raise_approval(
         self,
@@ -803,6 +803,7 @@ class ApprovalService:
             LIMIT :limit OFFSET :offset
         """)
         rows = self.c.execute(page_q, qparams).mappings().all()
+        print("🐍 File: approval/service.py | Line: 806 | lists ~ rows",rows)
 
         def _prune_nones(obj):
             if isinstance(obj, dict):
@@ -861,12 +862,37 @@ class ApprovalService:
                 doc_id = updated.get("doc_id")
                 print("🐍 File: approval/service.py | Line: 862 | _get_contract_vendor_id_cached ~ doc_id",doc_id)                
                 record["docuverse_link"] = f"https://docuverse.dev.more.in/documents/?docId={doc_id}"  if doc_id else None
-                
+                cid = updated.get("contract_id")
+                if cid and not updated.get("contract_name"):
+                    cname_row = self.c.execute(
+                        text(f"SELECT contract_name FROM {secrets.SCHEMA}.contract_mast WHERE contract_id = :cid"),
+                        {"cid": cid}
+                    ).mappings().first()
+                    if cname_row and cname_row.get("contract_name"):
+                        updated["contract_name"] = cname_row["contract_name"]                  
+
             elif act == "update":
-                for k, ch in diff.items():
+                recomputed_diff = self._compute_diff(cur, pay)
+                
+                recomputed_diff = {
+                    k: v for k, v in recomputed_diff.items()
+                    if (v["new"] is not None)
+                }
+
+                for k, ch in recomputed_diff.items():
                     original[k] = ch.get("old")
                     updated[k] = ch.get("new")
-                self._enrich_names_in_blocks(original, updated)
+
+                # Only enrich if geo/freq fields are among diffs
+                if any(k in recomputed_diff for k in ("stops", "source_loc", "sink_dest")):
+                    original = self._enrich_route_geo_and_frequency(original)
+                    updated = self._enrich_route_geo_and_frequency(updated)
+                self._enrich_names_in_blocks(original, updated)                
+            # elif act == "update":
+            #     for k, ch in diff.items():
+            #         original[k] = ch.get("old")
+            #         updated[k] = ch.get("new")
+            #     self._enrich_names_in_blocks(original, updated)
 
             else:
                 keys = set(pay.keys()) | set(cur.keys())
@@ -907,6 +933,16 @@ class ApprovalService:
                             record["contract_name"] = cname_row["contract_name"]                    
                     else:
                         record["contract_name"] = updated.get("contract_name") or original.get("contract_name")
+                rate_name = updated.get("name") or original.get("name")
+                if not rate_name:
+                    rate_row = self.c.execute(
+                        text(f"SELECT name FROM {secrets.SCHEMA}.rate_mast WHERE rate_id = :rid"),
+                        {"rid": eid}
+                    ).mappings().first()
+                    if rate_row and rate_row.get("name"):
+                        rate_name = rate_row["name"]
+                if rate_name:
+                    record["rate_name"] = rate_name                                                
                 fm = updated.get("freight_method") or original.get("freight_method")
                 if not fm and cid:
                     row_fm = self.c.execute(
@@ -925,16 +961,43 @@ class ApprovalService:
 
             elif et == "route":
                 record["route_id"] = eid
-                record["route_name"] = updated.get("route_name") or original.get("route_name")
 
-                # Enrich with lat/lng + frequency fix
+                # ✅ Determine route name
+                route_name = updated.get("route_name") or original.get("route_name")
+                if not route_name:
+                    route_row = self.c.execute(
+                        text(f"SELECT route_name FROM {secrets.SCHEMA}.route_mast WHERE route_id = :rid"),
+                        {"rid": eid}
+                    ).mappings().first()
+                    if route_row and route_row.get("route_name"):
+                        route_name = route_row["route_name"]
+
+                if route_name:
+                    record["route_name"] = route_name
+
+                # ✅ Enrich route stops with lat/lng and proper frequency format
+                
+            if any(k in diff for k in ("stops", "source_loc", "sink_dest", "frequency")):
+                print("DDD")
                 original = self._enrich_route_geo_and_frequency(original)
-                updated = self._enrich_route_geo_and_frequency(updated)
+                updated = self._enrich_route_geo_and_frequency(updated)                
+                # original = self._enrich_route_geo_and_frequency(original)
+                # updated = self._enrich_route_geo_and_frequency(updated)
+
 
             elif et == "fleet":
                 record["fleet_id"] = eid
                 record["vehicle_num"] = updated.get("vehicle_num") or original.get("vehicle_num")
                 vendor_id_for_name = updated.get("vendor_id") or original.get("vendor_id")
+
+            if "contract_id" in record and not record.get("contract_name"):
+                cid = record["contract_id"]
+                cname_row = self.c.execute(
+                    text(f"SELECT contract_name FROM {secrets.SCHEMA}.contract_mast WHERE contract_id = :cid"),
+                    {"cid": cid}
+                ).mappings().first()
+                if cname_row and cname_row.get("contract_name"):
+                    record["contract_name"] = cname_row["contract_name"]
 
             # -------- Vendor name enrichment --------
             if vendor_id_for_name is not None:
@@ -952,15 +1015,84 @@ class ApprovalService:
             approvals.append(record)
         camel_result = convert_keys_to_camel({"approval_list": approvals, "count": total})
         return camel_result, "success", 200
-        # return {"approvalList": approvals, "count": total}, "success", 200
-    
-    def _compute_diff(self, current: Dict[str, Any], proposed: Dict[str, Any]) -> Dict[str, Any]:
+            # return {"approvalList": approvals, "count": total}, "success", 200
+
+    def _compute_diff(self, old_dict: dict, new_dict: dict) -> dict:
+        """
+        Deep diff that:
+        - Ignores identical numeric/string values (e.g., 171 == "171")
+        - Ignores unchanged lists/dicts (e.g., stops[], frequency[])
+        - Ignores derived fields and timestamps
+        """
+
+        IGNORE_KEYS = {
+            "created_at", "updated_at",
+            "sink_dest_lat", "sink_dest_lng",
+            "source_loc_lat", "source_loc_lng",
+        }
+
+        KEY_ALIASES = {
+            "est_km": "estimated_km",
+            "est_time": "estimated_time",
+            "effective_from": "start_date",
+            "effective_to": "end_date",
+        }
+
+        def normalize_key(k: str) -> str:
+            return KEY_ALIASES.get(k.lower(), k.lower())
+
+        def normalize_val(v):
+            print("🐍 File: approval/service.py | Line: 1042 | normalize_key ~ v",v)
+            if v is None:
+                return None
+            if isinstance(v, (int, float)):
+                return round(float(v), 3)
+            if isinstance(v, str):
+                s = v.strip()
+                try:
+                    return round(float(s), 3)
+                except Exception:
+                    return s
+            if isinstance(v, list):
+                # --- handle lists of dicts (like stops)
+                if all(isinstance(x, dict) for x in v):
+                    norm_dicts = [
+                        {normalize_key(k): normalize_val(vv) for k, vv in sorted(x.items())}
+                        for x in v
+                    ]
+                    # Sort for order‐insensitive comparison
+                    return sorted(norm_dicts, key=lambda d: json.dumps(d, sort_keys=True))
+                # --- handle simple lists (like frequency)
+                return sorted([normalize_val(x) for x in v])
+            if isinstance(v, dict):
+                return {normalize_key(k): normalize_val(vv) for k, vv in sorted(v.items())}
+            return v
+
+        def deep_equal(a, b):
+            try:
+                return normalize_val(a) == normalize_val(b)
+            except Exception:
+                return str(normalize_val(a)) == str(normalize_val(b))
+
+        old_norm = {normalize_key(k): v for k, v in (old_dict or {}).items() if normalize_key(k) not in IGNORE_KEYS}
+        print("🐍 File: approval/service.py | Line: 1074 | deep_equal ~ old_norm",old_norm)
+        new_norm = {normalize_key(k): v for k, v in (new_dict or {}).items() if normalize_key(k) not in IGNORE_KEYS}
+        print("🐍 File: approval/service.py | Line: 1076 | deep_equal ~ new_norm",new_norm)
+
         diff = {}
-        for key, new_val in proposed.items():
-            old_val = current.get(key)
-            if old_val != new_val:
-                diff[key] = {"old": old_val, "new": new_val}
+        for key in set(old_norm.keys()) | set(new_norm.keys()):
+            o, n = old_norm.get(key), new_norm.get(key)
+            if not deep_equal(o, n):
+                diff[key] = {"old": o, "new": n}
         return diff
+
+    # def _compute_diff(self, current: Dict[str, Any], proposed: Dict[str, Any]) -> Dict[str, Any]:
+    #     diff = {}
+    #     for key, new_val in proposed.items():
+    #         old_val = current.get(key)
+    #         if old_val != new_val:
+    #             diff[key] = {"old": old_val, "new": new_val}
+    #     return diff
 
     def _get_current_data(self, entity_type: str, entity_id: int, *, enrich: bool = True) -> Dict[str, Any]:
         et = (entity_type or "").strip().lower()
