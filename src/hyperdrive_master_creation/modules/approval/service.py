@@ -926,13 +926,13 @@ class ApprovalService:
                 if cid:
                     record["contract_id"] = cid
                     if "contract_name" not in updated and "contract_name" not in original:
-                        print("222")
                         cname_row = self.c.execute(
-                            text(f"SELECT contract_name FROM {secrets.SCHEMA}.contract_mast WHERE contract_id = :cid"),
+                            text(f"SELECT contract_name, freight_method FROM {secrets.SCHEMA}.contract_mast WHERE contract_id = :cid"),
                             {"cid": cid}
                         ).mappings().first()
                         if cname_row:
-                            record["contract_name"] = cname_row["contract_name"]                    
+                            record["contract_name"] = cname_row["contract_name"]     
+                            record["freight_method"] = cname_row["freight_method"]                    
                     else:
                         record["contract_name"] = updated.get("contract_name") or original.get("contract_name")
                 rate_name = updated.get("name") or original.get("name")
@@ -954,6 +954,18 @@ class ApprovalService:
                     fm = row_fm["freight_method"] if row_fm else None
                 if fm:
                     record["freight_method"] = fm
+                if not record.get("freight_method"):
+                    cname_row = self.c.execute(
+                        text(f"""SELECT contract_name, freight_method FROM {secrets.SCHEMA}.rate_mast rm
+                             INNER JOIN {secrets.SCHEMA}.contract_mast cm on cm.contract_id = rm.contract_id
+                              WHERE rm.rate_id = :rid"""),
+                        {"rid": record["rate_id"]}
+                    ).mappings().first()
+                    if cname_row:
+                        record["contract_name"] = cname_row["contract_name"]     
+                        record["freight_method"] = cname_row["freight_method"]                    
+
+
                 # record["contract_name"] = updated.get("contract_name") or original.get("contract_name")
                 vendor_id_for_name = (
                     updated.get("vendor_id")
@@ -995,11 +1007,12 @@ class ApprovalService:
             if "contract_id" in record and not record.get("contract_name"):
                 cid = record["contract_id"]
                 cname_row = self.c.execute(
-                    text(f"SELECT contract_name FROM {secrets.SCHEMA}.contract_mast WHERE contract_id = :cid"),
+                    text(f"SELECT contract_name, freight_method FROM {secrets.SCHEMA}.contract_mast WHERE contract_id = :cid"),
                     {"cid": cid}
                 ).mappings().first()
                 if cname_row and cname_row.get("contract_name"):
                     record["contract_name"] = cname_row["contract_name"]
+                    record["freight_method"] = cname_row["freight_method"]
 
             # -------- Vendor name enrichment --------
             if vendor_id_for_name is not None:
