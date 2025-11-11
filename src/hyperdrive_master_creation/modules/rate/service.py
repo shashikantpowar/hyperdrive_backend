@@ -38,7 +38,7 @@ class RateService:
         pri_fleet_id = payload.get("pri_fleet_id")
         cap_min = payload.get("payload_capacity_min")
         cap_max = payload.get("payload_capacity_max")
-
+        where_cond = ["1 = 1"]
         # --- Contract validation (only if contract_id is provided) ---
         if contract_id:
             contract_sql = text(f"""
@@ -54,14 +54,23 @@ class RateService:
             if eff_from < c_from or eff_to > c_to:
                 return {"error": "Rate effective range must fall within the contract's effective range"}, 400
         if pri_fleet_id:
-            where_cond = "AND pri_fleet_id = :pri_fleet_id"
-        else:
-            where_cond = "1=1"
+            where_cond.append(f"""pri_fleet_id = :pri_fleet_id""")
+        # else:
+        #     where_cond = "1=1"
+        
+
+        where_sql = " AND ".join(where_cond)            
         overlap_sql = text(f"""
             SELECT rate_id
             FROM {secrets.SCHEMA}.rate_mast
-            WHERE {where_cond}
+            WHERE {where_sql}
             AND contract_id = :contract_id
+            AND (
+                (:cap_min BETWEEN payload_capacity_min AND payload_capacity_max)
+                OR (:cap_max BETWEEN payload_capacity_min AND payload_capacity_max)
+                OR (payload_capacity_min BETWEEN :cap_min AND :cap_max)
+                OR (payload_capacity_max BETWEEN :cap_min AND :cap_max)
+            )
             AND (
                     (:eff_from BETWEEN effective_from AND effective_to)
                     OR (:eff_to BETWEEN effective_from AND effective_to)
@@ -74,10 +83,11 @@ class RateService:
             "pri_fleet_id": pri_fleet_id,
             "eff_from": eff_from,
             "eff_to": eff_to,
+            "cap_min": cap_min,
+            "cap_max": cap_max
         }).mappings().first()
         if overlap:
             return {"error": "Overlapping active rate already exists"}, 409
-
         if contract_id and pri_fleet_id:
             duplicate_sql = text(f"""
                 SELECT rate_id
@@ -112,8 +122,17 @@ class RateService:
         content_type = get_content_type_from_s3(source_bucket, source_key)
         dest_post_data = pre_signed_post(payload={"key": s3_file_name, "content_type": content_type})
         push_file_from_a_to_b(source_bucket, source_key, dest_post_data)
-
-        payload_res = invoke_docuverse_api(s3_file_name, "Supply Chain", "hyperdrive", tags=["rate master", payload.get("vendor_name")],owner_id=self.owner_user_id)
+        cname_row = self.c.execute(
+            text(f"""SELECT ms.sup_name FROM {secrets.SCHEMA}.contract_mast cm
+                    INNER JOIN master_dev.supplier ms ON cm.vendor_id = ms.supplier
+                    WHERE cm.contract_id = :cid"""),
+            {"cid": contract_id}
+        ).mappings().first()
+        custom_tags = ["Rate Master"]
+        if cname_row:
+            custom_tags.append(cname_row["sup_name"])
+        
+        payload_res = invoke_docuverse_api(s3_file_name, "Supply Chain", "Hyperdrive", tags=custom_tags,owner_id=int(self.owner_user_id))
         doc_id = None
         if payload_res.get("statusCode") == 200:
             doc_id = payload_res.get("body", {}).get("result", {}).get("doc_id", [None])[0]
@@ -148,6 +167,7 @@ class RateService:
             self.c.commit()
 
             new_id = row["rate_id"]
+            payload["doc_id"] = doc_id
 
             # --- Trigger approval ---
             approval_svc = ApprovalService(self.c, self.owner_user_id)
@@ -279,6 +299,9 @@ class RateService:
         if not rate_id:
             raise Exception("rate_id is required for update.")
 
+        DIRECT_UPDATE_FIELDS = {
+            "rate_name",
+        }
         payload["updated_by"] = str(self.owner_user_id)
         approver_id = payload.get("approver_id")
 
@@ -313,21 +336,46 @@ class RateService:
         if eff_from < contract["effective_from"] or eff_to > contract["effective_to"]:
             return {"error": "Rate effective dates must lie within the contract period."}, 400
 
+        # overlap_sql = text(f"""
+        #     SELECT rate_id
+        #     FROM {secrets.SCHEMA}.rate_mast
+        #     WHERE contract_id = :contract_id
+        #       AND pri_fleet_id = :pri_fleet_id
+        #       AND rate_id <> :rate_id
+        #       AND is_active = TRUE
+        #       AND ((effective_from, effective_to) OVERLAPS (:eff_from, :eff_to))
+        # """)
         overlap_sql = text(f"""
             SELECT rate_id
             FROM {secrets.SCHEMA}.rate_mast
             WHERE contract_id = :contract_id
-              AND pri_fleet_id = :pri_fleet_id
-              AND rate_id <> :rate_id
-              AND is_active = TRUE
-              AND ((effective_from, effective_to) OVERLAPS (:eff_from, :eff_to))
+            AND pri_fleet_id = :pri_fleet_id
+            AND rate_id <> :rate_id
+            AND is_active = TRUE
+            AND (
+                    -- payload capacity overlap
+                    (:cap_min BETWEEN payload_capacity_min AND payload_capacity_max)
+                    OR (:cap_max BETWEEN payload_capacity_min AND payload_capacity_max)
+                    OR (payload_capacity_min BETWEEN :cap_min AND :cap_max)
+                    OR (payload_capacity_max BETWEEN :cap_min AND :cap_max)
+                )
+            AND (
+                    -- effective date overlap
+                    (:eff_from BETWEEN effective_from AND effective_to)
+                    OR (:eff_to BETWEEN effective_from AND effective_to)
+                    OR (effective_from BETWEEN :eff_from AND :eff_to)
+                    OR (effective_to BETWEEN :eff_from AND :eff_to)
+                )
         """)
+
         overlap = self.c.execute(overlap_sql, {
             "contract_id": contract_id,
             "pri_fleet_id": pri_fleet_id,
             "eff_from": eff_from,
             "eff_to": eff_to,
             "rate_id": rate_id,
+            "cap_min": cap_min,
+            "cap_max": cap_max
         }).mappings().first()
         if overlap:
             return {"error": "Another active rate overlaps this period for the same contract and fleet."}, 409
@@ -363,21 +411,37 @@ class RateService:
             print("⚠️ No differences detected, skipping approval creation.")
             return {"message": "No changes detected."}, 200
 
-        approval_svc = ApprovalService(self.c, self.owner_user_id)
-        approval_svc.raise_approval(
-            entity_type="rate",
-            entity_id=rate_id,
-            action_type="update",
-            payload_json=payload,
-            diff_json=diff_dict,
-            approver_id=approver_id,
-        )
+        allowed_update_keys = DIRECT_UPDATE_FIELDS & payload.keys()
+        set_cols = ", ".join(f"{k} = :{k}" for k in allowed_update_keys)
+        remaining_update = None
+        if set_cols:
+            upd_sql = text(f"""
+                UPDATE {secrets.SCHEMA}.rate_mast
+                SET {set_cols}, updated_at = NOW(), updated_by = :updated_by
+                WHERE rate_id = :rid
+            """)
+            params = {**payload, "updated_by": payload["updated_by"], "rid": rate_id}
+            self.c.execute(upd_sql, params)
+        remaining_update = payload.keys() - DIRECT_UPDATE_FIELDS
+        self.c.commit()  
+        if remaining_update:
+            approval_svc = ApprovalService(self.c, self.owner_user_id)
+            approval_svc.raise_approval(
+                entity_type="rate",
+                entity_id=rate_id,
+                action_type="update",
+                payload_json=payload,
+                diff_json=diff_dict,
+                approver_id=approver_id,
+            )
 
-        print(f"✅ Approval raised for rate ID {rate_id}, skipping immediate DB update.")
-        return {"status": "pending", "rateId": rate_id, "diff": diff_dict}, 202
+            print(f"✅ Approval raised for rate ID {rate_id}, skipping immediate DB update.")
+            return {"status": "pending", "rateId": rate_id, "diff": diff_dict}, 202
+        return remaining_update, 200
     
     def list(self, params, limit=10, offset=1, search=""):
-        where = ["1=1"]
+
+        where = ["rm.approval_status = 'approved' "]
         query_params = {}
         join_sql = ""
 
@@ -436,6 +500,10 @@ class RateService:
                 ON cm.contract_id = rm.contract_id
             LEFT JOIN {secrets.SCHEMA}.route_mast rt 
                 ON rt.route_id = rm.trip_rate_route_id
+            LEFT JOIN {secrets.SCHEMA}.fleet_mast fm_primary
+                ON fm_primary.fleet_id = rm.pri_fleet_id
+            LEFT JOIN {secrets.SCHEMA}.fleet_mast fm_secondary
+                ON fm_secondary.fleet_id = rm.sec_fleet_id                
         """
 
         final_joins = base_joins + join_sql
@@ -449,7 +517,19 @@ class RateService:
                 rm.effective_from::varchar, rm.effective_to::varchar,
                 rm.approver_id, rm.pri_fleet_id,
                 rm.doc_id, cm.freight_method, cm.dc_city,
-                rm.created_at::varchar, rm.updated_at::varchar
+                CONCAT('{secrets.DOCUVERSE_DASHBOARD_URL}?docId=', rm.doc_id) AS docuverse_link,
+                rm.created_at::varchar, rm.updated_at::varchar,
+                fm_primary.vehicle_num AS primary_vehicle_num,
+                fm_secondary.vehicle_num AS secondary_vehicle_num,
+                CASE 
+                    WHEN EXISTS (
+                        SELECT 1 
+                        FROM {secrets.SCHEMA}.approval_queue aq
+                        WHERE aq.entity_id = rm.rate_id 
+                        AND LOWER(aq.status) = 'pending'
+                    ) THEN 'pending'
+                    ELSE COALESCE(rm.approval_status, 'approved')
+                END AS approval_status                             
                 {", ms.supplier_name AS vendor_name" if vendor_id else ""}
             FROM {secrets.SCHEMA}.rate_mast rm
             {final_joins}
@@ -457,7 +537,7 @@ class RateService:
             ORDER BY {order_sql}
             LIMIT :limit OFFSET :offset
         """)
-
+        print(q, "QQQ")
         c = text(f"""
             SELECT COUNT(*) 
             FROM {secrets.SCHEMA}.rate_mast rm

@@ -30,15 +30,104 @@ def _normalize_for_json(obj):
         return float(obj)
     return obj
 
+def to_camel_case(s: str) -> str:
+    """Convert snake_case string to camelCase."""
+    parts = s.split('_')
+    return parts[0] + ''.join(p.capitalize() for p in parts[1:])
+
+def convert_keys_to_camel(obj):
+    """Recursively convert dict keys to camelCase."""
+    if isinstance(obj, list):
+        return [convert_keys_to_camel(v) for v in obj]
+    elif isinstance(obj, dict):
+        return {to_camel_case(k): convert_keys_to_camel(v) for k, v in obj.items()}
+    else:
+        return obj
+
 class ApprovalNotFound(Exception):
     pass
-
 
 class ApprovalService:
     def __init__(self, conn, owner_user_id: int):
         self.c = conn
         self.owner_user_id = owner_user_id
+    def _enrich_route_geo_and_frequency(self, block: dict):
+        """Add lat/lng to stops, sink/source (both snake and camel), and normalize frequency list."""
+        if not block:
+            return block
 
+        # Normalize frequency if stringified JSON
+        freq = block.get("frequency")
+        if isinstance(freq, str):
+            try:
+                block["frequency"] = json.loads(freq)
+            except Exception:
+                pass
+
+        # --- Collect all loc IDs (from stops + sink/source)
+        loc_ids = set()
+        stops = block.get("stops") or []
+        for s in stops:
+            if s.get("loc"):
+                loc_ids.add(str(s["loc"]))
+
+        # handle both snake and camel keys
+        for key in ("sink_dest", "sinkDest", "source_loc", "sourceLoc"):
+            val = block.get(key)
+            if val:
+                loc_ids.add(str(val))
+
+        if not loc_ids:
+            return block
+
+        # --- Query locations
+        placeholders = ", ".join([f":loc_{i}" for i, _ in enumerate(loc_ids)])
+        params = {f"loc_{i}": loc for i, loc in enumerate(loc_ids)}
+
+        loc_sql = text(f"""
+            SELECT loc::varchar, loc_name, latitude, longitude
+            FROM {secrets.MASTER_SCHEMA}.loc
+            WHERE loc::varchar IN ({placeholders})
+        """)
+        rows = self.c.execute(loc_sql, params).mappings().all()
+        loc_map = {
+            str(r["loc"]): {
+                "lat": r["latitude"],
+                "lng": r["longitude"],
+                "loc_name": r["loc_name"]
+            }
+            for r in rows
+        }
+
+        # --- Update stops with lat/lng
+        enriched_stops = []
+        for s in stops:
+            loc = str(s.get("loc"))
+            merged = dict(s)
+            if loc in loc_map:
+                merged.update({
+                    "lat": loc_map[loc]["lat"],
+                    "lng": loc_map[loc]["lng"],
+                    "loc_name": loc_map[loc]["loc_name"]
+                })
+            enriched_stops.append(merged)
+        block["stops"] = enriched_stops
+
+        # --- Enrich sink/source loc-level coordinates
+        def apply_loc_latlng(key_base):
+            """Handles both snake and camel versions."""
+            val = block.get(key_base) or block.get(camel_to_snake_case(key_base))
+            if not val:
+                return
+            val = str(val)
+            if val in loc_map:
+                block[f"{key_base}_lat"] = loc_map[val]["lat"]
+                block[f"{key_base}_lng"] = loc_map[val]["lng"]
+
+        apply_loc_latlng("sink_dest")
+        apply_loc_latlng("source_loc")
+
+        return block
     def _fetch_loc_names(self, loc_ids: List[int]) -> Dict[int, str]:
         """Batch fetch loc_name for given loc IDs."""
         if not loc_ids:
@@ -91,19 +180,20 @@ class ApprovalService:
         name_map = self._fetch_loc_names([int(x) for x in loc_ids])
         return [self._normalize_stop(s, name_map) for s in stops if isinstance(s, dict)]
 
-    def _compute_diff(old_dict: dict, new_dict: dict) -> dict:
-        """
-        Computes {field: {"old": ..., "new": ...}} only for changed keys.
-        Comparison is shallow (field by field) — extend if you need nested diffs.
-        """
-        diff = {}
-        keys = set(old_dict.keys()) | set(new_dict.keys())
-        for k in keys:
-            old = old_dict.get(k)
-            new = new_dict.get(k)
-            if old != new:
-                diff[k] = {"old": old, "new": new}
-        return diff
+    # def _compute_diff(old_dict: dict, new_dict: dict) -> dict:
+    #     """
+    #     Computes {field: {"old": ..., "new": ...}} only for changed keys.
+    #     Comparison is shallow (field by field) — extend if you need nested diffs.
+    #     """
+    #     diff = {}
+    #     keys = set(old_dict.keys()) | set(new_dict.keys())
+    #     for k in keys:
+    #         old = old_dict.get(k)
+    #         new = new_dict.get(k)
+    #         if old != new:
+    #             diff[k] = {"old": old, "new": new}
+    #     return diff
+    
     def raise_approval(
         self,
         entity_type: str,
@@ -233,69 +323,6 @@ class ApprovalService:
         print(f"✅ Raised new approval for {et} {entity_id}, group {group_id}")
         return group_id
 
-    # def raise_approval(
-    #     self,
-    #     entity_type: str,
-    #     entity_id: int,
-    #     action_type: str,
-    #     payload_json: dict,
-    #     diff_json: dict | None = None,
-    #     approver_id: int | None = None
-    # ):
-    #     existing_group_q = text(f"""
-    #         SELECT approval_group_id 
-    #         FROM {secrets.SCHEMA}.approval_queue
-    #         WHERE entity_type = :et AND entity_id = :eid
-    #           AND status = 'pending'
-    #         LIMIT 1
-    #     """)
-    #     row = self.c.execute(existing_group_q, {"et": entity_type, "eid": entity_id}).mappings().first()
-
-    #     if row and row["approval_group_id"]:
-    #         group_id = row["approval_group_id"]
-    #     else:
-    #         group_id_q = text(f"SELECT COALESCE(MAX(approval_group_id), 0) + 1 FROM {secrets.SCHEMA}.approval_queue")
-    #         group_id = self.c.execute(group_id_q).scalar() or 1
-
-    #     if (action_type or "").lower() == "create":
-    #         current_data_json = {}
-    #     else:
-    #         current_data_json = self._get_current_data(entity_type, entity_id) or {}
-
-    #     diff_json = diff_json or {}
-    #     payload_json = payload_json or {}
-
-    #     ins = text(f"""
-    #         INSERT INTO {secrets.SCHEMA}.approval_queue (
-    #             entity_type, entity_id, action_type,
-    #             payload_json, current_data_json, diff_json,
-    #             approver_id, requester_id, status,
-    #             approval_group_id, created_at, updated_at
-    #         )
-    #         VALUES (
-    #             :et, :eid, :act,
-    #             :payload, :current_data, :diff,
-    #             :approver, :requester, 'pending',
-    #             :gid, NOW(), NOW()
-    #         )
-    #     """)
-    #     print(current_data_json, "JSSS")
-
-    #     self.c.execute(ins, {
-    #         "et": entity_type,
-    #         "eid": entity_id,
-    #         "act": action_type,
-    #         "payload": json.dumps(payload_json),
-    #         "current_data": json.dumps(current_data_json),
-    #         "diff": json.dumps(diff_json),
-    #         "approver": approver_id,
-    #         "requester": self.owner_user_id,
-    #         "gid": group_id
-    #     })
-    #     self.c.commit()
-    #     print(f"✅ Raised approval for {entity_type} {entity_id}, group {group_id}")
-    #     return group_id
-
     def apply_diff(self, approval_row):
         table_map = {
             "contract": "contract_mast",
@@ -322,7 +349,69 @@ class ApprovalService:
         self.c.execute(update_sql, params)
         print(f"✅ Applied diff for {entity_type} {approval_row['entity_id']}")
 
-    def process_single(self, approval_id: int, status: str, remarks: str = None):
+    def _sync_rate_effective_dates(self, contract_id: int, new_from: str, new_to: str):
+        """
+        Align all rate cards under the contract with the new contract effective dates.
+        Only updates rates that fall outside the new contract range,
+        and skips any rate already under approval.
+        """
+        # Step 1: Parse as dates
+        from datetime import date
+        from dateutil.parser import parse
+
+        try:
+            new_from_dt = parse(new_from).date()
+            new_to_dt = parse(new_to).date()
+        except Exception:
+            print(f"⚠️ Invalid date format for contract {contract_id}")
+            return
+
+        # Step 2: Fetch linked rates
+        rate_q = text(f"""
+            SELECT rate_id, effective_from::date AS rf, effective_to::date AS rt
+            FROM {secrets.SCHEMA}.rate_mast
+            WHERE contract_id = :cid
+            -- AND COALESCE(is_active, true)
+        """)
+        rates = self.c.execute(rate_q, {"cid": contract_id}).mappings().all()
+
+        for r in rates:
+            rid, rf, rt = r["rate_id"], r["rf"], r["rt"]
+
+            # Skip if rate already within range
+            if rf >= new_from_dt and rt <= new_to_dt:
+                continue
+
+            # Step 3: Skip if a pending approval already exists for this rate
+            pending_q = text(f"""
+                SELECT 1 FROM {secrets.SCHEMA}.approval_queue
+                WHERE entity_type = 'rate'
+                AND entity_id = :rid
+                AND status = 'pending'
+                LIMIT 1
+            """)
+            exists = self.c.execute(pending_q, {"rid": rid}).scalar()
+            if exists:
+                print(f"⏩ Skipping rate {rid} (pending approval exists)")
+                continue
+
+            # Step 4: Clamp new dates within contract range
+            adj_from = max(rf, new_from_dt)
+            adj_to = min(rt, new_to_dt)
+
+            upd = text(f"""
+                UPDATE {secrets.SCHEMA}.rate_mast
+                SET effective_from = :ef,
+                    effective_to   = :et,
+                    updated_at = NOW()
+                WHERE rate_id = :rid
+            """)
+            self.c.execute(upd, {"ef": adj_from, "et": adj_to, "rid": rid})
+            print(f"🔄 Updated rate {rid} effective period → {adj_from} to {adj_to}")
+
+        self.c.commit()    
+        
+    def process_single(self, approver_id: int, approval_id: int, status: str, remarks: str = None):
         q = text(f"""
             SELECT *
             FROM {secrets.SCHEMA}.approval_queue
@@ -339,14 +428,54 @@ class ApprovalService:
         if status.lower() == "approved":
             try:
                 self.apply_diff(row)
+                # ✅ For CREATE approvals: mark master record as approved
+                if row["action_type"].lower() == "create":
+                    entity_type = row["entity_type"]
+                    entity_id = row["entity_id"]
+                    table_map = {
+                        "contract": "contract_mast",
+                        "rate": "rate_mast",
+                        "route": "route_mast",
+                        "fleet": "fleet_mast"
+                    }
+                    table_name = table_map.get(entity_type)
+                    if table_name:
+                        upd_status = text(f"""
+                            UPDATE {secrets.SCHEMA}.{table_name}
+                            SET approval_status = 'approved',
+                                approver_id = :approver_id,
+                                updated_at = NOW()
+                            WHERE {entity_type}_id = :eid
+                        """)
+                        self.c.execute(upd_status, {"eid": entity_id, "approver_id": approver_id})                
+                if row["entity_type"] == "contract":
+                    diff = row["diff_json"] or {}
+                    if any(k in diff for k in ("effective_from", "effective_to")):
+                        new_from = (diff.get("effective_from") or {}).get("new")
+                        new_to = (diff.get("effective_to") or {}).get("new")
+                        if not (new_from and new_to):
+                            current_contract = self._get_current_data("contract", row["entity_id"], enrich=False)
+                            if not new_from:
+                                new_from = current_contract.get("effective_from")
+                            if not new_to:
+                                new_to = current_contract.get("effective_to")
+
+                        # Final validation
+                        if new_from and new_to:
+                            self._sync_rate_effective_dates(row["entity_id"], new_from, new_to)                        
+                        # if new_from and new_to:
+                        #     print("1111")
+                        #     self._sync_rate_effective_dates(row["entity_id"], new_from, new_to)
+
                 upd = text(f"""
                     UPDATE {secrets.SCHEMA}.approval_queue
                     SET status = 'approved',
                         remarks = :remarks,
+                        approver_id = :approver_id,
                         updated_at = NOW()
                     WHERE id = :id
                 """)
-                self.c.execute(upd, {"id": approval_id, "remarks": remarks})
+                self.c.execute(upd, {"id": approval_id, "remarks": remarks, "approver_id": approver_id})
                 self.c.commit()
                 return {
                     "status": "approved",
@@ -588,7 +717,7 @@ class ApprovalService:
                     updated["contractName"] = cn
             except Exception:
                 pass
-
+        
     def lists(self, params: dict | None = None, limit: int = 10, offset: int = 0, search: str = ""):
         """
         Return each approval row in the exact 'previous good' shape:
@@ -602,8 +731,9 @@ class ApprovalService:
         - Prunes None values to avoid nulls in JSON.
         """
         params = params or {}
-        where = ["1 = 1"]
+        where = ["status != 'approved' "]
         qparams: Dict[str, Any] = {}
+        
         if params.get("entity_type"):
             where.append("entity_type = :entity_type")
             qparams["entity_type"] = params.get("entity_type")
@@ -640,23 +770,23 @@ class ApprovalService:
 
         where_sql = " AND ".join(where)
 
-        sort_by    = (params.get("sort_by") or params.get("sortBy") or "").strip()
+        sort_by = (params.get("sort_by") or params.get("sortBy") or "").strip()
         sort_order = (params.get("sort_order") or params.get("sortOrder") or "").strip().upper()
         if sort_order not in ("ASC", "DESC"):
             sort_order = "DESC"
 
-        if sort_by == "createdAt":
+        if sort_by == "created_at":
             order_sql = f"created_at {sort_order}"
-        elif sort_by == "updatedAt":
+        elif sort_by == "updated_at":
             order_sql = f"updated_at {sort_order}"
-        elif sort_by == "contractName":
+        elif sort_by == "contract_name":
             order_sql = f"COALESCE(payload_json->>'contract_name', current_data_json->>'contract_name') {sort_order}"
         else:
             order_sql = "created_at DESC"
 
         # -------- Pagination --------
         qparams.update({"limit": limit, "offset": offset})
-        print(where_sql ,"QQQQQ")
+
         # -------- Count --------
         count_q = text(f"""
             SELECT COUNT(*) FROM {secrets.SCHEMA}.approval_queue
@@ -664,8 +794,9 @@ class ApprovalService:
         """)
         total = int(self.c.execute(count_q, qparams).scalar() or 0)
 
+        # -------- Data Query --------
         page_q = text(f"""
-            SELECT id AS approval_id, entity_type, entity_id, action_type,
+            SELECT id AS approval_id, entity_type, entity_id, action_type, remarks,
                 status, created_at::varchar, updated_at::varchar,
                 requester_id, approver_id, diff_json, payload_json, current_data_json
             FROM {secrets.SCHEMA}.approval_queue
@@ -674,19 +805,15 @@ class ApprovalService:
             LIMIT :limit OFFSET :offset
         """)
         rows = self.c.execute(page_q, qparams).mappings().all()
-
-        print(page_q, "QQQ")
-        def _camelize_map(d: dict) -> dict:
-            return {snake_to_camel_case(k): v for k, v in d.items()}
+        print("🐍 File: approval/service.py | Line: 806 | lists ~ rows",rows)
 
         def _prune_nones(obj):
             if isinstance(obj, dict):
-                return {k: _prune_nones(v) for k, v in obj.items() if v is not None}
+                return {k: _prune_nones(v) for k, v in obj.items() if not (v is None and k not in ("remarks", "docuverse_link"))}
             if isinstance(obj, list):
                 return [_prune_nones(v) for v in obj if v is not None]
             return obj
 
-        # cache contract_id -> vendor_id to minimize round-trips
         contract_vendor_cache: Dict[int, int | None] = {}
 
         def _get_contract_vendor_id_cached(contract_id: int | None) -> int | None:
@@ -704,201 +831,285 @@ class ApprovalService:
 
         approvals: List[Dict[str, Any]] = []
 
+        # -------- Loop through approvals --------
         for r in rows:
-            et   = r["entity_type"]
-            eid  = r["entity_id"]
-            act  = (r["action_type"] or "").lower()
-            cur  = r["current_data_json"] or {}
-            pay  = r["payload_json"] or {}
+            et = r["entity_type"]
+            eid = r["entity_id"]
+            act = (r["action_type"] or "").lower()
+            cur = r["current_data_json"] or {}
+            pay = r["payload_json"] or {}
             diff = r["diff_json"] or {}
+            remarks = r["remarks"]
 
-            # ---------- base record (keep previous-good shape & include approvalId) ----------
             record: Dict[str, Any] = {
-                "approvalId": r["approval_id"],
-                "entityType": et,
-                "entityId":   eid,
-                "actionType": r["action_type"],
-                "status":     r["status"],
-                "createdAt":  r["created_at"],
-                "updatedAt":  r["updated_at"],
+                "approval_id": r["approval_id"],
+                "entity_type": et,
+                "entity_id": eid,
+                "action_type": r["action_type"],
+                "status": r["status"],
+                "created_at": r["created_at"],
+                "updated_at": r["updated_at"],
+                "remarks": remarks
             }
 
-            # ---------- entity-specific projection ----------
             vendor_id_for_name: int | None = None
-
-            if et == "contract":
-                record["contractId"]   = eid
-                record["contractName"] = pay.get("contract_name") or cur.get("contract_name")
-                record["freightMethod"]= pay.get("freight_method") or cur.get("freight_method")
-                vendor_id_for_name = pay.get("vendor_id") or cur.get("vendor_id")
-
-            elif et == "rate":
-                record["rateId"] = eid
-                cid = pay.get("contract_id") or cur.get("contract_id")
-                if cid is not None:
-                    record["contractId"] = cid
-                # try resolve vendor via direct vendor_id; fallback via contract.vendor_id
-                vendor_id_for_name = (
-                    pay.get("vendor_id") or cur.get("vendor_id") or _get_contract_vendor_id_cached(cid)
-                )
-                fm = pay.get("freight_method") or cur.get("freight_method")
-                if fm is not None:
-                    record["freightMethod"] = fm
-
-            elif et == "route":
-                record["routeId"] = eid
-                rn = cur.get("route_name") or pay.get("route_name")
-                if rn is not None:
-                    record["routeName"] = rn
-
-            elif et == "fleet":
-                record["fleetId"] = eid
-                vn = cur.get("vehicle_num") or pay.get("vehicle_num")
-                if vn is not None:
-                    record["vehicleNum"] = vn
-                vendor_id_for_name = pay.get("vendor_id") or cur.get("vendor_id")
-
-            if vendor_id_for_name is not None:
-                vname = self._get_vendor_name(vendor_id_for_name)
-                if vname is not None:
-                    record["vendorName"] = vname
-
             original: Dict[str, Any] = {}
-            print("🐍 File: approval/service.py | Line: 716 | _get_contract_vendor_id_cached ~ original",original)
-            updated:  Dict[str, Any] = {}
-            print("🐍 File: approval/service.py | Line: 718 | _get_contract_vendor_id_cached ~ updated",updated)
+            print("🐍 File: approval/service.py | Line: 857 | _get_contract_vendor_id_cached ~ original",original)
+            updated: Dict[str, Any] = {}
+            print("🐍 File: approval/service.py | Line: 859 | _get_contract_vendor_id_cached ~ updated",updated)
 
+            # -------- Handle action type --------
+            print("acttt ," ,act)
             if act == "create":
-                original = {}
-                updated  = _camelize_map(pay)
+                updated = pay
                 self._enrich_names_in_blocks(original, updated)
+                original = self._enrich_route_geo_and_frequency(original)
+                updated = self._enrich_route_geo_and_frequency(updated)                
+
+                doc_id = updated.get("doc_id")
+                print("🐍 File: approval/service.py | Line: 862 | _get_contract_vendor_id_cached ~ doc_id",doc_id)                
+                record["docuverse_link"] = f"{secrets.DOCUVERSE_DASHBOARD_URL}?docId={doc_id}"  if doc_id else None
+                cid = updated.get("contract_id")
+                if cid and not updated.get("contract_name"):
+                    cname_row = self.c.execute(
+                        text(f"SELECT contract_name FROM {secrets.SCHEMA}.contract_mast WHERE contract_id = :cid"),
+                        {"cid": cid}
+                    ).mappings().first()
+                    if cname_row and cname_row.get("contract_name"):
+                        updated["contract_name"] = cname_row["contract_name"]                  
 
             elif act == "update":
-                original = {}
-                updated  = {}
-                for k, ch in diff.items():
-                    ck = snake_to_camel_case(k)
-                    original[ck] = ch.get("old")
-                    updated[ck]  = ch.get("new")
+                recomputed_diff = self._compute_diff(cur, pay)
+                
+                recomputed_diff = {
+                    k: v for k, v in recomputed_diff.items()
+                    if (v["new"] is not None)
+                }
 
-                self._enrich_names_in_blocks(original, updated)
+                for k, ch in recomputed_diff.items():
+                    original[k] = ch.get("old")
+                    updated[k] = ch.get("new")
+
+                # Only enrich if geo/freq fields are among diffs
+                if any(k in recomputed_diff for k in ("stops", "source_loc", "sink_dest")):
+                    original = self._enrich_route_geo_and_frequency(original)
+                    updated = self._enrich_route_geo_and_frequency(updated)
+                self._enrich_names_in_blocks(original, updated)                
+            # elif act == "update":
+            #     for k, ch in diff.items():
+            #         original[k] = ch.get("old")
+            #         updated[k] = ch.get("new")
+            #     self._enrich_names_in_blocks(original, updated)
 
             else:
                 keys = set(pay.keys()) | set(cur.keys())
                 for k in keys:
                     if cur.get(k) != pay.get(k):
-                        ck = snake_to_camel_case(k)
-                        original[ck] = cur.get(k)
-                        updated[ck]  = pay.get(k)
+                        original[k] = cur.get(k)
+                        updated[k] = pay.get(k)
                 self._enrich_names_in_blocks(original, updated)
-            if et == "route":
-                if "stops" in original and isinstance(original["stops"], list):
-                    original["stops"] = self._normalize_stops_with_names(original["stops"])
-                if "stops" in updated and isinstance(updated["stops"], list):
-                    updated["stops"] = self._normalize_stops_with_names(updated["stops"])                
+            # -------- Entity-specific enrichments --------
+            if et == "contract":
+                record["contract_id"] = eid
+                record["contract_name"] = updated.get("contract_name") or original.get("contract_name")
+                fm = updated.get("freight_method") or original.get("freight_method")
+                if not fm and eid:
+                    row_fm = self.c.execute(
+                        text(f"SELECT freight_method FROM {secrets.SCHEMA}.contract_mast WHERE contract_id = :cid"),
+                        {"cid": eid}
+                    ).mappings().first()
+                    fm = row_fm["freight_method"] if row_fm else None
+                if fm:
+                    record["freight_method"] = fm
+
+                vendor_id_for_name = updated.get("vendor_id") or original.get("vendor_id")
+
+            elif et == "rate":
+                record["rate_id"] = eid
+                cid = updated.get("contract_id") or original.get("contract_id")
+                if cid:
+                    record["contract_id"] = cid
+                    if "contract_name" not in updated and "contract_name" not in original:
+                        cname_row = self.c.execute(
+                            text(f"SELECT contract_name, freight_method FROM {secrets.SCHEMA}.contract_mast WHERE contract_id = :cid"),
+                            {"cid": cid}
+                        ).mappings().first()
+                        if cname_row:
+                            record["contract_name"] = cname_row["contract_name"]     
+                            record["freight_method"] = cname_row["freight_method"]                    
+                    else:
+                        record["contract_name"] = updated.get("contract_name") or original.get("contract_name")
+                rate_name = updated.get("name") or original.get("name")
+                if not rate_name:
+                    rate_row = self.c.execute(
+                        text(f"SELECT name FROM {secrets.SCHEMA}.rate_mast WHERE rate_id = :rid"),
+                        {"rid": eid}
+                    ).mappings().first()
+                    if rate_row and rate_row.get("name"):
+                        rate_name = rate_row["name"]
+                if rate_name:
+                    record["rate_name"] = rate_name                                                
+                fm = updated.get("freight_method") or original.get("freight_method")
+                if not fm and cid:
+                    row_fm = self.c.execute(
+                        text(f"SELECT freight_method FROM {secrets.SCHEMA}.contract_mast WHERE contract_id = :cid"),
+                        {"cid": cid}
+                    ).mappings().first()
+                    fm = row_fm["freight_method"] if row_fm else None
+                if fm:
+                    record["freight_method"] = fm
+                if not record.get("freight_method"):
+                    cname_row = self.c.execute(
+                        text(f"""SELECT contract_name, freight_method FROM {secrets.SCHEMA}.rate_mast rm
+                             INNER JOIN {secrets.SCHEMA}.contract_mast cm on cm.contract_id = rm.contract_id
+                              WHERE rm.rate_id = :rid"""),
+                        {"rid": record["rate_id"]}
+                    ).mappings().first()
+                    if cname_row:
+                        record["contract_name"] = cname_row["contract_name"]     
+                        record["freight_method"] = cname_row["freight_method"]                    
+
+
+                # record["contract_name"] = updated.get("contract_name") or original.get("contract_name")
+                vendor_id_for_name = (
+                    updated.get("vendor_id")
+                    or original.get("vendor_id")
+                    or _get_contract_vendor_id_cached(cid)
+                )
+
+            elif et == "route":
+                record["route_id"] = eid
+
+                # ✅ Determine route name
+                route_name = updated.get("route_name") or original.get("route_name")
+                if not route_name:
+                    route_row = self.c.execute(
+                        text(f"SELECT route_name FROM {secrets.SCHEMA}.route_mast WHERE route_id = :rid"),
+                        {"rid": eid}
+                    ).mappings().first()
+                    if route_row and route_row.get("route_name"):
+                        route_name = route_row["route_name"]
+
+                if route_name:
+                    record["route_name"] = route_name
+
+                # ✅ Enrich route stops with lat/lng and proper frequency format
+                
+            if any(k in diff for k in ("stops", "source_loc", "sink_dest", "frequency")):
+                original = self._enrich_route_geo_and_frequency(original)
+                updated = self._enrich_route_geo_and_frequency(updated)                
+                # original = self._enrich_route_geo_and_frequency(original)
+                # updated = self._enrich_route_geo_and_frequency(updated)
+
+            elif et == "fleet":
+                record["fleet_id"] = eid
+                record["vehicle_num"] = updated.get("vehicle_num") or original.get("vehicle_num")
+                vendor_id_for_name = updated.get("vendor_id") or original.get("vendor_id")
+
+            if "contract_id" in record and not record.get("contract_name"):
+                cid = record["contract_id"]
+                cname_row = self.c.execute(
+                    text(f"SELECT contract_name, freight_method FROM {secrets.SCHEMA}.contract_mast WHERE contract_id = :cid"),
+                    {"cid": cid}
+                ).mappings().first()
+                if cname_row and cname_row.get("contract_name"):
+                    record["contract_name"] = cname_row["contract_name"]
+                    record["freight_method"] = cname_row["freight_method"]
+
+            # -------- Vendor name enrichment --------
+            if vendor_id_for_name is not None:
+                vname = self._get_vendor_name(vendor_id_for_name)
+                if vname:
+                    record["vendor_name"] = vname
+
+            # -------- Finalize --------
             record["original"] = _prune_nones(original)
-            record["updated"]  = _prune_nones(updated)
+            record["updated"] = _prune_nones(updated)
+            print("🐍 File: approval/service.py | Line: 934 | _get_contract_vendor_id_cached ~ record",record)
             record = _prune_nones(record)
+            print("🐍 File: approval/service.py | Line: 936 | _get_contract_vendor_id_cached ~ record",record)
 
             approvals.append(record)
+        camel_result = convert_keys_to_camel({"approval_list": approvals, "count": total})
+        return camel_result, "success", 200
+            # return {"approvalList": approvals, "count": total}, "success", 200
 
-        return {"approvalList": approvals, "count": total}, "success", 200
-    
-    # def lists(self, requester_id: Optional[int] = None, status: Optional[str] = None):
-    #     """
-    #     Returns a formatted list of approvals with 'original' and 'updated' blocks.
-    #     """
-    #     where = ["1=1"]
-    #     params = {}
+    def _compute_diff(self, old_dict: dict, new_dict: dict) -> dict:
+        """
+        Deep diff that:
+        - Ignores identical numeric/string values (e.g., 171 == "171")
+        - Ignores unchanged lists/dicts (e.g., stops[], frequency[])
+        - Ignores derived fields and timestamps
+        """
 
-    #     if requester_id:
-    #         where.append("requester_id != :requester_id")
-    #         params["requester_id"] = requester_id
-    #     if status:
-    #         where.append("status = :status")
-    #         params["status"] = status
+        IGNORE_KEYS = {
+            "created_at", "updated_at",
+            "sink_dest_lat", "sink_dest_lng",
+            "source_loc_lat", "source_loc_lng",
+        }
 
-    #     q = text(f"""
-    #         SELECT id AS approval_id, entity_type, entity_id, action_type,
-    #             status, created_at::varchar, updated_at::varchar,
-    #             requester_id, approver_id,
-    #             diff_json, payload_json, current_data_json
-    #         FROM {secrets.SCHEMA}.approval_queue
-    #         WHERE {' AND '.join(where)}
-    #         ORDER BY created_at DESC
-    #     """)
-    #     rows = self.c.execute(q, params).mappings().all()
+        KEY_ALIASES = {
+            "est_km": "estimated_km",
+            "est_time": "estimated_time",
+            "start_date":"effective_from",
+            "end_date": "effective_to",
+        }
 
-    #     approvals = []
-    #     for r in rows:
-    #         entity_type = r["entity_type"]
-    #         entity_id = r["entity_id"]  
+        def normalize_key(k: str) -> str:
+            return KEY_ALIASES.get(k.lower(), k.lower())
 
-    #         current_data = r["current_data_json"] if r["current_data_json"] else {}
-    #         payload_data = r["payload_json"] if r["payload_json"] else {}
-    #         diff_data = r["diff_json"] if r["diff_json"] else {}
+        def normalize_val(v):
+            print("🐍 File: approval/service.py | Line: 1042 | normalize_key ~ v",v)
+            if v is None:
+                return None
+            if isinstance(v, (int, float)):
+                return round(float(v), 3)
+            if isinstance(v, str):
+                s = v.strip()
+                try:
+                    return round(float(s), 3)
+                except Exception:
+                    return s
+            if isinstance(v, list):
+                # --- handle lists of dicts (like stops)
+                if all(isinstance(x, dict) for x in v):
+                    norm_dicts = [
+                        {normalize_key(k): normalize_val(vv) for k, vv in sorted(x.items())}
+                        for x in v
+                    ]
+                    # Sort for order‐insensitive comparison
+                    return sorted(norm_dicts, key=lambda d: json.dumps(d, sort_keys=True))
+                # --- handle simple lists (like frequency)
+                return sorted([normalize_val(x) for x in v])
+            if isinstance(v, dict):
+                return {normalize_key(k): normalize_val(vv) for k, vv in sorted(v.items())}
+            return v
 
-    #         record = {
-    #             "approvalId": r["approval_id"],
-    #             "entityType": entity_type,
-    #             "entityId": entity_id,
-    #             "actionType": r["action_type"],
-    #             "status": r["status"],
-    #         }
+        def deep_equal(a, b):
+            try:
+                return normalize_val(a) == normalize_val(b)
+            except Exception:
+                return str(normalize_val(a)) == str(normalize_val(b))
 
-    #         if entity_type == "contract":
-    #             record["contractId"] = entity_id
-    #             record["contractName"] = current_data.get("contract_name") or payload_data.get("contract_name")
-    #             record["freightMethod"] = (
-    #                 payload_data.get("freight_method") or current_data.get("freight_method")
-    #             )
+        old_norm = {normalize_key(k): v for k, v in (old_dict or {}).items() if normalize_key(k) not in IGNORE_KEYS}
+        print("🐍 File: approval/service.py | Line: 1074 | deep_equal ~ old_norm",old_norm)
+        new_norm = {normalize_key(k): v for k, v in (new_dict or {}).items() if normalize_key(k) not in IGNORE_KEYS}
+        print("🐍 File: approval/service.py | Line: 1076 | deep_equal ~ new_norm",new_norm)
 
-    #         elif entity_type == "rate":
-    #             record["rateId"] = entity_id
-    #             record["contractId"] = payload_data.get("contract_id") or current_data.get("contract_id")
-    #             record["freightMethod"] = current_data.get("freight_method") or payload_data.get("freight_method")
-
-    #         elif entity_type == "route":
-    #             record["routeId"] = entity_id
-    #             record["routeName"] = current_data.get("route_name") or payload_data.get("route_name")
-
-    #         elif entity_type == "fleet":
-    #             record["fleetId"] = entity_id
-    #             record["vehicleNum"] = current_data.get("vehicle_num") or payload_data.get("vehicle_num")
-
-    #         original = {}
-    #         updated = {}
-
-    #         for key, change in diff_data.items():
-    #             original[key] = change.get("old")
-    #             updated[key] = change.get("new")
-
-    #         if r["action_type"] == "create":
-    #             original = {}
-    #             updated = payload_data
-
-    #         elif r["action_type"] == "update":
-    #             for key, val in current_data.items():
-    #                 if key not in updated:
-    #                     original[key] = val
-    #             for key, val in payload_data.items():
-    #                 updated[key] = val
-
-    #         record["original"] = original
-    #         record["updated"] = updated
-
-    #         approvals.append(record)
-    #         result={"approvalList": approvals}
-    #     return approvals, "success", 200
-    
-    
-    def _compute_diff(self, current: Dict[str, Any], proposed: Dict[str, Any]) -> Dict[str, Any]:
         diff = {}
-        for key, new_val in proposed.items():
-            old_val = current.get(key)
-            if old_val != new_val:
-                diff[key] = {"old": old_val, "new": new_val}
+        for key in set(old_norm.keys()) | set(new_norm.keys()):
+            o, n = old_norm.get(key), new_norm.get(key)
+            if not deep_equal(o, n):
+                diff[key] = {"old": o, "new": n}
         return diff
+
+    # def _compute_diff(self, current: Dict[str, Any], proposed: Dict[str, Any]) -> Dict[str, Any]:
+    #     diff = {}
+    #     for key, new_val in proposed.items():
+    #         old_val = current.get(key)
+    #         if old_val != new_val:
+    #             diff[key] = {"old": old_val, "new": new_val}
+    #     return diff
 
     def _get_current_data(self, entity_type: str, entity_id: int, *, enrich: bool = True) -> Dict[str, Any]:
         et = (entity_type or "").strip().lower()

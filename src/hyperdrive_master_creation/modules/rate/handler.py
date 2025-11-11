@@ -1,22 +1,15 @@
-from .service import RateService, RateNotFound
+from .service import RateService
 from app_config.session import session_scope
-from utils.helper import snake_to_camel_case
 from utils.http_response import success_response, error_response
-from datetime import datetime
 import traceback
-from sqlalchemy import text
-from app_config.secrets import secrets
-from sqlalchemy.exc import IntegrityError
 from utils.constants import (
-    WRITE_CONTRACT, VIEW_CONTRACT, 
-    WRITE_RATE, VIEW_RATE,
-    WRITE_VEHICLE, VIEW_VEHICLE,
-    WRITE_ROUTE, VIEW_ROUTE,
-    APPROVE_CONTRACT, APPROVE_RATE, APPROVE_ROUTE, APPROVE_VEHICLE)
+RATE_APPROVE, RATE_VIEW, RATE_WRITE
+)
 from modules.auth.authentication import require_scope
 
 
-@require_scope([WRITE_RATE])
+
+@require_scope([RATE_WRITE], module="rate creations")
 def create_rate(**kwargs):
     """
     Expected body (JSON):
@@ -40,9 +33,10 @@ def create_rate(**kwargs):
     """
     token_data = kwargs.get("token_data")
     payload = kwargs.get("payload")
+    user_id = token_data.get("employee_id")
     try:
         with session_scope() as s:
-            svc = RateService(s, 381260)
+            svc = RateService(s, user_id)
             res, status = svc.create(payload)
             if status != 200:
                 return error_response(status_code=status, error=res.get("error"))
@@ -51,44 +45,20 @@ def create_rate(**kwargs):
         print("🐍 rate/handler.py | create_rate:", e)
         return error_response(status_code=500, error="Unexpected error while creating rate.")
 
-# @require_scope([WRITE_RATE])
-# def update_rate(**kwargs):
-#     """
-#     Expected body:
-#     {
-#         "rateId": 901,
-#         "tripRate": 18500.0,
-#         "perKmRate": 46.0,
-#         "effectiveTo": "2026-12-31"
-#     }
-#     """
-#     token_data = kwargs.get("token_data")
-#     payload = kwargs.get("payload")
-#     try:
-#         with session_scope() as s:
-#             svc = RateService(s, 381260)
-#             res, status = svc.update(payload)
-#             if status != 200:
-#                 return error_response(status_code=status, error=res.get("error"))
-#             return success_response(status_code=200, msg="Rate updated successfully.", result=res)
-#     except Exception as e:
-#         print("🐍 rate/handler.py | update_rate:", e)
-#         return error_response(status_code=500, error="Unexpected error while updating rate.")
-
-@require_scope([WRITE_RATE])
+@require_scope([RATE_WRITE], module="rate updates")
 def update_rate(**kwargs):
     """
     Update a rate — validates range, overlap, and creates approval request.
     """
     payload = kwargs.get("payload")
     token_data = kwargs.get("token_data")
-
+    user_id = token_data.get("employee_id")
     if not payload or not payload.get("rate_id"):
         return error_response(status_code=400, error="Missing 'rate_id' in payload.")
 
     try:
         with session_scope() as s:
-            svc = RateService(s, 381260)
+            svc = RateService(s, user_id)
             res, status = svc.update(payload)
 
             if status in [200, 202]:
@@ -104,7 +74,7 @@ def update_rate(**kwargs):
         print("🐍 rate/handler.py | update_rate:", e)
         return error_response(status_code=500, error="Unexpected error while updating rate.")
 
-@require_scope([VIEW_RATE, WRITE_RATE])
+@require_scope([RATE_VIEW, RATE_WRITE, RATE_APPROVE],module="rate listings")
 def list_rates(**kwargs):
     """
     Query Params:
@@ -122,10 +92,10 @@ def list_rates(**kwargs):
     limit = int(params.get("pageSize", 10))
     offset = int(params.get("page", 1))
     search = params.get("search", "")
-
+    user_id = kwargs.get('token_data').get("employee_id")
     try:
         with session_scope() as s:
-            svc = RateService(s, 381260)
+            svc = RateService(s, user_id)
             res, msg, status_code = svc.list(params, limit, offset, search)
             return success_response(status_code=status_code, msg=msg, result=res)
 

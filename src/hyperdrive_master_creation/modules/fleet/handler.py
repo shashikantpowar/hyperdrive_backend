@@ -11,15 +11,16 @@ from sqlalchemy import text
 import json
 from datetime import datetime, timedelta, timezone
 from utils.constants import (
-    WRITE_CONTRACT, VIEW_CONTRACT, 
-    WRITE_RATE, VIEW_RATE,
-    WRITE_VEHICLE, VIEW_VEHICLE,
-    WRITE_ROUTE, VIEW_ROUTE,
-    APPROVE_CONTRACT, APPROVE_RATE, APPROVE_ROUTE, APPROVE_VEHICLE)
+CONTRACT_WRITE, CONTRACT_VIEW, CONTRACT_APPROVE, 
+RATE_APPROVE, RATE_VIEW, RATE_WRITE, 
+ROUTE_APPROVE, ROUTE_VIEW, ROUTE_WRITE,
+VEHICLE_APPROVE, VEHICLE_VIEW, VEHICLE_WRITE, 
+)
 from modules.auth.authentication import require_scope
+
 from modules.contract.handler import query_suppliers
 
-@require_scope([WRITE_VEHICLE])
+@require_scope([VEHICLE_WRITE], module="vehicle create")
 def create_fleet(**kwargs):
     """
     Expected body:
@@ -43,12 +44,34 @@ def create_fleet(**kwargs):
     """
     token_data = kwargs.get("token_data")
     payload = kwargs.get("payload")
-
+    user_id = kwargs.get("token_data").get("employee_id")
+    vehicle_num = payload.get("vehicle_num")
+    vendor_id = payload.get("vendor_id")    
     try:
         with session_scope() as s:
+            existing = s.execute(
+                text(f"""
+                    SELECT fm.fleet_id, fm.vehicle_num, fm.vendor_id, ms.sup_name AS vendor_name
+                    FROM {secrets.SCHEMA}.fleet_mast fm
+                    INNER JOIN {secrets.MASTER_SCHEMA}.supplier ms ON ms.supplier = fm.vendor_id
+                    WHERE fm.vehicle_num = :vehicle_num
+                    AND fm.vendor_id = :vendor_id
+                    AND COALESCE(fm.is_active, true)
+                    LIMIT 1
+                """),
+                {"vehicle_num": vehicle_num, "vendor_id": vendor_id}
+            ).mappings().first()
+
+            if existing:
+                vendor_name = existing.get("vendor_name", vendor_id)
+                return error_response(status_code=500, error=f"Active fleet already exists for vehicle '{vehicle_num} nd vendor '{vendor_name}'. Please deactivate the existing record before creating a new one.'")
+                # raise Exception(
+                #     f"Active fleet already exists for vehicle '{vehicle_num}' "
+                #     f"and vendor '{vendor_name}'. Please deactivate the existing record before creating a new one."
+                # )
             vendor_rows, _ = query_suppliers(s, vendor_id=payload.get("vendor_id"), limit=1, offset=0)
             payload["vendor_name"] = vendor_rows[0]["sup_name"] if vendor_rows else ""
-            svc = FleetService(s, 381260)
+            svc = FleetService(s, user_id)
             res, status_code = svc.create(payload)
             return success_response(status_code=status_code, msg="Fleet created successfully.", result=res)
     except FleetInActive as e:
@@ -66,20 +89,48 @@ def create_fleet(**kwargs):
         traceback.print_exc()
         return error_response(status_code=500, error="Something went wrong while creating the fleet.")
 
-@require_scope([WRITE_VEHICLE])
+@require_scope([VEHICLE_WRITE], module="vehicle update")
 def update_fleet(**kwargs):
     """
     Handles fleet update — triggers approval flow.
     """
     token_data = kwargs.get("token_data")
     payload = kwargs.get("payload")
-
+    user_id = token_data.get("employee_id")
+    vehicle_num = payload.get("vehicle_num")
+    vendor_id = payload.get("vendor_id")
+    is_active = payload.get("is_active", True)    
     if not payload or not payload.get("fleet_id"):
         return error_response(status_code=400, error="Missing 'fleet_id' in payload.")
 
     try:
         with session_scope() as s:
-            svc = FleetService(s, 381260)
+            if is_active:
+                existing = s.execute(
+                    text(f"""
+                        SELECT fm.fleet_id, fm.vehicle_num, fm.vendor_id, ms.sup_name AS vendor_name
+                        FROM {secrets.SCHEMA}.fleet_mast fm
+                        INNER JOIN {secrets.MASTER_SCHEMA}.supplier ms ON ms.supplier = fm.vendor_id
+                        WHERE fm.vehicle_num = :vehicle_num
+                        AND fm.vendor_id = :vendor_id
+                        AND COALESCE(fm.is_active, true)
+                        AND fm.fleet_id <> :fleet_id
+                        LIMIT 1
+                    """),
+                    {
+                        "vehicle_num": vehicle_num,
+                        "vendor_id": vendor_id,
+                        "fleet_id": payload.get("fleet_id")
+                    }
+                ).mappings().first()
+
+                if existing:
+                    vendor_name = existing.get("vendor_name", vendor_id)
+                    raise Exception(
+                        f"Another active fleet already exists for vehicle '{vehicle_num}' "
+                        f"and vendor '{vendor_name}'. Please deactivate it before activating this one."
+                    )        
+            svc = FleetService(s, user_id)
             res, status_code = svc.update(payload)
 
             msg = (
@@ -94,36 +145,7 @@ def update_fleet(**kwargs):
         traceback.print_exc()
         return error_response(status_code=500, error="Something went wrong while updating the fleet.")
 
-# @require_scope([WRITE_VEHICLE])
-# def update_fleet(**kwargs):
-#     """
-#     Expected body:
-#     {
-#         "fleetId": 3051,
-#         "vehicleType": "Truck 14T",
-#         "payloadWt": 14.0,
-#         "payloadVol": 28.0,
-#         "isGpsEnabled": true,
-#         "kmType": "trip_rate",
-#         "regDate": "2023-02-01"
-#     }
-#     """
-#     token_data = kwargs.get("token_data")
-#     payload = kwargs.get("payload")
-
-#     try:
-#         with session_scope() as s:
-#             svc = FleetService(s, 381260)
-#             res, status_code = svc.update(payload)
-#             return success_response(status_code=status_code, msg="Fleet updated successfully.", result=res)
-#     except FleetNotFound as e:
-#         return error_response(status_code=404, error=str(e))
-#     except Exception as e:
-#         print("🐍 fleet/handler.py | update_fleet:", e)
-#         traceback.print_exc()
-#         return error_response(status_code=500, error="Something went wrong while updating the fleet.")
-
-@require_scope([VIEW_VEHICLE, WRITE_VEHICLE])
+@require_scope([VEHICLE_VIEW, VEHICLE_WRITE, VEHICLE_APPROVE], module="vehicle listing")
 def list_fleet(**kwargs):
     """
     Query Params:
@@ -140,10 +162,10 @@ def list_fleet(**kwargs):
     limit = int(params.get("pageSize", 10))
     offset = int(params.get("page", 1))
     search = params.get("search", "")
-
+    user_id = kwargs.get("token_data").get("employee_id")
     try:
         with session_scope() as s:
-            svc = FleetService(s, 421523)
+            svc = FleetService(s, user_id)
             res, msg, status_code = svc.list(params, limit, offset, search)
             return success_response(status_code=status_code, msg=msg, result=res)
     except Exception as e:
@@ -152,7 +174,7 @@ def list_fleet(**kwargs):
         return error_response(status_code=500, error="Something went wrong while fetching fleet list.")
 
 
-@require_scope([WRITE_VEHICLE])
+@require_scope([VEHICLE_WRITE],module="vehicle creation")
 def verify_vehicle_details(**kwargs):
     """
     Expected payload:
@@ -277,7 +299,6 @@ def verify_vehicle_details(**kwargs):
         return error_response(status_code=500, error=f"Failed to verify vehicle details: {e}")
 
 
-@require_scope([VIEW_VEHICLE, WRITE_VEHICLE, APPROVE_VEHICLE])
 def list_gps_vendors(**kwargs):
     """
     Return list of gps vendors currently available
@@ -287,7 +308,8 @@ def list_gps_vendors(**kwargs):
     }
     return success_response(result=res)
 
-@require_scope([WRITE_VEHICLE])
+
+@require_scope([VEHICLE_WRITE], module="vehicle creation")
 def verify_gps_device_status(**kwargs):
     """
     Expected payload:
@@ -308,9 +330,9 @@ def verify_gps_device_status(**kwargs):
     payload = kwargs.get("payload", {})
     vehicle_num = payload.get("vehicle_num")
     gps_provider = (payload.get("gps_provider") or "").lower().strip()
-
-    if not vehicle_num or not gps_provider:
-        return error_response(status_code=400, error="Missing required fields: vehicle_num or gps_provider")
+    action_type = payload.get("action_type")
+    if not vehicle_num:
+        return error_response(status_code=400, error="Missing required field: vehicle_num")
 
     if secrets.VERIFY_GPS_DEVICE_STATUS.upper() == "TRUE":
         provider_table_map = {
@@ -354,17 +376,6 @@ def verify_gps_device_status(**kwargs):
                         error=f"No GPS data found for vehicle '{vehicle_num}' in {gps_provider}.",
                     )
 
-                    # return success_response(
-                    #     status_code=200,
-                    #     msg=f"No GPS data found for vehicle '{vehicle_num}' in {gps_provider}.",
-                    #     result={
-                    #         "vehicle_num": vehicle_num,
-                    #         "gps_provider": gps_provider,
-                    #         "status": "inactive",
-                    #         "last_signal_time": None
-                    #     }
-                    # )
-
                 last_signal_time = row[datetime_col]
                 if isinstance(last_signal_time, str):
                     last_signal_time = datetime.fromisoformat(last_signal_time)
@@ -399,3 +410,134 @@ def verify_gps_device_status(**kwargs):
                 "lastSignalTime": datetime.now().isoformat()
             }
         )        
+
+
+# @require_scope([WRITE_VEHICLE])
+# def verify_gps_device_status(**kwargs):
+#     """
+#     Expected payload:
+#     {
+#         "vehicle_num": "MH12AB1234",
+#         "gps_provider": "fleetx",
+#         "action_type": "create" | "update" | "sync"
+#     }
+
+#     Behavior:
+#     - If action_type = 'create' and gps_provider is provided → check that specific provider table.
+#     - Otherwise → search across all provider tables (union query).
+#     """
+#     payload = kwargs.get("payload", {})
+#     vehicle_num = (payload.get("vehicle_num") or "").strip()
+#     gps_provider = (payload.get("gps_provider") or "").lower().strip()
+#     action_type = payload.get("action_type")
+#     if (not vehicle_num) or (not action_type):
+#         return error_response(status_code=400, error="Missing required field: vehicle_num or action")
+
+#     provider_table_map = {
+#         "wheelseye": {"table": "gps_wheels_eye", "datetime_col": "created_date", "vehicle_num": "vehicle_number"},
+#         "alphatech": {"table": "gps_alphatech", "datetime_col": "datetime", "vehicle_num": "vehicle_no"},
+#         "compasstransight": {"table": "gps_transight", "datetime_col": "time", "vehicle_num": "vehicle"},
+#         "fleetx": {"table": "gps_fleetx", "datetime_col": "last_updated_at", "vehicle_num": "vehicle_number"},
+#         "jtrack": {"table": "gps_jtrack", "datetime_col": "gps_datetime", "vehicle_num": "vehicle_number"},
+#         "hitecpoint": {"table": "gps_hitecpoint", "datetime_col": "lastdate", "vehicle_num": "veh_name"},
+#         "apmkingstrack": {"table": "gps_apm_kingstrack", "datetime_col": "timestamp", "vehicle_num": "plate_no"},
+#         "loconav": {"table": "gps_loconav", "datetime_col": "location_timestamp", "vehicle_num": "vehicle_number"},
+#         "kttelemetic": {"table": "gps_kttelemetic", "datetime_col": "timestamp", "vehicle_num": "vehicle"},
+#         "navilap": {"table": "gps_navilap", "datetime_col": "timestamp", "vehicle_num": "vehicle_no"},
+#         "gati": {"table": "gps_gati", "datetime_col": "last_update", "vehicle_num": "name"},
+#         "volty": {"table": "gps_volty", "datetime_col": "time", "vehicle_num": "regno"},
+#         "pidge": {"table": "gps_pidge", "datetime_col": "dttime", "vehicle_num": "vname"},
+#     }
+
+#     try:
+#         with session_scope() as s:
+#             # --- CASE 1: "create" with gps_provider (specific table check)
+#             if action_type == "create" and gps_provider:
+#                 if gps_provider not in provider_table_map:
+#                     return error_response(status_code=400, error=f"Unknown GPS provider '{gps_provider}'")
+
+#                 p = provider_table_map[gps_provider]
+#                 q = text(f"""
+#                     SELECT {p['datetime_col']} AS last_signal_time
+#                     FROM {secrets.FMS_SCHEMA}.{p['table']}
+#                     WHERE {p['vehicle_num']} = :vehicle_num
+#                     ORDER BY {p['datetime_col']} DESC
+#                     LIMIT 1
+#                 """)
+#                 row = s.execute(q, {"vehicle_num": vehicle_num}).mappings().first()
+
+#                 if not row or not row.get("last_signal_time"):
+#                     return error_response(
+#                         status_code=404,
+#                         error=f"No GPS data found for vehicle '{vehicle_num}' in {gps_provider}."
+#                     )
+
+#                 last_signal_time = row["last_signal_time"]
+#                 if isinstance(last_signal_time, str):
+#                     try:
+#                         last_signal_time = datetime.fromisoformat(last_signal_time)
+#                     except Exception:
+#                         last_signal_time = datetime.strptime(last_signal_time.split(".")[0], "%Y-%m-%d %H:%M:%S")
+
+#                 status = "active" if (datetime.now() - last_signal_time).days < 1 else "inactive"
+#                 return success_response(
+#                     status_code=200,
+#                     msg=f"GPS device in {gps_provider} is {status}.",
+#                     result={
+#                         "vehicleNum": vehicle_num,
+#                         "gpsProvider": gps_provider,
+#                         "status": status,
+#                         "lastSignalTime": last_signal_time.isoformat()
+#                     }
+#                 )
+
+#             # --- CASE 2: other action_type (search across all providers)
+#             else:
+#                 union_queries = [
+#                     f"SELECT '{provider}' AS provider, {p['datetime_col']}::timestamp AS last_signal_time "
+#                     f"FROM {secrets.FMS_SCHEMA}.{p['table']} "
+#                     f"WHERE {p['vehicle_num']} = :vehicle_num"
+#                     for provider, p in provider_table_map.items()
+#                 ]
+
+#                 union_sql = " UNION ALL ".join(union_queries)
+#                 final_sql = f"""
+#                     SELECT provider, last_signal_time
+#                     FROM (
+#                         {union_sql}
+#                     ) AS combined
+#                     WHERE last_signal_time IS NOT NULL
+#                     ORDER BY last_signal_time DESC
+#                     LIMIT 1
+#                 """
+
+#                 row = s.execute(text(final_sql), {"vehicle_num": vehicle_num}).mappings().first()
+#                 if not row:
+#                     return error_response(status_code=404, error=f"No GPS data found for vehicle '{vehicle_num}' in any provider.")
+
+#                 provider = row["provider"]
+#                 last_signal_time = row["last_signal_time"]
+
+#                 if isinstance(last_signal_time, str):
+#                     try:
+#                         last_signal_time = datetime.fromisoformat(last_signal_time)
+#                     except Exception:
+#                         last_signal_time = datetime.strptime(last_signal_time.split(".")[0], "%Y-%m-%d %H:%M:%S")
+
+#                 status = "active" if (datetime.now() - last_signal_time).days < 1 else "inactive"
+
+#                 return success_response(
+#                     status_code=200,
+#                     msg=f"Vehicle found in {provider} (status: {status}).",
+#                     result={
+#                         "vehicleNum": vehicle_num,
+#                         "gpsProvider": provider,
+#                         "status": status,
+#                         "lastSignalTime": last_signal_time.isoformat()
+#                     }
+#                 )
+#     except Exception as e:
+#         print(f"🐍 verify_gps_device_status | Exception: {e}")
+#         return error_response(status_code=500, error=f"Failed to verify GPS device status: {e}")
+
+

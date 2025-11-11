@@ -8,17 +8,18 @@ from app_config.secrets import secrets
 import json
 import boto3
 from utils.constants import (
-    WRITE_CONTRACT, VIEW_CONTRACT, 
-    WRITE_RATE, VIEW_RATE,
-    WRITE_VEHICLE, VIEW_VEHICLE,
-    WRITE_ROUTE, VIEW_ROUTE,
-    APPROVE_CONTRACT, APPROVE_RATE, APPROVE_ROUTE, APPROVE_VEHICLE)
+CONTRACT_WRITE, CONTRACT_VIEW, CONTRACT_APPROVE, 
+RATE_APPROVE, RATE_VIEW, RATE_WRITE, 
+ROUTE_APPROVE, ROUTE_VIEW, ROUTE_WRITE,
+VEHICLE_APPROVE, VEHICLE_VIEW, VEHICLE_WRITE, 
+)
 from modules.auth.authentication import require_scope, require_scope_for_any_location
 
 ALL_ENTITY_SCOPES = [
-    VIEW_CONTRACT, VIEW_VEHICLE, VIEW_ROUTE, VIEW_RATE,
-    WRITE_CONTRACT, WRITE_VEHICLE, WRITE_ROUTE, WRITE_RATE,
-    APPROVE_CONTRACT, APPROVE_VEHICLE, APPROVE_ROUTE, APPROVE_RATE,
+    CONTRACT_WRITE, CONTRACT_VIEW, CONTRACT_APPROVE, 
+    RATE_APPROVE, RATE_VIEW, RATE_WRITE, 
+    ROUTE_APPROVE, ROUTE_VIEW, ROUTE_WRITE,
+    VEHICLE_APPROVE, VEHICLE_VIEW, VEHICLE_WRITE, 
 ]
 
 def query_suppliers(session, *, vendor_id=None, limit=10, offset=0, search=""):
@@ -77,7 +78,7 @@ def supplier_list(**kwargs):
             result={"supplierList": supplier_list_payload, "count": int(total)}
         )
 
-@require_scope([WRITE_CONTRACT])
+@require_scope([CONTRACT_WRITE],module="contract creations")
 def contract_create(**kwargs):
     """
     Expected body (JSON):
@@ -98,7 +99,7 @@ def contract_create(**kwargs):
     freight_method = (body.get("freight_method") or "").upper()
     s3_file_name = body.get("s3_file_name")
     allowed = kwargs.get("_allowed_locations") 
-
+    user_id = kwargs.get("token_data").get("employee_id")
     payload = {
         "vendor_id": vendor_id,
         "freight_method": freight_method,
@@ -168,7 +169,7 @@ def contract_create(**kwargs):
             return error_response(status_code=409, error=msg)
             # return success_response(status_code=409, msg=msg)
 
-        svc = ContractService(s, 421523)
+        svc = ContractService(s, user_id)
         res, status_code = svc.create(payload)
 
         if status_code == 409:
@@ -180,15 +181,16 @@ def contract_create(**kwargs):
 
         return success_response(status_code=status_code, msg=msg, result=res)
 
-@require_scope([VIEW_CONTRACT, WRITE_CONTRACT])
+@require_scope([CONTRACT_VIEW, CONTRACT_WRITE, CONTRACT_APPROVE],module="contract listings")
 def list_contracts(**kwargs):
     params = (kwargs.get("params") or {})
     limit = params.get("pageSize", 10)
     offset = params.get("page", 0)
     search = params.get("search", "")
-
+    user_id = kwargs.get("token_data").get("employee_id")
     with session_scope() as s:
-        svc = ContractService(s, 421523)
+        
+        svc = ContractService(s, user_id)
         res, msg, status_code = svc.list(params,limit,offset,search)
 
         return success_response(
@@ -196,13 +198,14 @@ def list_contracts(**kwargs):
             result=res
         )
 
-@require_scope([WRITE_CONTRACT])
+@require_scope([CONTRACT_WRITE], module="contract updates")
 def update_contract(**kwargs):
     """
     Handles contract update request — validates overlap, triggers approval.
     """
     body = kwargs.get("payload", {})
     contract_id = body.get("contract_id")
+    user_id = kwargs.get("token_data").get("employee_id")
 
     if not contract_id:
         return error_response(status_code=400, error="Missing 'contract_id' in payload.")
@@ -261,10 +264,17 @@ def update_contract(**kwargs):
         }).mappings().first()
 
         if overlap:
+            existing_from = eff_from_date
+            existing_to = eff_to_date
             msg = (
-                f"Overlapping contract exists for Vendor {vendor_id}, "
-                f"Freight Method {freight_method}, DC {dc_city}."
+                f"Overlapping contract exists for this vendor and freight method "
+                f"({existing_from:%d-%b-%Y} to {existing_to:%d-%b-%Y})."
             )
+
+            # msg = (
+            #     f"Overlapping contract exists for Vendor {vendor_id}, "
+            #     f"Freight Method {freight_method}, DC {dc_city}."
+            # )
             return error_response(status_code=409, error=msg)
 
         current_date = datetime.now().date()
@@ -273,7 +283,7 @@ def update_contract(**kwargs):
         else:
             body["is_active"] = current_data.get("is_active", False)
 
-        svc = ContractService(s, 421523)
+        svc = ContractService(s, user_id)
         try:
             res, status_code = svc.update(contract_id, body)
         except Exception as e:
@@ -283,88 +293,6 @@ def update_contract(**kwargs):
         msg = "Approval request raised for Contract update." if status_code == 202 else "Contract update executed."
         return success_response(status_code=status_code, result=res, msg=msg)
 
-# @require_scope([WRITE_CONTRACT])
-# def update_contract(**kwargs):
-#     body = kwargs.get("payload", {})
-
-#     contract_id = body.get("contract_id")
-#     if not contract_id:
-#         return error_response(status_code=400, error="Missing contract_id in payload.")
-
-#     effective_from = body.get("effective_from")
-#     effective_to = body.get("effective_to")
-
-#     try:
-#         eff_from_date = datetime.strptime(effective_from, "%Y-%m-%d").date() if effective_from else None
-#         eff_to_date = datetime.strptime(effective_to, "%Y-%m-%d").date() if effective_to else None
-#         if eff_from_date and eff_to_date and eff_to_date < eff_from_date:
-#             return error_response(400, "Effective To date cannot be earlier than Effective From date")
-#     except Exception:
-#         return error_response(400, "Invalid date format, expected YYYY-MM-DD")
-
-#     with session_scope() as s:
-#         current_data = s.execute(text(f"""
-#             SELECT vendor_id, freight_method, dc_city, effective_from, effective_to
-#             FROM {secrets.SCHEMA}.contract_mast
-#             WHERE contract_id = :contract_id
-#         """), {"contract_id": contract_id}).mappings().first()
-
-#         if not current_data:
-#             return error_response(404, "Contract not found.")
-
-#         vendor_id = body.get("vendor_id") or current_data["vendor_id"]
-#         freight_method = (body.get("freight_method") or current_data["freight_method"] or "").upper()
-#         dc_city = body.get("dc_city") or current_data["dc_city"]
-#         eff_from_date = eff_from_date or current_data["effective_from"]
-#         eff_to_date = eff_to_date or current_data["effective_to"]
-
-#         overlap_query = text(f"""
-#             SELECT contract_id
-#             FROM {secrets.SCHEMA}.contract_mast
-#             WHERE vendor_id = :vendor_id
-#               AND freight_method = :freight_method
-#               AND dc_city = :dc_city
-#               AND contract_id <> :contract_id
-#               AND (
-#                     (:effective_from BETWEEN effective_from AND effective_to)
-#                     OR (:effective_to BETWEEN effective_from AND effective_to)
-#                     OR (effective_from BETWEEN :effective_from AND :effective_to)
-#                     OR (effective_to BETWEEN :effective_from AND :effective_to)
-#                   )
-#             """)
-
-#         overlap = s.execute(overlap_query, {
-#             "vendor_id": vendor_id,
-#             "freight_method": freight_method,
-#             "dc_city": dc_city,
-#             "effective_from": eff_from_date,
-#             "effective_to": eff_to_date,
-#             "contract_id": contract_id
-#         }).mappings().first()
-
-#         if overlap:
-#             msg = (
-#                 f"Contract with the same date range already exists for Vendor {vendor_id}, "
-#                 f"Freight Method {freight_method}, DC {dc_city}."
-#             )
-#             return error_response(status_code=409, error=msg)
-
-#         current_date = datetime.now().date()
-#         if eff_from_date and eff_to_date:
-#             body["is_active"] = eff_from_date <= current_date <= eff_to_date
-#         else:
-#             body["is_active"] = current_data.get("is_active", False)
-
-#         svc = ContractService(s, 421523)
-#         try:
-#             res, status_code = svc.update(contract_id, body)
-#         except Exception as e:
-#             print("❌ Exception in update_contract:", e)
-#             return error_response(status_code=500, error="Contract update failed.")
-
-#         msg = "Successfully Updated" if status_code == 200 else "Contract update executed."
-
-#         return success_response(status_code=status_code, result=res, msg=msg)
 
 @require_scope([ALL_ENTITY_SCOPES])
 def dc_city_list(**kwargs):
@@ -394,7 +322,7 @@ def dc_city_list(**kwargs):
             result={"cityList": dc_city_list_payload}
         )
 
-@require_scope([WRITE_CONTRACT, WRITE_RATE, WRITE_VEHICLE ])
+@require_scope([CONTRACT_WRITE, RATE_WRITE, VEHICLE_WRITE], module="updates")
 def pre_signed_post(**kwargs):
     payload = kwargs.get("payload")
     key = payload.get("key")

@@ -54,7 +54,7 @@ class ContractService:
             self.c.commit()
             contract = {snake_to_camel_case(k): v for k, v in row.items()} if row else {}
             new_id = contract.get("contractId")
-            payload_res = invoke_docuverse_api(s3_file_name,"Supply Chain", "Hyperdrive", ["contract master", payload.get("vendor_name")], owner_id=self.owner_user_id)
+            payload_res = invoke_docuverse_api(s3_file_name,"Supply Chain", "Hyperdrive", ["contract master", payload.get("vendor_name")], owner_id=int(self.owner_user_id))
             print("🐍 File: contract/handler.py | Line: 216 | pre_signed_post ~ payload",payload_res)
             
             if payload_res.get("statusCode") == 200:
@@ -68,6 +68,7 @@ class ContractService:
                 WHERE contract_id = :contract_id
             """)
             self.c.execute(upd_q, {"doc_id": doc_id, "contract_id": contract.get("contractId")})
+            payload["doc_id"] = doc_id
             approval_svc = ApprovalService(self.c, self.owner_user_id)
             approval_svc.raise_approval(
                 entity_type="contract",
@@ -124,7 +125,7 @@ class ContractService:
     ) -> Dict[str, Any]:
 
         # where = ["effective_to >= CURRENT_DATE"]
-        where = ["1 = 1"]
+        where = ["approval_status = 'approved' "]
         vendor_id  = params.get("vendor_id")
         freight_type  = params.get("freight_type")
         dc_city = params.get("dc_city")
@@ -170,7 +171,17 @@ class ContractService:
         q = text(f"""
             SELECT contract_id, contract_name, vendor_id, sup_name as vendor_name, freight_method, contract_details,
                    approval_date::varchar, effective_from::varchar, effective_to::varchar,
-                   is_active, created_at::varchar, updated_at::varchar, doc_id, dc_city
+                   is_active, created_at::varchar, updated_at::varchar, doc_id, dc_city,
+                    CONCAT('{secrets.DOCUVERSE_DASHBOARD_URL}?docId=', cm.doc_id) AS docuverse_link,
+                    CASE 
+                        WHEN EXISTS (
+                            SELECT 1 
+                            FROM {secrets.SCHEMA}.approval_queue aq
+                            WHERE aq.entity_id = cm.contract_id 
+                            AND LOWER(aq.status) = 'pending'
+                        ) THEN 'pending'
+                        ELSE COALESCE(cm.approval_status, 'approved')
+                    END AS approval_status
             FROM {secrets.SCHEMA}.contract_mast cm
             INNER JOIN {secrets.MASTER_SCHEMA}.supplier ms on ms.supplier = cm.vendor_id
             WHERE {where_sql}
@@ -197,6 +208,10 @@ class ContractService:
         body["updated_by"] = str(self.owner_user_id)
         approver_id = body.get("approver_id")
 
+        DIRECT_UPDATE_FIELDS = {
+            "contract_details",
+            "contract_name",
+        }
 
         overlap_sql = text(f"""
             SELECT contract_id 
@@ -243,23 +258,39 @@ class ContractService:
         diff_dict = compute_diff_dict(existing_dict, body)
         if not diff_dict:
             return {"message": "No changes detected"}, 200 
-        approval_svc = ApprovalService(self.c, self.owner_user_id)
-        approval_res = approval_svc.raise_approval(
-            entity_type="contract",
-            entity_id=contract_id,
-            action_type="update",
-            payload_json=body,
-            approver_id=approver_id,
-        )
-        print(approval_res, "RRREEEE")
+        
 
-        if isinstance(approval_res, tuple) and approval_res[1] != 202:
-            return approval_res, 400
-        elif isinstance(approval_res, dict) and approval_res.get("status") != "pending":
-            return approval_res, 400
+        allowed_update_keys = DIRECT_UPDATE_FIELDS & body.keys()
+        remaining_update = None
+        set_cols = ", ".join(f"{k} = :{k}" for k in allowed_update_keys)
+        if set_cols:
+            upd_sql = text(f"""
+                UPDATE {secrets.SCHEMA}.contract_mast
+                SET {set_cols}, updated_at = NOW(), updated_by = :updated_by
+                WHERE contract_id = :cid
+            """)
+            params = {**body, "updated_by": body["updated_by"], "cid": contract_id}
+            self.c.execute(upd_sql, params)
+        remaining_update = body.keys() - DIRECT_UPDATE_FIELDS
+        self.c.commit()  
+        if remaining_update:
+            approval_svc = ApprovalService(self.c, self.owner_user_id)
+            approval_res = approval_svc.raise_approval(
+                entity_type="contract",
+                entity_id=contract_id,
+                action_type="update",
+                payload_json=body,
+                approver_id=approver_id,
+            )
 
-        print(f"✅ Approval raised for contract ID {contract_id}, skipping immediate DB update.")
-        return approval_res, 200
+            if isinstance(approval_res, tuple) and approval_res[1] != 202:
+                return approval_res, 400
+            elif isinstance(approval_res, dict) and approval_res.get("status") != "pending":
+                return approval_res, 400
+
+            print(f"✅ Approval raised for contract ID {contract_id}, skipping immediate DB update.")
+            return approval_res, 202
+        return remaining_update, 200
 
     # def update(self, contract_id: int, body: Dict[str, Any]) -> Dict[str, Any]:
     #     body["updated_by"] = str(self.owner_user_id)

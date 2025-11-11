@@ -1,26 +1,21 @@
-from .service import RouteService, RouteNotFound, RouteAlreadyExist
+from .service import RouteService, RouteAlreadyExist
 from app_config.session import session_scope
 from datetime import datetime
 from utils.http_response import error_response, success_response
 from sqlalchemy import text
 from app_config.secrets import secrets
-import json
-import boto3
 import requests
 import traceback
 from utils.constants import (
-    WRITE_CONTRACT, VIEW_CONTRACT, 
-    WRITE_RATE, VIEW_RATE,
-    WRITE_VEHICLE, VIEW_VEHICLE,
-    WRITE_ROUTE, VIEW_ROUTE,
-    APPROVE_CONTRACT, APPROVE_RATE, APPROVE_ROUTE, APPROVE_VEHICLE)
+ROUTE_APPROVE, ROUTE_VIEW, ROUTE_WRITE,
+)
 from modules.auth.authentication import require_scope
 
 
 GOOGLE_MAPS_API_KEY = secrets.GOOGLE_MAPS_API_KEY
 
 
-@require_scope([WRITE_ROUTE])
+@require_scope([ROUTE_WRITE], module="route creations")
 def create_route(**kwargs):
     """
     Expected body (JSON):
@@ -36,10 +31,10 @@ def create_route(**kwargs):
     """
     token_data = kwargs.get("token_data")
     payload = kwargs.get("payload") or {}
-
+    user_id = token_data.get("employee_id")
     try:
-        start_date = datetime.strptime(payload.get("start_date"), "%Y-%m-%d").date()
-        end_date = datetime.strptime(payload.get("end_date"), "%Y-%m-%d").date()
+        start_date = datetime.strptime(payload.get("effective_from"), "%Y-%m-%d").date()
+        end_date = datetime.strptime(payload.get("effective_to"), "%Y-%m-%d").date()
 
         if start_date > end_date:
             return error_response(
@@ -78,7 +73,7 @@ def create_route(**kwargs):
                     # details=existing
                 )
 
-            service = RouteService(s, 381260)
+            service = RouteService(s, user_id)
             res, status_code = service.create(payload)
 
             if status_code == 200:
@@ -111,7 +106,7 @@ def create_route(**kwargs):
 
         return error_response(status_code=500, error="Something went wrong while creating the route.")
 
-@require_scope([VIEW_ROUTE, WRITE_ROUTE])
+@require_scope([ROUTE_VIEW, ROUTE_WRITE, ROUTE_APPROVE],module="route listings")
 def list_routes(**kwargs):
     """
     List all routes with filters, pagination, and sorting.
@@ -133,10 +128,10 @@ def list_routes(**kwargs):
     limit = int(params.get("pageSize", 10))
     offset = int(params.get("page", 1))
     search = params.get("search", "")
-
+    user_id = kwargs.get("token_data").get("employee_id")
     try:
         with session_scope() as s:
-            svc = RouteService(s, 421523)
+            svc = RouteService(s, user_id)
             res, msg, status_code = svc.list(params, limit, offset, search)
             return success_response(status_code=status_code, msg=msg, result=res)
     except Exception as e:
@@ -145,17 +140,17 @@ def list_routes(**kwargs):
         return error_response(status_code=500, error="Failed to fetch route list")
 
 
-@require_scope([WRITE_ROUTE])
+@require_scope([ROUTE_WRITE], module="route updates")
 def update_route(**kwargs):
     token_data = kwargs.get("token_data")
     payload = kwargs.get("payload")
-
+    user_id = token_data.get("employee_id")
     if not payload or not payload.get("route_id"):
         return error_response(status_code=400, error="Missing 'route_id' in payload.")
 
     try:
         with session_scope() as s:
-            svc = RouteService(s, 381260)
+            svc = RouteService(s, user_id)
             res, status = svc.update(payload)
 
             msg = (
@@ -175,32 +170,6 @@ def update_route(**kwargs):
                 error="Update failed: Another active route already exists for the overlapping date range."
             )
         return error_response(status_code=500, error="Unexpected error while updating route.")
-        
-# @require_scope([WRITE_ROUTE])
-# def update_route(**kwargs):
-#     token_data = kwargs.get("token_data")
-#     payload = kwargs.get("payload")
-
-#     try:
-#         with session_scope() as s:
-#             svc = RouteService(s, 381260)
-#             res, status_code = svc.update(payload)
-#             return success_response(status_code=status_code, msg="Route updated successfully.", result=res)
-
-#     except RouteNotFound as e:
-#         return error_response(status_code=404, error=str(e))
-
-#     except Exception as e:
-#         print("🐍 route/handler.py | update_route:", e)
-#         traceback.print_exc()
-
-#         if "overlapping date range" in str(e).lower():
-#             return error_response(
-#                 status_code=409,
-#                 error="Update failed: Another active route already exists for the overlapping date range."
-#             )
-
-#         return error_response(status_code=500, error="Something went wrong while updating the route.")
 
 def format_duration(minutes: float) -> str:
     """
@@ -220,7 +189,6 @@ def format_duration(minutes: float) -> str:
         return f"{hours}h"
     else:
         return f"{mins}m"
-
 
 def _get_latlong_for_loc(s, loc_id: int) -> tuple[float, float]:
     """
@@ -287,18 +255,17 @@ def _get_or_fetch_distance(s, from_loc: int, to_loc: int) -> tuple[float, int]:
 
     upsert = text(f"""
         INSERT INTO {secrets.SCHEMA}.distance_matrix
-            (from_loc, to_loc, distance_google, duration_google, updated_at, from_lat, from_long, to_lat, to_long)
+            (from_loc, to_loc, distance_google, duration_google, from_lat, from_long, to_lat, to_long)
         VALUES
-            (:from_loc, :to_loc, :distance_km, :duration_min, NOW())
+            (:from_loc, :to_loc, :distance_km, :duration_min, :from_lat, :from_long, :to_lat, :to_long)
         ON CONFLICT (from_loc, to_loc)
         DO UPDATE SET
             distance_google = EXCLUDED.distance_google,
             duration_google = EXCLUDED.duration_google,
             from_lat        = EXCLUDED.from_lat,
             from_long       = EXCLUDED.from_long,
-            to_lat          = EXCLUDED.to_lat
+            to_lat          = EXCLUDED.to_lat,
             to_long          = EXCLUDED.to_long
-            updated_at      = NOW()
     """)
     s.execute(upsert, {
         "from_loc": from_loc,
@@ -314,7 +281,7 @@ def _get_or_fetch_distance(s, from_loc: int, to_loc: int) -> tuple[float, int]:
     return distance_km, duration_min
 
 
-@require_scope([VIEW_ROUTE, WRITE_ROUTE, APPROVE_ROUTE])
+@require_scope([ROUTE_WRITE], module="route creation")
 def calculate_route_estimates(**kwargs):
     """
     Body:

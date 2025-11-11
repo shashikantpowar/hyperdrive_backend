@@ -17,8 +17,8 @@ def is_authorized(access_token:str)->str:
         return None
 
 
-def _norm_scopes(scopes) -> Set[str]:
-    return set(map(lambda s: str(s).lower(), scopes or []))
+# def _norm_scopes(scopes) -> Set[str]:
+#     return set(map(lambda s: str(s).lower(), scopes or []))
 
 def _resolve_scope_access_from_token(perm: dict, scope: str) -> Tuple[bool, Optional[List[str]]]:
     """
@@ -57,48 +57,115 @@ def _resolve_scope_access_from_token(perm: dict, scope: str) -> Tuple[bool, Opti
 
     return (False, allowed)
 
-def _flatten_scopes(items):
-    for x in (items if isinstance(items, (list, tuple, set)) else [items]):
-        if isinstance(x, (list, tuple, set)):
-            for y in _flatten_scopes(x):
-                yield y
-        else:
-            yield x
+# def _flatten_scopes(items):
+#     for x in (items if isinstance(items, (list, tuple, set)) else [items]):
+#         if isinstance(x, (list, tuple, set)):
+#             for y in _flatten_scopes(x):
+#                 yield y
+#         else:
+#             yield x
 
-def require_scope(required_scopes):
-    print("🐍 File: auth/authentication.py | Line: 61 | undefined ~ required_scopes",required_scopes)
+from functools import wraps
+
+def _as_bool(x):
+    # Accept True/False, "true"/"false", 1/0
+    if isinstance(x, bool):
+        return x
+    if isinstance(x, str):
+        return x.strip().lower() in ("1", "true", "yes", "y", "on")
+    if isinstance(x, (int, float)):
+        return bool(x)
+    return False
+
+def _flatten_scopes(scopes):
+    if scopes is None:
+        return []
+    if isinstance(scopes, (list, tuple, set)):
+        out = []
+        for s in scopes:
+            if isinstance(s, (list, tuple, set)):
+                out.extend(s)
+            else:
+                out.append(s)
+        return out
+    return [scopes]
+
+def _norm_scopes(scopes):
+    return {str(s).strip().lower() for s in _flatten_scopes(scopes) if s is not None}
+
+def require_scope(required_scopes, module=""):
     """
     Pass if user has ANY of the required scopes globally:
       - permissions.allAccess == True
-      - OR scope in permissions.resources
-      - OR scope in permissions.globalScopes (optional key)
-    No location logic here.
+      - OR any(required ∩ permissions.resources)
+      - OR any(required ∩ permissions.globalScopes)  (optional key)
     """
-    req = {str(s).lower() for s in _flatten_scopes(required_scopes)}
+    req = _norm_scopes(required_scopes)
 
     def deco(fn):
         @wraps(fn)
         def wrap(*args, **kwargs):
             token = kwargs.get("token_data") or {}
-            perm = token.get("permissions") or {}
+            perm  = token.get("permissions") or {}
 
-            # 1) Superuser
-            if perm.get("allAccess") is True:
+            # 1) superuser / all access
+            if _as_bool(perm.get("allAccess")):
                 return fn(*args, **kwargs)
 
-            # 2) Global scopes
+            # 2) global (non-location) scopes
             resources = _norm_scopes(perm.get("resources"))
-            globalsc = _norm_scopes(perm.get("globalScopes"))
+            global_sc = _norm_scopes(perm.get("globalScopes"))
 
-            if req and resources or req and globalsc:
+            has_required = bool(req & resources) or bool(req & global_sc)
+            if has_required:
                 return fn(*args, **kwargs)
 
+            # 3) deny
             return error_response(
                 status_code=403,
-                error=f"Forbidden: need one of {sorted(req)}"
+                error=f"Access denied: {module}"
             )
         return wrap
     return deco
+
+# def require_scope(required_scopes):
+#     print("🐍 File: auth/authentication.py | Line: 61 | undefined ~ required_scopes",required_scopes)
+#     """
+#     Pass if user has ANY of the required scopes globally:
+#       - permissions.allAccess == True
+#       - OR scope in permissions.resources
+#       - OR scope in permissions.globalScopes (optional key)
+#     No location logic here.
+#     """
+#     req = {str(s).lower() for s in _flatten_scopes(required_scopes)}
+#     print("🐍 File: auth/authentication.py | Line: 78 | require_scope ~ req",req)
+
+#     def deco(fn):
+#         @wraps(fn)
+#         def wrap(*args, **kwargs):
+#             token = kwargs.get("token_data") or {}
+#             perm = token.get("permissions") or {}
+#             print("🐍 File: auth/authentication.py | Line: 84 | wrap ~ perm",perm)
+
+#             # 1) Superuser
+#             if perm.get("allAccess") is True:
+#                 return fn(*args, **kwargs)
+
+#             # 2) Global scopes
+#             resources = _norm_scopes(perm.get("resources"))
+#             print("🐍 File: auth/authentication.py | Line: 92 | wrap ~ resources",resources)
+#             globalsc = _norm_scopes(perm.get("globalScopes"))
+#             print("🐍 File: auth/authentication.py | Line: 92 | wrap ~ globalsc",globalsc)
+
+#             if req and resources or req and globalsc:
+#                 return fn(*args, **kwargs)
+
+#             return error_response(
+#                 status_code=403,
+#                 error=f"Forbidden: need one of {sorted(req)}"
+#             )
+#         return wrap
+#     return deco
 
 def require_scope_for_any_location(scope: str):
     """

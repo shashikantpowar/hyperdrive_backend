@@ -6,6 +6,7 @@ from constructs import Construct
 
 from ..models.master_creation_api_models import master_creation_models
 from ..models.approval_api_models import approval_creation_models
+from ..models.general_application_models import general_application_models
 from ..utils.api_gateway_utils import create_non_proxy_integration, create_method_response, create_proxy_integration
 
 class MasterCreationApi(Construct):
@@ -117,8 +118,8 @@ class MasterCreationApi(Construct):
                 "method.request.querystring.freightMethod": False,
                 "method.request.querystring.dcCity": False,
                 "method.request.querystring.isActive": False,
-                "method.request.querystring.startDate": False,
-                "method.request.querystring.endDate": False,
+                "method.request.querystring.effectiveFrom": False,
+                "method.request.querystring.effectiveTo": False,
                 "method.request.querystring.sortBy": False,
                 "method.request.querystring.sortOrder": False,
                 "method.request.querystring.source": False,
@@ -259,7 +260,6 @@ class ApprovalApi(Construct):
         master_lambda_integration = create_proxy_integration(master_lambda)
         method_response = create_method_response()
 
-        # Create models once and store them
         models = approval_creation_models(self, rest_api)
 
         version = api_v1_resource
@@ -294,3 +294,22 @@ class ApprovalApi(Construct):
             request_models={"application/json": models["process_approval_model"]},
             method_responses=method_response
         )        
+
+
+class GeneralApplicationApi(Construct):
+    def __init__(self, scope: Construct, id: str, *, rest_api: apigw.RestApi, api_v1_resource: apigw.IResource, request_validator: apigw.RequestValidator, master_lambda: _lambda.Function):
+        super().__init__(scope, id)
+
+        master_lambda_integration = create_proxy_integration(master_lambda)
+        method_response = create_method_response()
+
+        models = general_application_models(self, rest_api)
+        version = api_v1_resource
+
+        sidebar = version.add_resource("sidebar")
+        sidebar.add_method(
+            "GET",
+            master_lambda_integration,
+            request_validator=request_validator,
+            method_responses=method_response
+        )

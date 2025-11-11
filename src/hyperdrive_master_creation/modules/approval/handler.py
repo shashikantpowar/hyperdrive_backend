@@ -2,8 +2,22 @@ from app_config.session import session_scope
 from utils.http_response import success_response, error_response
 from modules.approval.service import ApprovalService
 import traceback
+from utils.constants import (
+CONTRACT_WRITE, CONTRACT_VIEW, CONTRACT_APPROVE, 
+RATE_APPROVE, RATE_VIEW, RATE_WRITE, 
+ROUTE_APPROVE, ROUTE_VIEW, ROUTE_WRITE,
+VEHICLE_APPROVE, VEHICLE_VIEW, VEHICLE_WRITE, 
+)
+from modules.auth.authentication import require_scope, require_scope_for_any_location
 
+ALL_ENTITY_SCOPES = [
+    CONTRACT_WRITE, CONTRACT_VIEW, CONTRACT_APPROVE, 
+    RATE_APPROVE, RATE_VIEW, RATE_WRITE, 
+    ROUTE_APPROVE, ROUTE_VIEW, ROUTE_WRITE,
+    VEHICLE_APPROVE, VEHICLE_VIEW, VEHICLE_WRITE, 
+]
 
+@require_scope([CONTRACT_WRITE, RATE_WRITE, ROUTE_WRITE, VEHICLE_WRITE],module="raise approvals")
 def raise_approval(**kwargs):
     """
     Body:
@@ -35,6 +49,7 @@ def raise_approval(**kwargs):
         return error_response(status_code=500, error="Error while creating approval request.")
 
 
+@require_scope([ALL_ENTITY_SCOPES],module="list approvals")
 def lists(**kwargs):
     
     token = kwargs.get("token_data") or {}
@@ -83,6 +98,7 @@ def lists(**kwargs):
         print("🐍 list_approvals error:", e)
         return error_response(status_code=500, error="Unable to fetch approvals.")
 
+@require_scope([CONTRACT_APPROVE, RATE_APPROVE, ROUTE_APPROVE, VEHICLE_APPROVE],module="process approvals")
 def process(**kwargs):
     """
     Handles both single and group approval processing.
@@ -96,6 +112,8 @@ def process(**kwargs):
     }
     """
     body = kwargs.get("payload") or {}
+    token_data = kwargs.get("token_data")
+    user_id = token_data.get("employee_id")
     try:
         approval_goup_id = body.get("approval_goup_id")
         single_id = body.get("approval_id")
@@ -113,12 +131,14 @@ def process(**kwargs):
                     approval_ids=approval_goup_id,
                     status=status,
                     remarks=remarks,
+                    approver_id = user_id
                 )
             elif single_id:
                 res, code = svc.process_single(
                     approval_id=single_id,
                     status=status,
                     remarks=remarks,
+                    approver_id = user_id
                 )
             else:
                 return error_response(status_code=400, error="Either approval Id or approval group Id must be provided.")

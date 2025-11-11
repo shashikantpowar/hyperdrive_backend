@@ -38,8 +38,8 @@ class RouteService:
         new_store_set = set(ordered_locs)
         new_stores = {int(stop["loc"]) if isinstance(stop, dict) else int(stop) for stop in stops}
 
-        eff_from = datetime.strptime(payload["start_date"], "%Y-%m-%d").date() if payload.get("start_date") else None
-        eff_to   = datetime.strptime(payload["end_date"],   "%Y-%m-%d").date() if payload.get("end_date")   else None
+        eff_from = datetime.strptime(payload["effective_from"], "%Y-%m-%d").date() if payload.get("effective_from") else None
+        eff_to   = datetime.strptime(payload["effective_to"],   "%Y-%m-%d").date() if payload.get("effective_to")   else None
 
         existing_routes_sql = text(f"""
             SELECT s.route_id,
@@ -90,8 +90,8 @@ class RouteService:
                 "est_km": payload.get("estimated_km"),
                 "toll_cost": payload.get("toll_cost", 0),
                 "frequency": json.dumps(payload.get("frequency")),
-                "effective_from": payload.get("start_date"),
-                "effective_to": payload.get("end_date"),
+                "effective_from": payload.get("effective_from"),
+                "effective_to": payload.get("effective_to"),
                 "updated_by": payload["updated_by"],
                 "source_loc": source_loc,
                 "sink_dest": sink_dest,
@@ -141,7 +141,7 @@ class RouteService:
         self.c.commit()
         return route, 200
 
-        
+      
     def list(
         self,
         params: Dict[str, Any],
@@ -150,15 +150,15 @@ class RouteService:
         search: str = ""
     ) -> Tuple[List[Dict[str, Any]], str, int]:
 
-        where = ["1=1"]
+        where = ["approval_status = 'approved' "]
         query_params = {}
 
         contract_id = params.get("contract_id")
         freight_method = params.get("freight_method")
         dc_city = params.get("dc_city")
         is_active = params.get("is_active")
-        start_date = params.get("start_date")
-        end_date = params.get("end_date")
+        start_date = params.get("effective_from")
+        end_date = params.get("effective_to")
         source_loc = params.get("source")
         dest_loc = params.get("destination")
         frequency = params.get("frequency")
@@ -288,7 +288,16 @@ class RouteService:
                     rm.route_id, rm.route_name, est_km, toll_cost::float, frequency,
                     rm.effective_from::varchar, rm.effective_to::varchar,
                     rm.is_active, rm.created_at::varchar, rm.updated_at::varchar,
-                    rm.updated_by, rm.freight_method, est_time
+                    rm.updated_by, rm.freight_method, est_time,
+                    CASE 
+                        WHEN EXISTS (
+                            SELECT 1 
+                            FROM {secrets.SCHEMA}.approval_queue aq
+                            WHERE aq.entity_id = rm.route_id 
+                            AND LOWER(aq.status) = 'pending'
+                        ) THEN 'pending'
+                        ELSE COALESCE(rm.approval_status, 'approved')
+                    END AS approval_status                    
                 FROM {secrets.SCHEMA}.route_mast rm
                 {join_sql}
                 WHERE {where_sql}
@@ -345,6 +354,9 @@ class RouteService:
         return result, "success", 200
 
     def update(self, payload):
+        DIRECT_UPDATE_FIELDS = {
+            "route_name",
+        }        
         route_id = payload.get("route_id")
         if not route_id:
             raise Exception("route_id is required for update.")
@@ -363,8 +375,8 @@ class RouteService:
             raise RouteNotFound(f"Route ID {route_id} not found.")
         existing_dict = dict(existing)
 
-        start_date = payload.get("start_date") or existing_dict["effective_from"]
-        end_date = payload.get("end_date") or existing_dict["effective_to"]
+        start_date = payload.get("effective_from") or existing_dict["effective_from"]
+        end_date = payload.get("effective_to") or existing_dict["effective_to"]
 
         if start_date and end_date:
             overlap_q = text(f"""
@@ -397,15 +409,30 @@ class RouteService:
             print("⚠️ No differences detected, skipping approval creation.")
             return {"message": "No changes detected."}, 200
 
-        approval_svc = ApprovalService(self.c, self.owner_user_id)
-        approval_svc.raise_approval(
-            entity_type="route",
-            entity_id=route_id,
-            action_type="update",
-            payload_json=payload,
-            diff_json=diff_dict,
-            approver_id=approver_id,
-        )
+        allowed_update_keys = DIRECT_UPDATE_FIELDS & payload.keys()
+        set_cols = ", ".join(f"{k} = :{k}" for k in allowed_update_keys)
+        remaining_update = None
+        if set_cols:
+            upd_sql = text(f"""
+                UPDATE {secrets.SCHEMA}.route_mast
+                SET {set_cols}, updated_at = NOW(), updated_by = :updated_by
+                WHERE route_id = :rid
+            """)
+            params = {**payload, "updated_by": payload["updated_by"], "rid": route_id}
+            self.c.execute(upd_sql, params)
+        remaining_update = payload.keys() - DIRECT_UPDATE_FIELDS
+        self.c.commit()  
+        if remaining_update:
+            approval_svc = ApprovalService(self.c, self.owner_user_id)
+            approval_svc.raise_approval(
+                entity_type="route",
+                entity_id=route_id,
+                action_type="update",
+                payload_json=payload,
+                diff_json=diff_dict,
+                approver_id=approver_id,
+            )
 
-        print(f"✅ Approval raised for route ID {route_id}, skipping immediate DB update.")
-        return {"status": "pending", "routeId": route_id, "diff": diff_dict}, 202
+            print(f"✅ Approval raised for route ID {route_id}, skipping immediate DB update.")
+            return {"status": "pending", "routeId": route_id, "diff": diff_dict}, 202
+        return remaining_update, 200
