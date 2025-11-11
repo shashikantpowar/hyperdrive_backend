@@ -479,7 +479,12 @@ def get_trip_route(event):
                 ) ORDER BY tt.sequence_order)
                 FROM {HYPERDRIVE_SCHEMA}.store_sequence_mast ssm
                 INNER JOIN master.loc ssml ON ssm.loc = ssml.loc
-                LEFT JOIN {HYPERDRIVE_SCHEMA}.trip_track tt ON (tt.trip_id = t.trip_id AND tt.loc = ssm.loc)
+                LEFT JOIN (
+                    SELECT DISTINCT ON (trip_id, loc, sequence_order) *
+                    FROM {HYPERDRIVE_SCHEMA}.trip_track
+                    WHERE trip_id = :trip_id
+                    ORDER BY trip_id, loc, sequence_order DESC
+                ) tt ON (tt.trip_id = t.trip_id AND tt.loc = ssm.loc)
                 WHERE ssm.route_id = ru.route_id
             )::TEXT AS stops
         FROM {HYPERDRIVE_SCHEMA}.trip t
