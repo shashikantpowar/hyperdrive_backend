@@ -114,7 +114,7 @@ def main(event, context):
 
                 # Validate using AWS Lambda Powertools
                 validate(event=params, schema=schemas.TRIPS)
-                return get_trips.handle_get_created_trips(event=event)
+                return get_trips.handle_get_created_trips(event)
 
             except SchemaValidationError as exception:
                 return _error_response(message=str(exception), status_code=500)
