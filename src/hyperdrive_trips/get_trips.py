@@ -94,10 +94,7 @@ def handle_get_created_trips(event, token_data):
             INNER JOIN {HYPERDRIVE_SCHEMA}.route_mast ru ON (t.route_id = ru.route_id)
             INNER JOIN master.loc sl ON (ru.source_loc = sl.loc)
             INNER JOIN master.loc dl ON (ru.sink_dest = dl.loc)
-            LEFT JOIN {HYPERDRIVE_SCHEMA}.fleet_mast f ON (t.vehicle_id = f.fleet_id)
             LEFT JOIN master.ad ad ON (t.trip_locked_by = ad.employeeid)
-            LEFT JOIN {HYPERDRIVE_SCHEMA}.store_sequence_mast ssm ON (ru.route_id = ssm.route_id)
-            LEFT JOIN {HYPERDRIVE_SCHEMA}.store_nonops sno ON (sno.trip_id = t.trip_id) AND (ssm.loc = sno.store_id)
             WHERE {where_clause_str}
         """)
         
@@ -108,33 +105,33 @@ def handle_get_created_trips(event, token_data):
                         trip_id,
                         SUM(d.lpn_qty * i.net_weight) AS weight
                     FROM
-                        {WMS_SCHEMA}.dispatch d --add in env variable
+                        {WMS_SCHEMA}.dispatch d
                         LEFT JOIN master.item i ON d.item = i.item
                     WHERE
                         d.create_date::date > CURRENT_DATE - 200
                     GROUP BY
                         1
                 ),
-            cte_progress AS (
-                        SELECT
-                            t.trip_id,
-                            COUNT(CASE WHEN sno.store_nonops_id IS NULL OR sno.is_active IS TRUE THEN ssm.loc END) AS total_planned_stops,
-                            COUNT(CASE WHEN tt.loc_dep_act IS NOT NULL AND (sno.store_nonops_id IS NULL OR sno.is_active IS TRUE) THEN 1 END) AS completed_stops,
-                            (COUNT(CASE WHEN tt.loc_dep_act IS NOT NULL AND (sno.store_nonops_id IS NULL OR sno.is_active IS TRUE) THEN 1 END)::NUMERIC / 
-                            NULLIF(COUNT(CASE WHEN sno.store_nonops_id IS NULL OR sno.is_active IS TRUE THEN ssm.loc END), 0)::NUMERIC * 100)::INT AS progress_percentage
-                        FROM
-                            {HYPERDRIVE_SCHEMA}.trip t
-                        LEFT JOIN
-                            {HYPERDRIVE_SCHEMA}.route_mast ru ON t.route_id = ru.route_id
-                        LEFT JOIN
-                            {HYPERDRIVE_SCHEMA}.store_sequence_mast ssm ON ru.route_id = ssm.route_id
-                        LEFT JOIN
-                            {HYPERDRIVE_SCHEMA}.trip_track tt ON t.trip_id = tt.trip_id AND ssm.loc = tt.loc
-                        LEFT JOIN
-                            {HYPERDRIVE_SCHEMA}.store_nonops sno ON (sno.trip_id = t.trip_id AND sno.store_id = ssm.loc)
-                        GROUP BY
-                            t.trip_id
-                    )
+                cte_progress AS (
+                    SELECT
+                        t.trip_id,
+                        COUNT(DISTINCT ssm.sequence_id) AS total_planned_stops,
+                        COUNT(DISTINCT CASE 
+                                -- A stop is "complete" if it's dispatched OR skipped/cancelled
+                                WHEN tt.loc_dep_act IS NOT NULL OR tt.status IN ('skipped', 'cancelled')
+                                THEN ssm.sequence_id 
+                               END) AS completed_stops
+                    FROM
+                        {HYPERDRIVE_SCHEMA}.trip t
+                    LEFT JOIN
+                        {HYPERDRIVE_SCHEMA}.route_mast ru ON t.route_id = ru.route_id
+                    LEFT JOIN
+                        {HYPERDRIVE_SCHEMA}.store_sequence_mast ssm ON ru.route_id = ssm.route_id
+                    LEFT JOIN
+                        {HYPERDRIVE_SCHEMA}.trip_track tt ON t.trip_id = tt.trip_id AND ssm.loc = tt.loc
+                    GROUP BY
+                        t.trip_id
+                )
             SELECT
                 t.trip_id,
                 t.trip_reference,
@@ -148,10 +145,11 @@ def handle_get_created_trips(event, token_data):
                 dl.loc_name as sink_loc_name,
                 t.trip_locked_by,
                 ad.name as trip_locked_by_name,
-                COUNT(DISTINCT ssm.sequence_id) AS stops_count,
-                COUNT(DISTINCT sno.store_nonops_id) AS non_ops_count,
+                cp.total_planned_stops AS stops_count,
+                -- Calculate non-ops count from trip_track
+                COUNT(DISTINCT CASE WHEN tt.is_active IS FALSE THEN tt.loc END) AS non_ops_count,
                 cw.weight AS dispatch_wt,
-                cp.progress_percentage
+                (cp.completed_stops::NUMERIC / NULLIF(cp.total_planned_stops, 0)::NUMERIC * 100)::INT AS progress_percentage
             FROM
                 {HYPERDRIVE_SCHEMA}.trip t
             INNER JOIN {HYPERDRIVE_SCHEMA}.route_mast ru ON (t.route_id = ru.route_id)
@@ -159,8 +157,7 @@ def handle_get_created_trips(event, token_data):
             INNER JOIN master.loc dl ON (ru.sink_dest = dl.loc)
             LEFT JOIN {HYPERDRIVE_SCHEMA}.fleet_mast f ON (t.vehicle_id = f.fleet_id)
             LEFT JOIN master.ad ad ON (t.trip_locked_by = ad.employeeid)
-            LEFT JOIN {HYPERDRIVE_SCHEMA}.store_sequence_mast ssm ON (ru.route_id = ssm.route_id)
-            LEFT JOIN {HYPERDRIVE_SCHEMA}.store_nonops sno ON (sno.trip_id = t.trip_id)
+            LEFT JOIN {HYPERDRIVE_SCHEMA}.trip_track tt ON (t.trip_id = tt.trip_id) -- Join for non-ops count
             LEFT JOIN cte_wt cw ON (cw.trip_id::bigint = t.trip_id)
             LEFT JOIN cte_progress cp ON (cp.trip_id = t.trip_id)
             WHERE
@@ -179,7 +176,8 @@ def handle_get_created_trips(event, token_data):
                 t.trip_locked_by,
                 ad.name,
                 cw.weight,
-                cp.progress_percentage
+                cp.total_planned_stops,
+                cp.completed_stops
             ORDER BY
                 t.created_at {order}
             LIMIT
@@ -237,9 +235,9 @@ def handle_get_created_trips(event, token_data):
             "statusCode": 200,
             "msg": "Success",
             "result": {
-                    "total_records": str(total_records),
+                    "totalRecords": str(total_records),
                     "page": str(page),
-                    "page_size": str(page_size),
+                    "pageSize": str(page_size),
                     "trips": response_data
                 }
             }
