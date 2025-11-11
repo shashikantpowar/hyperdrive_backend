@@ -10,7 +10,7 @@ VEHICLE_APPROVE, VEHICLE_VIEW, VEHICLE_WRITE,
 )
 from modules.auth.authentication import require_scope, require_scope_for_any_location
 
-ALL_ENTITY_SCOPES = [
+ANY_ENTITY_SCOPES = [
     CONTRACT_WRITE, CONTRACT_VIEW, CONTRACT_APPROVE, 
     RATE_APPROVE, RATE_VIEW, RATE_WRITE, 
     ROUTE_APPROVE, ROUTE_VIEW, ROUTE_WRITE,
@@ -49,12 +49,29 @@ def raise_approval(**kwargs):
         return error_response(status_code=500, error="Error while creating approval request.")
 
 
-@require_scope([ALL_ENTITY_SCOPES],module="list approvals")
+APPROVAL_MAPPINGS = {
+    "contract_approve": "contract",
+    "rate_approve": "rate",
+    "veh_approve": "fleet",
+    "route_approve": "route",
+}
+
+@require_scope([ANY_ENTITY_SCOPES],module="list approvals")
 def lists(**kwargs):
     
     token = kwargs.get("token_data") or {}
     params = (kwargs.get("params") or {})
-
+    user_id = token.get("employee_id")
+    permissions = token.get("permissions")
+    all_access = permissions.get("allAccess")
+    user_filter = False
+    if not all_access:
+        resources = permissions.get("resources")
+        entity_types = []
+        for scope in resources:
+            entity_types.append(APPROVAL_MAPPINGS.get(scope))
+    if all(e is None for e in entity_types):
+        user_filter = True
     try:
         limit  = int(params.get("pageSize", 10)) or 10
     except Exception:
@@ -88,6 +105,8 @@ def lists(**kwargs):
                     "dc_city": dc_city,
                     "sort_by": sort_by,
                     "sort_order": sort_order,
+                    "user_id":user_id,
+                    "user_filter":user_filter
                 },
                 limit=limit,
                 offset=offset,
