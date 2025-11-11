@@ -29,6 +29,7 @@ class RouteService:
 
     def create(self, payload):
         payload["updated_by"] = str(self.owner_user_id)
+        payload["created_by"] = self.owner_user_id
         print("🐍 File: route/service.py | create ~ payload", payload)
         stops = payload.get("stops", [])
         if not stops or len(stops) < 2:
@@ -72,15 +73,15 @@ class RouteService:
             INSERT INTO {secrets.SCHEMA}.route_mast
                 (route_name, est_km, toll_cost, frequency,
                 effective_from, effective_to,
-                is_active, updated_by, source_loc, sink_dest, est_time)
+                is_active, created_by,  updated_by, source_loc, sink_dest, est_time)
             VALUES
                 (:route_name, :est_km, :toll_cost, :frequency,
                 :effective_from, :effective_to,
-                TRUE, :updated_by, :source_loc, :sink_dest, :est_time)
+                TRUE, :created_by, :updated_by, :source_loc, :sink_dest, :est_time)
             RETURNING route_id, route_name, est_km::float, toll_cost::float,
                     frequency, effective_from::varchar, effective_to::varchar,
                     is_active, source_loc, sink_dest, est_time,
-                    created_at::varchar, updated_at::varchar
+                    created_at::varchar, updated_at::varchar, created_by
         """)
 
         row = self.c.execute(
@@ -96,6 +97,7 @@ class RouteService:
                 "source_loc": source_loc,
                 "sink_dest": sink_dest,
                 "est_time": payload.get("estimated_time"),
+                "created_by": payload["created_by"],
             },
         ).mappings().first()
 
@@ -288,7 +290,7 @@ class RouteService:
                     rm.route_id, rm.route_name, est_km, toll_cost::float, frequency,
                     rm.effective_from::varchar, rm.effective_to::varchar,
                     rm.is_active, rm.created_at::varchar, rm.updated_at::varchar,
-                    rm.updated_by, rm.freight_method, est_time,
+                    rm.updated_by, rm.freight_method, est_time, rm.created_by,
                     CASE 
                         WHEN EXISTS (
                             SELECT 1 

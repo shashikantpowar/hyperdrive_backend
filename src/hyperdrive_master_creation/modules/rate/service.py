@@ -137,7 +137,6 @@ class RateService:
         if payload_res.get("statusCode") == 200:
             doc_id = payload_res.get("body", {}).get("result", {}).get("doc_id", [None])[0]
         payload["doc_id"] = doc_id
-
         columns = [
             "contract_id", "pri_fleet_id",
             "payload_capacity_min", "payload_capacity_max",
@@ -517,9 +516,9 @@ class RateService:
                 rm.effective_from::varchar, rm.effective_to::varchar,
                 rm.approver_id, rm.pri_fleet_id,
                 rm.doc_id, cm.freight_method, cm.dc_city,
-                CONCAT('{secrets.DOCUVERSE_DASHBOARD_URL}?docId=', rm.doc_id) AS docuverse_link,
+                CONCAT('{secrets.DOCUVERSE_DASHBOARD_URL}&docId=', rm.doc_id) AS docuverse_link,
                 rm.created_at::varchar, rm.updated_at::varchar,
-                fm_primary.vehicle_num AS primary_vehicle_num,
+                fm_primary.vehicle_num AS primary_vehicle_num, rm.created_by,
                 fm_secondary.vehicle_num AS secondary_vehicle_num,
                 CASE 
                     WHEN EXISTS (

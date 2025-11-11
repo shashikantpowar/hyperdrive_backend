@@ -106,7 +106,7 @@ def create_route(**kwargs):
 
         return error_response(status_code=500, error="Something went wrong while creating the route.")
 
-@require_scope([ROUTE_VIEW, ROUTE_WRITE, ROUTE_APPROVE],module="route listings")
+@require_scope([ROUTE_VIEW, ROUTE_WRITE],module="route listings")
 def list_routes(**kwargs):
     """
     List all routes with filters, pagination, and sorting.
