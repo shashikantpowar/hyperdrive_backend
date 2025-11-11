@@ -1,7 +1,6 @@
 from .service import ContractService
 from app_config.session import session_scope
 from datetime import datetime
-# from utils.helper import error_response, success_response, snake_to_camel_case
 from utils.http_response import error_response, success_response
 from sqlalchemy import text
 from app_config.secrets import secrets
@@ -13,7 +12,8 @@ RATE_APPROVE, RATE_VIEW, RATE_WRITE,
 ROUTE_APPROVE, ROUTE_VIEW, ROUTE_WRITE,
 VEHICLE_APPROVE, VEHICLE_VIEW, VEHICLE_WRITE, 
 )
-from modules.auth.authentication import require_scope, require_scope_for_any_location
+from modules.auth.authentication import require_scope_or_location
+from utils.helper import get_dc_cities_for_locations
 
 ALL_ENTITY_SCOPES = [
     CONTRACT_WRITE, CONTRACT_VIEW, CONTRACT_APPROVE, 
@@ -57,7 +57,7 @@ def query_suppliers(session, *, vendor_id=None, limit=10, offset=0, search=""):
     total = session.execute(count_sql, params).scalar() or 0
     return rows, total
 
-@require_scope(ALL_ENTITY_SCOPES)
+@require_scope_or_location(ALL_ENTITY_SCOPES)
 def supplier_list(**kwargs):
     params = (kwargs.get("params") or {})
     vendor_id = params.get("vendor_id")
@@ -78,7 +78,7 @@ def supplier_list(**kwargs):
             result={"supplierList": supplier_list_payload, "count": int(total)}
         )
 
-@require_scope([CONTRACT_WRITE],module="contract creations")
+@require_scope_or_location([CONTRACT_WRITE], module="Contract Management")
 def contract_create(**kwargs):
     """
     Expected body (JSON):
@@ -183,16 +183,20 @@ def contract_create(**kwargs):
         return success_response(status_code=status_code, msg=msg, result=res)
 
 # @require_scope_for_any_location(CONTRACT_VIEW)
-@require_scope([CONTRACT_VIEW, CONTRACT_WRITE],module="contract listings")
+@require_scope_or_location([CONTRACT_VIEW, CONTRACT_WRITE],module="Contract Management")
 def list_contracts(**kwargs):
-    allowed_locations = kwargs.get("_allowed_locations")
+    
+    print("🐍 File: contract/handler.py | Line: 189 | list_contracts ~ allowed_locations",allowed_locations)
     params = (kwargs.get("params") or {})
     limit = params.get("pageSize", 10)
     offset = params.get("page", 0)
     search = params.get("search", "")
     user_id = kwargs.get("token_data").get("employee_id")
+    allowed_locations = kwargs.get("_allowed_locations")
     with session_scope() as s:
-        
+        dc_city_list_payload = get_dc_cities_for_locations(s, allowed_locations)
+        if dc_city_list_payload:
+            params["dc_city_list"] = dc_city_list_payload
         svc = ContractService(s, user_id)
         res, msg, status_code = svc.list(params,limit,offset,search)
 
@@ -201,7 +205,7 @@ def list_contracts(**kwargs):
             result=res
         )
 
-@require_scope([CONTRACT_WRITE], module="contract updates")
+@require_scope_or_location([CONTRACT_WRITE], module="Contract Management")
 def update_contract(**kwargs):
     """
     Handles contract update request — validates overlap, triggers approval.
@@ -297,7 +301,7 @@ def update_contract(**kwargs):
         return success_response(status_code=status_code, result=res, msg=msg)
 
 
-@require_scope([ALL_ENTITY_SCOPES])
+@require_scope_or_location([ALL_ENTITY_SCOPES])
 def dc_city_list(**kwargs):
     params = (kwargs.get("params") or {})
     search = params.get("search", "")
@@ -325,7 +329,7 @@ def dc_city_list(**kwargs):
             result={"cityList": dc_city_list_payload}
         )
 
-@require_scope([CONTRACT_WRITE, RATE_WRITE, VEHICLE_WRITE], module="updates")
+@require_scope_or_location([CONTRACT_WRITE, RATE_WRITE, VEHICLE_WRITE], module="updates")
 def pre_signed_post(**kwargs):
     payload = kwargs.get("payload")
     key = payload.get("key")

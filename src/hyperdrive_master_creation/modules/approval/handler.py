@@ -8,7 +8,8 @@ RATE_APPROVE, RATE_VIEW, RATE_WRITE,
 ROUTE_APPROVE, ROUTE_VIEW, ROUTE_WRITE,
 VEHICLE_APPROVE, VEHICLE_VIEW, VEHICLE_WRITE, 
 )
-from modules.auth.authentication import require_scope, require_scope_for_any_location
+from modules.auth.authentication import require_scope_or_location
+from utils.helper import get_dc_cities_for_locations
 
 ANY_ENTITY_SCOPES = [
     CONTRACT_WRITE, CONTRACT_VIEW, CONTRACT_APPROVE, 
@@ -17,7 +18,45 @@ ANY_ENTITY_SCOPES = [
     VEHICLE_APPROVE, VEHICLE_VIEW, VEHICLE_WRITE, 
 ]
 
-@require_scope([CONTRACT_WRITE, RATE_WRITE, ROUTE_WRITE, VEHICLE_WRITE],module="raise approvals")
+APPROVAL_SCOPE_TO_ENTITY = {
+    "contract_approve": "contract",
+    "rate_approve": "rate",
+    "route_approve": "route",
+    "fleet_approve": "fleet",
+}
+
+
+APPROVAL_MAPPINGS = {
+    "contract_approve": "contract",
+    "rate_approve": "rate",
+    "veh_approve": "fleet",
+    "route_approve": "route",
+}
+
+def get_approver_entities_from_token(token: dict) -> set[str]:
+    """
+    Returns a set like {'contract', 'rate'} for which the user has any *_approve scope.
+    Checks both global resources and per-location permissions.
+    """
+    permissions = (token or {}).get("permissions") or {}
+    entities = set()
+
+    # --- Global resources ---
+    resources = permissions.get("resources") or []
+    for scope, etype in APPROVAL_SCOPE_TO_ENTITY.items():
+        if scope in resources:
+            entities.add(etype)
+
+    # --- Per-location permissions ---
+    location_permissions = permissions.get("locationPermissions") or {}
+    for loc_scopes in location_permissions.values():
+        for scope, etype in APPROVAL_SCOPE_TO_ENTITY.items():
+            if scope in loc_scopes:
+                entities.add(etype)
+
+    return entities
+
+@require_scope_or_location([CONTRACT_WRITE, RATE_WRITE, ROUTE_WRITE, VEHICLE_WRITE],module="Approval Management")
 def raise_approval(**kwargs):
     """
     Body:
@@ -49,14 +88,8 @@ def raise_approval(**kwargs):
         return error_response(status_code=500, error="Error while creating approval request.")
 
 
-APPROVAL_MAPPINGS = {
-    "contract_approve": "contract",
-    "rate_approve": "rate",
-    "veh_approve": "fleet",
-    "route_approve": "route",
-}
 
-@require_scope([ANY_ENTITY_SCOPES],module="list approvals")
+@require_scope_or_location([ANY_ENTITY_SCOPES],module="Approval Management")
 def lists(**kwargs):
     
     token = kwargs.get("token_data") or {}
@@ -93,8 +126,28 @@ def lists(**kwargs):
     freight_method   = (params.get("freight_method") or "").strip() or None
     dc_city          = (params.get("dc_city") or "").strip() or None
 
-    # if entity_type not in entity_types and not user_filter:
-    #     return success_response(status_code=200, msg="", result=[])
+
+    approver_entities = get_approver_entities_from_token(token)
+    print("🐍 File: approval/handler.py | Line: 131 | lists ~ approver_entities",approver_entities)
+    has_approver_scope = len(approver_entities) > 0
+    permissions = token.get("permissions") or {}
+    if permissions.get("allAccess"):
+        approver_entities = {"contract", "rate", "route", "fleet"}
+        has_approver_scope = True
+
+    if entity_type and has_approver_scope and (entity_type not in approver_entities):
+        return success_response(
+            status_code=200,
+            msg="",
+            result={"approvalList": [], "count": 0}
+        )
+
+    if has_approver_scope:
+        effective_entity_types = {entity_type} if entity_type else approver_entities
+        user_filter = False
+    else:
+        effective_entity_types = None
+        user_filter = True
 
     try:
         with session_scope() as s:
@@ -103,6 +156,7 @@ def lists(**kwargs):
                 params={
                     "status": status,
                     "entity_type": entity_type,
+                    "entity_types": effective_entity_types,
                     "vendor_id": vendor_id,
                     "freight_method": freight_method,
                     "dc_city": dc_city,
@@ -120,7 +174,7 @@ def lists(**kwargs):
         print("🐍 list_approvals error:", e)
         return error_response(status_code=500, error="Unable to fetch approvals.")
 
-@require_scope([CONTRACT_APPROVE, RATE_APPROVE, ROUTE_APPROVE, VEHICLE_APPROVE],module="process approvals")
+@require_scope_or_location([CONTRACT_APPROVE, RATE_APPROVE, ROUTE_APPROVE, VEHICLE_APPROVE],module="Approval Management")
 def process(**kwargs):
     """
     Handles both single and group approval processing.

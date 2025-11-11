@@ -11,16 +11,13 @@ from sqlalchemy import text
 import json
 from datetime import datetime, timedelta, timezone
 from utils.constants import (
-CONTRACT_WRITE, CONTRACT_VIEW, CONTRACT_APPROVE, 
-RATE_APPROVE, RATE_VIEW, RATE_WRITE, 
-ROUTE_APPROVE, ROUTE_VIEW, ROUTE_WRITE,
-VEHICLE_APPROVE, VEHICLE_VIEW, VEHICLE_WRITE, 
+ VEHICLE_VIEW, VEHICLE_WRITE, 
 )
-from modules.auth.authentication import require_scope
-
+from modules.auth.authentication import require_scope_or_location
 from modules.contract.handler import query_suppliers
+from utils.helper import get_dc_cities_for_locations
 
-@require_scope([VEHICLE_WRITE], module="vehicle create")
+@require_scope_or_location([VEHICLE_WRITE], module="Vehicle Management")
 def create_fleet(**kwargs):
     """
     Expected body:
@@ -89,7 +86,7 @@ def create_fleet(**kwargs):
         traceback.print_exc()
         return error_response(status_code=500, error="Something went wrong while creating the fleet.")
 
-@require_scope([VEHICLE_WRITE], module="vehicle update")
+@require_scope_or_location([VEHICLE_WRITE], module="Vehicle Management")
 def update_fleet(**kwargs):
     """
     Handles fleet update — triggers approval flow.
@@ -145,7 +142,7 @@ def update_fleet(**kwargs):
         traceback.print_exc()
         return error_response(status_code=500, error="Something went wrong while updating the fleet.")
 
-@require_scope([VEHICLE_VIEW, VEHICLE_WRITE], module="vehicle listing")
+@require_scope_or_location([VEHICLE_VIEW, VEHICLE_WRITE], module="Vehicle Management")
 def list_fleet(**kwargs):
     """
     Query Params:
@@ -163,6 +160,7 @@ def list_fleet(**kwargs):
     offset = int(params.get("page", 1))
     search = params.get("search", "")
     user_id = kwargs.get("token_data").get("employee_id")
+    allowed_locations = kwargs.get("_allowed_locations")
     try:
         with session_scope() as s:
             svc = FleetService(s, user_id)
@@ -174,7 +172,7 @@ def list_fleet(**kwargs):
         return error_response(status_code=500, error="Something went wrong while fetching fleet list.")
 
 
-@require_scope([VEHICLE_WRITE],module="vehicle creation")
+@require_scope_or_location([VEHICLE_WRITE],module="Vehicle Management")
 def verify_vehicle_details(**kwargs):
     """
     Expected payload:
@@ -309,7 +307,7 @@ def list_gps_vendors(**kwargs):
     return success_response(result=res)
 
 
-@require_scope([VEHICLE_WRITE], module="vehicle creation")
+@require_scope_or_location([VEHICLE_WRITE], module="Vehicle Management")
 def verify_gps_device_status(**kwargs):
     """
     Expected payload:
@@ -412,7 +410,7 @@ def verify_gps_device_status(**kwargs):
         )        
 
 
-# @require_scope([WRITE_VEHICLE])
+# @require_scope_or_location([WRITE_VEHICLE])
 # def verify_gps_device_status(**kwargs):
 #     """
 #     Expected payload:
