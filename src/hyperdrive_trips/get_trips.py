@@ -468,11 +468,15 @@ def get_trip_route(event):
                     'sequenceOrder', ssm.sequence_order,
                     'latitude', ssml.latitude,
                     'longitude', ssml.longitude,
-                    'isActive', CASE WHEN sno.is_active IS FALSE THEN FALSE ELSE TRUE END
-                ) ORDER BY ssm.sequence_order)
+                    'status', tt.status,
+                    'isActive', tt.is_active,
+                    'nonOpsReason', tt.nonops_reason,
+                    'arrivalActual', tt.loc_arr_act,
+                    'departureActual', tt.loc_dep_act
+                ) ORDER BY tt.sequence_order)
                 FROM {HYPERDRIVE_SCHEMA}.store_sequence_mast ssm
                 INNER JOIN master.loc ssml ON ssm.loc = ssml.loc
-                LEFT JOIN {HYPERDRIVE_SCHEMA}.store_nonops sno ON (sno.trip_id = t.trip_id AND sno.store_id = ssm.loc)
+                LEFT JOIN {HYPERDRIVE_SCHEMA}.trip_track tt ON (tt.trip_id = t.trip_id AND tt.loc = ssm.loc)
                 WHERE ssm.route_id = ru.route_id
             )::TEXT AS stops
         FROM {HYPERDRIVE_SCHEMA}.trip t
