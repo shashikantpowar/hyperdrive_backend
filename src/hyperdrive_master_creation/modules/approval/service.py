@@ -51,13 +51,22 @@ class ApprovalService:
     def __init__(self, conn, owner_user_id: int):
         self.c = conn
         self.owner_user_id = owner_user_id
+
+    def _prune_nones(self, obj):
+        if isinstance(obj, dict):
+            return {k: self._prune_nones(v) for k, v in obj.items() if not (v is None and k not in ("remarks", "docuverse_link"))}
+        if isinstance(obj, list):
+            return [self._prune_nones(v) for v in obj if v is not None]
+        return obj
     def _enrich_route_geo_and_frequency(self, block: dict):
         """Add lat/lng to stops, sink/source (both snake and camel), and normalize frequency list."""
         if not block:
             return block
+        print("🐍 File: approval/service.py | Line: 65 | _enrich_route_geo_and_frequency ~ block",block)
 
         # Normalize frequency if stringified JSON
         freq = block.get("frequency")
+        print("🐍 File: approval/service.py | Line: 70 | _enrich_route_geo_and_frequency ~ freq",freq)
         if isinstance(freq, str):
             try:
                 block["frequency"] = json.loads(freq)
@@ -67,12 +76,15 @@ class ApprovalService:
         # --- Collect all loc IDs (from stops + sink/source)
         loc_ids = set()
         stops = block.get("stops") or []
+        print("🐍 File: approval/service.py | Line: 80 | _enrich_route_geo_and_frequency ~ stops",stops)
         for s in stops:
             if s.get("loc"):
                 loc_ids.add(str(s["loc"]))
+        print("🐍 File: approval/service.py | Line: 83 | _enrich_route_geo_and_frequency ~ loc_ids",loc_ids)
 
         # handle both snake and camel keys
         for key in ("sink_dest", "sinkDest", "source_loc", "sourceLoc"):
+            print("🐍 File: approval/service.py | Line: 87 | _enrich_route_geo_and_frequency ~ key",key)
             val = block.get(key)
             if val:
                 loc_ids.add(str(val))
@@ -82,7 +94,7 @@ class ApprovalService:
 
         # --- Query locations
         placeholders = ", ".join([f":loc_{i}" for i, _ in enumerate(loc_ids)])
-        params = {f"loc_{i}": loc for i, loc in enumerate(loc_ids)}
+        params = {f"loc_{i}": str(int(float(loc))) for i, loc in enumerate(loc_ids)}
 
         loc_sql = text(f"""
             SELECT loc::varchar, loc_name, latitude, longitude
@@ -90,6 +102,7 @@ class ApprovalService:
             WHERE loc::varchar IN ({placeholders})
         """)
         rows = self.c.execute(loc_sql, params).mappings().all()
+        print("🐍 File: approval/service.py | Line: 105 | _enrich_route_geo_and_frequency ~ rows",rows)
         loc_map = {
             str(r["loc"]): {
                 "lat": r["latitude"],
@@ -98,11 +111,12 @@ class ApprovalService:
             }
             for r in rows
         }
+        print("🐍 File: approval/service.py | Line: 114 | _enrich_route_geo_and_frequency ~ loc_map",loc_map)
 
         # --- Update stops with lat/lng
         enriched_stops = []
         for s in stops:
-            loc = str(s.get("loc"))
+            loc = str(int(float(s.get("loc"))))
             merged = dict(s)
             if loc in loc_map:
                 merged.update({
@@ -111,6 +125,7 @@ class ApprovalService:
                     "loc_name": loc_map[loc]["loc_name"]
                 })
             enriched_stops.append(merged)
+
         block["stops"] = enriched_stops
 
         # --- Enrich sink/source loc-level coordinates
@@ -322,6 +337,14 @@ class ApprovalService:
         self.c.commit()
         print(f"✅ Raised new approval for {et} {entity_id}, group {group_id}")
         return group_id
+    
+    def prune_none_changes(diff: dict) -> dict:
+        """Keep only changes where both old and new are not None."""
+        return {
+            k: v
+            for k, v in (diff or {}).items()
+            if v.get("new") is not None and v.get("old") is not None
+        }
 
     def apply_diff(self, approval_row):
         table_map = {
@@ -336,10 +359,13 @@ class ApprovalService:
             return
 
         diff = approval_row["diff_json"] or {}
+        diff = {k: v for k, v in diff.items()
+           if v.get("new") is not None and v.get("old") is not None}        
         if not diff:
             return
 
         set_expr = ", ".join([f"{k} = :{k}" for k in diff.keys()])
+        print("🐍 File: approval/service.py | Line: 346 | apply_diff ~ set_expr",set_expr)
         update_sql = text(f"""
             UPDATE {secrets.SCHEMA}.{table_name}
             SET {set_expr}, updated_at = NOW()
@@ -807,12 +833,7 @@ class ApprovalService:
         rows = self.c.execute(page_q, qparams).mappings().all()
         print("🐍 File: approval/service.py | Line: 806 | lists ~ rows",rows)
 
-        def _prune_nones(obj):
-            if isinstance(obj, dict):
-                return {k: _prune_nones(v) for k, v in obj.items() if not (v is None and k not in ("remarks", "docuverse_link"))}
-            if isinstance(obj, list):
-                return [_prune_nones(v) for v in obj if v is not None]
-            return obj
+
 
         contract_vendor_cache: Dict[int, int | None] = {}
 
@@ -880,21 +901,36 @@ class ApprovalService:
 
             elif act == "update":
                 recomputed_diff = self._compute_diff(cur, pay)
-                
-                recomputed_diff = {
-                    k: v for k, v in recomputed_diff.items()
-                    if (v["new"] is not None)
-                }
+                # prune None -> keep only real changes
+                recomputed_diff = {k: v for k, v in recomputed_diff.items() if v["new"] is not None and v["old"] is not None}
 
                 for k, ch in recomputed_diff.items():
                     original[k] = ch.get("old")
                     updated[k] = ch.get("new")
 
-                # Only enrich if geo/freq fields are among diffs
-                if any(k in recomputed_diff for k in ("stops", "source_loc", "sink_dest")):
+                # 👇 use recomputed_diff here, not the earlier `diff` from DB
+                if any(k in recomputed_diff for k in ("stops", "source_loc", "sink_dest", "frequency")):
+                    print('cccc')
                     original = self._enrich_route_geo_and_frequency(original)
-                    updated = self._enrich_route_geo_and_frequency(updated)
+                    updated = self._enrich_route_geo_and_frequency(updated)                
+                # recomputed_diff = self._compute_diff(cur, pay)
+                
+                # recomputed_diff = {
+                #     k: v for k, v in recomputed_diff.items()
+                #     if (v["new"] is not None)
+                # }
+
+                # for k, ch in recomputed_diff.items():
+                #     original[k] = ch.get("old")
+                #     updated[k] = ch.get("new")
+
+                # # Only enrich if geo/freq fields are among diffs
+                # if any(k in recomputed_diff for k in ("stops", "source_loc", "sink_dest")):
+                #     original = self._enrich_route_geo_and_frequency(original)
+                #     updated = self._enrich_route_geo_and_frequency(updated)
                 self._enrich_names_in_blocks(original, updated)                
+                print("🐍 File: approval/service.py | Line: 923 | _get_contract_vendor_id_cached ~ updated",updated)
+                print("🐍 File: approval/service.py | Line: 923 | _get_contract_vendor_id_cached ~ original",original)
             # elif act == "update":
             #     for k, ch in diff.items():
             #         original[k] = ch.get("old")
@@ -1023,10 +1059,10 @@ class ApprovalService:
                     record["vendor_name"] = vname
 
             # -------- Finalize --------
-            record["original"] = _prune_nones(original)
-            record["updated"] = _prune_nones(updated)
+            record["original"] = self._prune_nones(original)
+            record["updated"] = self._prune_nones(updated)
             print("🐍 File: approval/service.py | Line: 934 | _get_contract_vendor_id_cached ~ record",record)
-            record = _prune_nones(record)
+            record = self._prune_nones(record)
             print("🐍 File: approval/service.py | Line: 936 | _get_contract_vendor_id_cached ~ record",record)
 
             approvals.append(record)
@@ -1037,71 +1073,215 @@ class ApprovalService:
     def _compute_diff(self, old_dict: dict, new_dict: dict) -> dict:
         """
         Deep diff that:
-        - Ignores identical numeric/string values (e.g., 171 == "171")
-        - Ignores unchanged lists/dicts (e.g., stops[], frequency[])
-        - Ignores derived fields and timestamps
+        - Ignores identical numeric/string values
+        - Treats JSON-looking strings ('[ ... ]'/'{ ... }') as parsed JSON
+        - Canonicalizes complex fields like stops[] and frequency[]
+        - Ignores derived/view-only fields and timestamps
         """
-
         IGNORE_KEYS = {
             "created_at", "updated_at",
             "sink_dest_lat", "sink_dest_lng",
             "source_loc_lat", "source_loc_lng",
+            # view-only keys we don't want to drive diffs
+            "lat", "lng", "loc_name", "locName", "sequence_order", "sequenceOrder",
         }
 
         KEY_ALIASES = {
             "est_km": "estimated_km",
             "est_time": "estimated_time",
-            "start_date":"effective_from",
+            "start_date": "effective_from",
             "end_date": "effective_to",
         }
 
         def normalize_key(k: str) -> str:
-            return KEY_ALIASES.get(k.lower(), k.lower())
+            return KEY_ALIASES.get((k or "").lower(), (k or "").lower())
 
-        def normalize_val(v):
-            print("🐍 File: approval/service.py | Line: 1042 | normalize_key ~ v",v)
+        def maybe_parse_json_string(v):
+            if isinstance(v, str):
+                s = v.strip()
+                if (s.startswith("[") and s.endswith("]")) or (s.startswith("{") and s.endswith("}")):
+                    try:
+                        return json.loads(s)
+                    except Exception:
+                        return v
+            return v
+
+        def canon_stop_item(d: dict) -> dict:
+            # Keep only structural keys that define equality; coerce types
+            if not isinstance(d, dict):
+                return {}
+            keep = {}
+            # loc
+            loc = d.get("loc")
+            try:
+                keep["loc"] = int(str(loc)) if loc is not None else None
+            except Exception:
+                keep["loc"] = str(loc) if loc is not None else None
+            # timePrev
+            tp = d.get("timePrev", d.get("time_prev"))
+            try:
+                keep["timePrev"] = int(float(tp)) if tp is not None else None
+            except Exception:
+                keep["timePrev"] = tp
+            # distancePrev
+            dp = d.get("distancePrev", d.get("distance_prev"))
+            try:
+                keep["distancePrev"] = float(dp) if dp is not None else None
+            except Exception:
+                keep["distancePrev"] = dp
+            return keep
+
+        def canon_value(key: str, v):
+            v = maybe_parse_json_string(v)
+
+            if key == "stops" and isinstance(v, list):
+                canon = []
+                for idx, x in enumerate(v):
+                    item = canon_stop_item(x)
+                    # preserve sequence if provided; otherwise use original index
+                    seq = x.get("sequenceOrder", x.get("sequence_order"))
+                    try:
+                        item["sequenceOrder"] = int(seq) if seq is not None else idx + 1
+                    except Exception:
+                        item["sequenceOrder"] = idx + 1
+                    canon.append(item)
+                # IMPORTANT: do not sort; keep order to make reordering a real diff
+                return canon
+
+            if key == "frequency" and isinstance(v, list):
+                # still sort to ignore trivial order for days
+                return sorted([str(x).strip() for x in v])
+
+            return v
+        # def canon_value(key: str, v):
+        #     # Parse JSON-looking strings first
+        #     v = maybe_parse_json_string(v)
+
+        #     # Special-case canonicalization
+        #     if key in ("frequency",):
+        #         if isinstance(v, list):
+        #             return sorted([str(x).strip() for x in v])
+        #         return v  # non-list values will be handled by generic normalizer
+
+        #     if key in ("stops",):
+        #         if isinstance(v, list):
+        #             canon = [canon_stop_item(x) for x in v if isinstance(x, dict)]
+        #             # Sort in a stable way (by loc, timePrev, distancePrev)
+        #             return sorted(canon, key=lambda x: (x.get("loc"), x.get("timePrev"), x.get("distancePrev")))
+        #         return v
+
+        #     return v
+
+        def normalize_val(key: str, v):
+            v = canon_value(key, v)
+
             if v is None:
                 return None
             if isinstance(v, (int, float)):
-                return round(float(v), 3)
+                return round(float(v), 6)
             if isinstance(v, str):
                 s = v.strip()
+                # Try numeric coercion for numeric-looking strings
                 try:
-                    return round(float(s), 3)
+                    return round(float(s), 6)
                 except Exception:
                     return s
             if isinstance(v, list):
-                # --- handle lists of dicts (like stops)
-                if all(isinstance(x, dict) for x in v):
-                    norm_dicts = [
-                        {normalize_key(k): normalize_val(vv) for k, vv in sorted(x.items())}
-                        for x in v
-                    ]
-                    # Sort for order‐insensitive comparison
-                    return sorted(norm_dicts, key=lambda d: json.dumps(d, sort_keys=True))
-                # --- handle simple lists (like frequency)
-                return sorted([normalize_val(x) for x in v])
+                # Normalize list elements
+                return [normalize_val(key, x) for x in v]
             if isinstance(v, dict):
-                return {normalize_key(k): normalize_val(vv) for k, vv in sorted(v.items())}
+                # Drop ignored keys and normalize recursively
+                out = {}
+                for k, vv in v.items():
+                    nk = normalize_key(k)
+                    if nk not in IGNORE_KEYS:
+                        out[nk] = normalize_val(nk, vv)
+                # Order-insensitive compare via sorted items representation
+                return dict(sorted(out.items()))
             return v
 
-        def deep_equal(a, b):
-            try:
-                return normalize_val(a) == normalize_val(b)
-            except Exception:
-                return str(normalize_val(a)) == str(normalize_val(b))
-
-        old_norm = {normalize_key(k): v for k, v in (old_dict or {}).items() if normalize_key(k) not in IGNORE_KEYS}
-        print("🐍 File: approval/service.py | Line: 1074 | deep_equal ~ old_norm",old_norm)
-        new_norm = {normalize_key(k): v for k, v in (new_dict or {}).items() if normalize_key(k) not in IGNORE_KEYS}
-        print("🐍 File: approval/service.py | Line: 1076 | deep_equal ~ new_norm",new_norm)
+        old_norm = {normalize_key(k): normalize_val(normalize_key(k), v)
+                    for k, v in (old_dict or {}).items()
+                    if normalize_key(k) not in IGNORE_KEYS}
+        new_norm = {normalize_key(k): normalize_val(normalize_key(k), v)
+                    for k, v in (new_dict or {}).items()
+                    if normalize_key(k) not in IGNORE_KEYS}
 
         diff = {}
-        for key in set(old_norm.keys()) | set(new_norm.keys()):
-            o, n = old_norm.get(key), new_norm.get(key)
-            if not deep_equal(o, n):
-                diff[key] = {"old": o, "new": n}
+        keys = set(old_norm.keys()) | set(new_norm.keys())
+        for k in keys:
+            if old_norm.get(k) != new_norm.get(k):
+                diff[k] = {"old": old_norm.get(k), "new": new_norm.get(k)}
         return diff
+
+    # def _compute_diff(self, old_dict: dict, new_dict: dict) -> dict:
+    #     """
+    #     Deep diff that:
+    #     - Ignores identical numeric/string values (e.g., 171 == "171")
+    #     - Ignores unchanged lists/dicts (e.g., stops[], frequency[])
+    #     - Ignores derived fields and timestamps
+    #     """
+
+    #     IGNORE_KEYS = {
+    #         "created_at", "updated_at",
+    #         "sink_dest_lat", "sink_dest_lng",
+    #         "source_loc_lat", "source_loc_lng",
+    #     }
+
+    #     KEY_ALIASES = {
+    #         "est_km": "estimated_km",
+    #         "est_time": "estimated_time",
+    #         "start_date":"effective_from",
+    #         "end_date": "effective_to",
+    #     }
+
+    #     def normalize_key(k: str) -> str:
+    #         return KEY_ALIASES.get(k.lower(), k.lower())
+
+    #     def normalize_val(v):
+    #         print("🐍 File: approval/service.py | Line: 1042 | normalize_key ~ v",v)
+    #         if v is None:
+    #             return None
+    #         if isinstance(v, (int, float)):
+    #             return round(float(v), 3)
+    #         if isinstance(v, str):
+    #             s = v.strip()
+    #             try:
+    #                 return round(float(s), 3)
+    #             except Exception:
+    #                 return s
+    #         if isinstance(v, list):
+    #             # --- handle lists of dicts (like stops)
+    #             if all(isinstance(x, dict) for x in v):
+    #                 norm_dicts = [
+    #                     {normalize_key(k): normalize_val(vv) for k, vv in sorted(x.items())}
+    #                     for x in v
+    #                 ]
+    #                 # Sort for order‐insensitive comparison
+    #                 return sorted(norm_dicts, key=lambda d: json.dumps(d, sort_keys=True))
+    #             # --- handle simple lists (like frequency)
+    #             return sorted([normalize_val(x) for x in v])
+    #         if isinstance(v, dict):
+    #             return {normalize_key(k): normalize_val(vv) for k, vv in sorted(v.items())}
+    #         return v
+
+    #     def deep_equal(a, b):
+    #         try:
+    #             return normalize_val(a) == normalize_val(b)
+    #         except Exception:
+    #             return str(normalize_val(a)) == str(normalize_val(b))
+
+    #     old_norm = {normalize_key(k): v for k, v in (old_dict or {}).items() if normalize_key(k) not in IGNORE_KEYS}
+    #     print("🐍 File: approval/service.py | Line: 1074 | deep_equal ~ old_norm",old_norm)
+    #     new_norm = {normalize_key(k): v for k, v in (new_dict or {}).items() if normalize_key(k) not in IGNORE_KEYS}
+    #     print("🐍 File: approval/service.py | Line: 1076 | deep_equal ~ new_norm",new_norm)
+
+    #     diff = {}
+    #     for key in set(old_norm.keys()) | set(new_norm.keys()):
+    #         o, n = old_norm.get(key), new_norm.get(key)
+    #         if not deep_equal(o, n):
+    #             diff[key] = {"old": o, "new": n}
+    #     return diff
 
     # def _compute_diff(self, current: Dict[str, Any], proposed: Dict[str, Any]) -> Dict[str, Any]:
     #     diff = {}
