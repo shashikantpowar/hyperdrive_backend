@@ -41,7 +41,7 @@ def _error_response(message, status_code, detail=None):
         }
 
 @require_scope([VIEW_TRIP])
-def handle_get_created_trips(event, token_data):
+def handle_get_created_trips(event):
     """
     Retrieves trips with dynamic filtering, using the user's claims for authorization.
     All error responses are standardized and SQL injection is prevented.
