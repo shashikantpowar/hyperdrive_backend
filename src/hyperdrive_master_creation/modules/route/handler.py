@@ -9,13 +9,14 @@ import traceback
 from utils.constants import (
 ROUTE_APPROVE, ROUTE_VIEW, ROUTE_WRITE,
 )
-from modules.auth.authentication import require_scope
+from modules.auth.authentication import require_scope_or_location
+from utils.helper import get_dc_cities_for_locations
 
 
 GOOGLE_MAPS_API_KEY = secrets.GOOGLE_MAPS_API_KEY
 
 
-@require_scope([ROUTE_WRITE], module="route creations")
+@require_scope_or_location([ROUTE_WRITE], module="Route Management")
 def create_route(**kwargs):
     """
     Expected body (JSON):
@@ -106,7 +107,7 @@ def create_route(**kwargs):
 
         return error_response(status_code=500, error="Something went wrong while creating the route.")
 
-@require_scope([ROUTE_VIEW, ROUTE_WRITE],module="route listings")
+@require_scope_or_location([ROUTE_VIEW, ROUTE_WRITE],module="Route Management")
 def list_routes(**kwargs):
     """
     List all routes with filters, pagination, and sorting.
@@ -129,8 +130,12 @@ def list_routes(**kwargs):
     offset = int(params.get("page", 1))
     search = params.get("search", "")
     user_id = kwargs.get("token_data").get("employee_id")
+    allowed_locations = kwargs.get("_allowed_locations")
     try:
         with session_scope() as s:
+            dc_city_list_payload = get_dc_cities_for_locations(s, allowed_locations)
+            if dc_city_list_payload:
+                params["dc_city_list"] = dc_city_list_payload
             svc = RouteService(s, user_id)
             res, msg, status_code = svc.list(params, limit, offset, search)
             return success_response(status_code=status_code, msg=msg, result=res)
@@ -140,7 +145,7 @@ def list_routes(**kwargs):
         return error_response(status_code=500, error="Failed to fetch route list")
 
 
-@require_scope([ROUTE_WRITE], module="route updates")
+@require_scope_or_location([ROUTE_WRITE], module="Route Management")
 def update_route(**kwargs):
     token_data = kwargs.get("token_data")
     payload = kwargs.get("payload")
@@ -281,7 +286,7 @@ def _get_or_fetch_distance(s, from_loc: int, to_loc: int) -> tuple[float, int]:
     return distance_km, duration_min
 
 
-@require_scope([ROUTE_WRITE], module="route creation")
+@require_scope_or_location([ROUTE_WRITE], module="Route Management")
 def calculate_route_estimates(**kwargs):
     """
     Body:

@@ -165,6 +165,7 @@ class RouteService:
         dest_loc = params.get("destination")
         frequency = params.get("frequency")
         stop_id = params.get("stop")
+        dc_city_list = params.get("dc_city_list")
 
         sort_by = params.get("sort_by")
         sort_order = params.get("sort_order")
@@ -173,6 +174,12 @@ class RouteService:
             order_sql = f"{camel_to_snake_case(sort_by)} {sort_order}"
         else:
             order_sql = "created_at desc"
+
+        
+
+        if dc_city_list:
+            where.append("dc_city IN :dc_city_list")
+            params["dc_city_list"] = tuple(dc_city_list)
 
         # --- Filters ---
         # if contract_id:

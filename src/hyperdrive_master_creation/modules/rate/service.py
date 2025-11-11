@@ -443,6 +443,11 @@ class RateService:
         where = ["rm.approval_status = 'approved' "]
         query_params = {}
         join_sql = ""
+        dc_city_list = params.get("dc_city_list")
+        
+        if dc_city_list:
+            where.append("dc_city IN :dc_city_list")
+            query_params["dc_city_list"] = tuple(dc_city_list)
 
         if vendor_id := params.get("vendor_id"):
             join_sql += f"""

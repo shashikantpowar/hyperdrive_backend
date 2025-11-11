@@ -5,11 +5,11 @@ import traceback
 from utils.constants import (
 RATE_APPROVE, RATE_VIEW, RATE_WRITE
 )
-from modules.auth.authentication import require_scope
+from modules.auth.authentication import require_scope_or_location
+from utils.helper import get_dc_cities_for_locations
 
 
-
-@require_scope([RATE_WRITE], module="rate creations")
+@require_scope_or_location([RATE_WRITE], module="Rate Management")
 def create_rate(**kwargs):
     """
     Expected body (JSON):
@@ -45,7 +45,7 @@ def create_rate(**kwargs):
         print("🐍 rate/handler.py | create_rate:", e)
         return error_response(status_code=500, error="Unexpected error while creating rate.")
 
-@require_scope([RATE_WRITE], module="rate updates")
+@require_scope_or_location([RATE_WRITE], module="Rate Management")
 def update_rate(**kwargs):
     """
     Update a rate — validates range, overlap, and creates approval request.
@@ -74,7 +74,7 @@ def update_rate(**kwargs):
         print("🐍 rate/handler.py | update_rate:", e)
         return error_response(status_code=500, error="Unexpected error while updating rate.")
 
-@require_scope([RATE_VIEW, RATE_WRITE],module="rate listings")
+@require_scope_or_location([RATE_VIEW, RATE_WRITE],module="Rate Management")
 def list_rates(**kwargs):
     """
     Query Params:
@@ -93,8 +93,14 @@ def list_rates(**kwargs):
     offset = int(params.get("page", 1))
     search = params.get("search", "")
     user_id = kwargs.get('token_data').get("employee_id")
+    allowed_locations = kwargs.get("_allowed_locations")
+
     try:
         with session_scope() as s:
+            dc_city_list_payload = get_dc_cities_for_locations(s, allowed_locations)
+            if dc_city_list_payload:
+                params["dc_city_list"] = dc_city_list_payload
+
             svc = RateService(s, user_id)
             res, msg, status_code = svc.list(params, limit, offset, search)
             return success_response(status_code=status_code, msg=msg, result=res)

@@ -10,7 +10,8 @@ from app_config.secrets import secrets
 import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
-
+from sqlalchemy import text
+from app_config.secrets import secrets
 
 def camel_to_snake_case(text: str):
     """
@@ -342,3 +343,32 @@ def compute_diff_dict(existing_row: dict, payload: dict) -> dict:
         if str(old_val).strip() != str(new_val).strip():
             diff[key] = {"old": old_val, "new": new_val}
     return diff
+
+
+
+
+def get_dc_cities_for_locations(session, allowed_locations):
+    """
+    Fetch distinct dc_city names from master.loc for the given allowed location IDs.
+
+    Args:
+        session: SQLAlchemy session object
+        allowed_locations: list[str] of location codes or IDs
+
+    Returns:
+        list[str]: Unique list of dc_city names corresponding to those locations
+    """
+    if not allowed_locations:
+        return []
+
+    # Ensure we always pass a tuple for SQL parameter binding
+    allowed_tuple = tuple(allowed_locations)
+
+    sql = text(f"""
+        SELECT DISTINCT dc_city
+        FROM {secrets.MASTER_SCHEMA}.loc
+        WHERE loc IN :allowed_locations
+    """)
+
+    rows = session.execute(sql, {"allowed_locations": allowed_tuple}).mappings().all()
+    return [r["dc_city"] for r in rows if r["dc_city"]]

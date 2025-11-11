@@ -760,9 +760,16 @@ class ApprovalService:
         user_id = params.get("user_id")
         where = ["status != 'approved'"]
         qparams: Dict[str, Any] = {}
+
         if params.get("user_filter"):
             where.append("requester_id = :user_id")
             qparams["user_id"] = user_id
+
+        entity_types = params.get("entity_types") 
+        if entity_types:
+            where.append("entity_type IN :entity_types")
+            qparams["entity_types"] = tuple(sorted(entity_types))        
+        
         if params.get("entity_type"):
             where.append("entity_type = :entity_type")
             qparams["entity_type"] = params.get("entity_type")

@@ -134,6 +134,11 @@ class ContractService:
         
         sort_by = params.get("sort_by")
         sort_order = params.get("sort_order")
+        dc_city_list = params.get("dc_city_list")
+
+        if dc_city_list:
+            where.append("dc_city IN :dc_city_list")
+            params["dc_city_list"] = tuple(dc_city_list)
 
         if (sort_by and not sort_order) or (sort_order and not sort_by):
             raise
