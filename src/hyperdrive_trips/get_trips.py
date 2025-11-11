@@ -15,7 +15,7 @@ from utils.constants import (
     WRITE_ROUTE, VIEW_ROUTE,
     APPROVE_CONTRACT, APPROVE_RATE, APPROVE_ROUTE, APPROVE_VEHICLE, APPROVE_TRIP, VIEW_TRIP, WRITE_TRIP
 )
-from auth import require_scope, require_scope_for_any_location
+from auth import require_scope, require_scope_for_any_location, is_user_authorized_for_trip
 
 ALL_ENTITY_SCOPES = [
     VIEW_CONTRACT, VIEW_VEHICLE, VIEW_ROUTE, VIEW_RATE,
@@ -251,6 +251,7 @@ def handle_get_created_trips(event, token_data):
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
 
 
+@require_scope([VIEW_TRIP])
 def get_available_vehicles(event):
     """
     Retrieves a list of all available vehicles. If a tripId is provided,
@@ -355,6 +356,7 @@ def get_available_vehicles(event):
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
 
 
+@require_scope([VIEW_TRIP])
 def get_vehicle_details(event):
     """
     Retrieves the details of a single vehicle in a specific, formatted response.
@@ -423,6 +425,7 @@ def get_vehicle_details(event):
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
 
 
+@require_scope([VIEW_TRIP])
 def get_trip_route(event):
     """
     Retrieves route data and returns pre-signed download URLs for photos.
@@ -770,6 +773,7 @@ def assign_vehicle(event, token_data=None, _allowed_locations=None):
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
 
 
+@require_scope_for_any_location(WRITE_TRIP)
 def mark_non_ops_trip(event):
     """
     Marks non-operations for a trip based on the provided payload.
@@ -824,7 +828,8 @@ def mark_non_ops_trip(event):
     except Exception as e:
         logger.error(f"Error marking non-ops for trip: {str(e)}")
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
-    
+
+@require_scope([VIEW_TRIP])
 def get_route_details(event):
     """
     Retrieves the details of a route in a specific, formatted response.
@@ -888,6 +893,7 @@ def get_route_details(event):
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
 
 
+@require_scope([VIEW_TRIP])
 def get_rate_details(event):
     """
     Retrieves the details of a rate in a specific, formatted response.
@@ -952,6 +958,7 @@ def get_rate_details(event):
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
 
 
+@require_scope([VIEW_TRIP])
 def get_trip_vehicle_details(event):
     """
     Retrieves the details of a single vehicle assigned to a trip in a specific, formatted response.
@@ -1021,7 +1028,8 @@ def get_trip_vehicle_details(event):
     except Exception as e:
         logger.error(f"Error retrieving vehicle details for trip_id {trip_id}: {str(e)}")
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
-    
+
+@require_scope([VIEW_TRIP])
 def trip_progress_details(event):
     """
     Retrieves the in-transit details of a trip.
@@ -1121,6 +1129,7 @@ def trip_progress_details(event):
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
     
 
+@require_scope_for_any_location(WRITE_TRIP)
 def propose_updated_distance(event):
     """
     Commits and returns an updated distance for a trip.
@@ -1197,6 +1206,7 @@ def propose_updated_distance(event):
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
 
 
+@require_scope_for_any_location(WRITE_TRIP)
 def update_trip_track(event):
     """
     Marks trip status at a specific stop in a secure and robust manner.
@@ -1289,7 +1299,8 @@ def update_trip_track(event):
     except Exception as e:
         logger.error(f"Error updating trip status: {str(e)}", exc_info=True)
         return _error_response("Failed to update trip status", 500, detail=str(e))
-    
+
+@require_scope_for_any_location(WRITE_TRIP)
 def update_trip_status(event):
     """
     Updates the status of a trip in a secure manner.
@@ -1348,28 +1359,12 @@ def end_trip(event, token_data=None, _allowed_locations=None):
             return _error_response("Failed", 400, detail="tripId is required.")
 
         status = 'Ended'
-        if _allowed_locations is not None:
-            # This query now correctly checks if the trip contains any stops
-            # that match the user's list of allowed locations.
-            auth_sql = text(f"""
-                SELECT 1
-                FROM {HYPERDRIVE_SCHEMA}.trip t
-                JOIN {HYPERDRIVE_SCHEMA}.store_sequence_mast ssm ON t.route_id = ssm.route_id
-                WHERE t.trip_id = :trip_id
-                AND ssm.loc = ANY(:allowed_locations)
-            """)
-
-            with postgres_c.begin() as connection:
-                # Pass the Python list directly; ANY() knows how to handle it.
-                auth_result = connection.execute(
-                    auth_sql,
-                    {'trip_id': trip_id, 'allowed_locations': _allowed_locations}
-                ).fetchone()
-
-                if not auth_result:
-                    return _error_response("Forbidden: You do not have permission to modify this trip.", 403)
 
         with postgres_c.begin() as connection:
+            # --- 1. CALL THE NEW AUTH UTILITY ---
+            if not is_user_authorized_for_trip(connection, trip_id, _allowed_locations):
+                return _error_response("Forbidden: You do not have permission to modify this trip.", 403)
+            # --- End Auth Check ---
 
             # --- Check for incomplete stops BEFORE ending the trip ---
             incomplete_stops_sql = text(f"""

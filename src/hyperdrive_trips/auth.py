@@ -2,6 +2,8 @@ from more_sso import validate_token,JWTValidationError
 from functools import wraps
 from typing import Dict, List, Optional, Tuple, Set
 import logging
+from sqlalchemy import text
+from config import *
 
 
 # Setup logger
@@ -143,25 +145,32 @@ def require_scope_for_any_location(scope: str):
     return deco
 
 
-# def require_scope(required_scopes):
-#     """
-#     Decorator to enforce that the user has at least one of the required scopes.
-#     Example: @require_scope(["write_contract", "approve_contract"])
-#     """
-#     def decorator(func):
-#         @wraps(func)
-#         def wrapper(*args, **kwargs):
-#             token_data = kwargs.get("token_data")
-#             print("🐍 File: auth/authentication.py | Line: 23 | wrapper ~ token_data",token_data)
-#             if not token_data or "permissions" not in token_data or "resources" not in token_data.get("permissions"):
-#                 return error_response(401, msg="Unauthorized - no token or scopes found")
+def is_user_authorized_for_trip(connection, trip_id: int, allowed_locations: list) -> bool:
+    """
+    Checks if a user has permission for a specific trip by matching
+    their allowed locations (which are store codes) against the trip's stops.
 
-#             user_scopes = token_data.get("permissions").get("resources")
-#             print("🐍 File: auth/authentication.py | Line: 35 | wrapper ~ user_scopes",user_scopes)
-#             if not any(scope in user_scopes for scope in required_scopes):
-#                 return error_response(403, msg=f"Access denied. Required: {required_scopes}")
+    If allowed_locations is None, the user is a global admin and access is granted.
+    """
+    # If _allowed_locations is None, the user is a global admin (from @require_scope_for_any_location)
+    if allowed_locations is None:
+        return True
 
-#             logger.info(f"User {token_data['user_id']} tried {func.__name__} with scopes {user_scopes}")
-#             return func(*args, **kwargs)
-#         return wrapper
-#     return decorator
+    # If they are a location-specific user, they must have at least one stop in common.
+    # SECURE: This query is parameterized and uses plain text.
+    auth_sql = text(f"""
+        SELECT 1
+        FROM {HYPERDRIVE_SCHEMA}.trip t
+        JOIN {HYPERDRIVE_SCHEMA}.store_sequence_mast ssm ON t.route_id = ssm.route_id
+        WHERE t.trip_id = :trip_id
+        AND ssm.loc = ANY(:allowed_locations)
+        LIMIT 1
+    """)
+
+    auth_result = connection.execute(
+        auth_sql,
+        {'trip_id': trip_id, 'allowed_locations': allowed_locations}
+    ).fetchone()
+
+    # Returns True if a matching record was found, False otherwise
+    return auth_result is not None
