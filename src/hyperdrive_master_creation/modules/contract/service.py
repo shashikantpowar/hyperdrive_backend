@@ -23,6 +23,7 @@ class ContractService:
 
     def create(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         payload["updated_by"] = str(self.owner_user_id)
+        payload["created_by"] = self.owner_user_id
         s3_file_name = payload.get("s3_file_name")
         source_bucket = secrets.HYPERDRIVE_BUCKET
         source_key = f"hyperdrive_uat/master/{s3_file_name}"
@@ -39,14 +40,14 @@ class ContractService:
             INSERT INTO {secrets.SCHEMA}.contract_mast
                 (vendor_id, contract_name, freight_method, contract_details,
                 effective_from, effective_to,
-                is_active, updated_by, dc_city)
+                is_active, updated_by, created_by, dc_city)
             VALUES
                 (:vendor_id, :contract_name, :freight_method, :contract_details,
                 :effective_from, :effective_to,
-                :is_active, :updated_by, :dc_city)
+                :is_active, :updated_by, :created_by, :dc_city)
             RETURNING contract_id, contract_name, vendor_id, freight_method, contract_details,
                     approval_date::varchar, effective_from::varchar, effective_to::varchar,
-                    is_active, dc_city, created_at::varchar, updated_at::varchar
+                    is_active, dc_city, created_at::varchar, updated_at::varchar, created_by
         """)
         
         try:
@@ -171,8 +172,8 @@ class ContractService:
         q = text(f"""
             SELECT contract_id, contract_name, vendor_id, sup_name as vendor_name, freight_method, contract_details,
                    approval_date::varchar, effective_from::varchar, effective_to::varchar,
-                   is_active, created_at::varchar, updated_at::varchar, doc_id, dc_city,
-                    CONCAT('{secrets.DOCUVERSE_DASHBOARD_URL}?docId=', cm.doc_id) AS docuverse_link,
+                   is_active, created_at::varchar, updated_at::varchar, doc_id, dc_city, cm.created_by,
+                    CONCAT('{secrets.DOCUVERSE_DASHBOARD_URL}&docId=', cm.doc_id) AS docuverse_link,
                     CASE 
                         WHEN EXISTS (
                             SELECT 1 

@@ -108,7 +108,8 @@ def contract_create(**kwargs):
         "effective_to": body.get("effective_to"),
         "contract_name": body.get("contract_name"),
         "dc_city": body.get("dc_city"),
-        "s3_file_name": s3_file_name
+        "s3_file_name": s3_file_name,
+        "created_by": user_id
     }
 
     if allowed is not None:
@@ -181,8 +182,10 @@ def contract_create(**kwargs):
 
         return success_response(status_code=status_code, msg=msg, result=res)
 
-@require_scope([CONTRACT_VIEW, CONTRACT_WRITE, CONTRACT_APPROVE],module="contract listings")
+# @require_scope_for_any_location(CONTRACT_VIEW)
+@require_scope([CONTRACT_VIEW, CONTRACT_WRITE],module="contract listings")
 def list_contracts(**kwargs):
+    allowed_locations = kwargs.get("_allowed_locations")
     params = (kwargs.get("params") or {})
     limit = params.get("pageSize", 10)
     offset = params.get("page", 0)

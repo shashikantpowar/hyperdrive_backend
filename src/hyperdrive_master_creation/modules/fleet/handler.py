@@ -145,7 +145,7 @@ def update_fleet(**kwargs):
         traceback.print_exc()
         return error_response(status_code=500, error="Something went wrong while updating the fleet.")
 
-@require_scope([VEHICLE_VIEW, VEHICLE_WRITE, VEHICLE_APPROVE], module="vehicle listing")
+@require_scope([VEHICLE_VIEW, VEHICLE_WRITE], module="vehicle listing")
 def list_fleet(**kwargs):
     """
     Query Params:

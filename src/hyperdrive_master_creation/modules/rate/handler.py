@@ -74,7 +74,7 @@ def update_rate(**kwargs):
         print("🐍 rate/handler.py | update_rate:", e)
         return error_response(status_code=500, error="Unexpected error while updating rate.")
 
-@require_scope([RATE_VIEW, RATE_WRITE, RATE_APPROVE],module="rate listings")
+@require_scope([RATE_VIEW, RATE_WRITE],module="rate listings")
 def list_rates(**kwargs):
     """
     Query Params:

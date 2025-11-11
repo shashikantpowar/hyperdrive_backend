@@ -786,9 +786,29 @@ class ApprovalService:
             qparams["freight_method"] = params.get("freight_method")
 
         if params.get("dc_city"):
-            where.append("""
-                LOWER(COALESCE(payload_json->>'dc_city', current_data_json->>'dc_city')) = LOWER(:dc_city)
-            """)
+            where.append(f"""
+                (
+                    (entity_type IN ('contract','rate')
+                     AND LOWER(COALESCE(payload_json->>'dc_city', current_data_json->>'dc_city')) = LOWER(:dc_city))
+                    OR
+                    (entity_type = 'route'
+                     AND EXISTS (
+                        SELECT 1
+                        FROM jsonb_array_elements(
+                            COALESCE(
+                                (payload_json->'stops'),
+                                (current_data_json->'stops')
+                            )
+                        ) AS stop
+                        JOIN {secrets.MASTER_SCHEMA}.loc l
+                          ON (l.loc::text = stop->>'loc')
+                        WHERE LOWER(l.dc_city) = LOWER(:dc_city)
+                     ))
+                )
+            """)            
+            # where.append("""
+            #     LOWER(COALESCE(payload_json->>'dc_city', current_data_json->>'dc_city')) = LOWER(:dc_city)
+            # """)
             qparams["dc_city"] = params.get("dc_city") or params.get("dcCity")
 
         if search:
@@ -892,7 +912,7 @@ class ApprovalService:
 
                 doc_id = updated.get("doc_id")
                 print("🐍 File: approval/service.py | Line: 862 | _get_contract_vendor_id_cached ~ doc_id",doc_id)                
-                record["docuverse_link"] = f"{secrets.DOCUVERSE_DASHBOARD_URL}?docId={doc_id}"  if doc_id else None
+                record["docuverse_link"] = f"{secrets.DOCUVERSE_DASHBOARD_URL}&docId={doc_id}"  if doc_id else None
                 cid = updated.get("contract_id")
                 if cid and not updated.get("contract_name"):
                     cname_row = self.c.execute(

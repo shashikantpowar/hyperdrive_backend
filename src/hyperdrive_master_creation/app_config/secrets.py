@@ -68,7 +68,7 @@ class Settings():
     # DOCUVERSE_API_URL = "https://gcathln3d4.execute-api.ap-south-1.amazonaws.com/uat/"
     DOCUVERSE_API_URL = "https://dev.internal.api.more.in/doc/"
     
-    DOCUVERSE_DASHBOARD_URL = "https://docuverse.more.in/documents/" if ENV == "PROD" else "https://docuverse.dev.more.in/documents/" 
+    DOCUVERSE_DASHBOARD_URL = "https://docuverse.more.in/documents/?filterUniversal=true" if ENV == "PROD" else "https://docuverse.dev.more.in/documents/?filterUniversal=true" 
     DOCUVERSE_API_KEY ="qs-RrWH5tJsmOw_X3a69I2nRTqQaBDceMR2YjiV8SVrm1md7d9MZUX7Bnenm0iMgRNgQRojp4X5FMa3XVTkNWzL-5Zw9Lgzyruq70W_UDIKY96k"
 
 secrets = Settings()

@@ -159,6 +159,7 @@ class FleetService:
         }
         """
         payload["updated_by"] = str(self.owner_user_id)
+        payload["created_by"] = str(self.owner_user_id)
         s3_file_name = payload.get("s3_file_name")
         vehicle_num = payload.get("vehicle_num")
 
@@ -254,19 +255,19 @@ class FleetService:
                 gps_provider, gps_device_number, is_gps_enabled, rc_doc_id,
                 vehicle_category_description, permit_number, permit_valid_upto,
                 pucc_upto, insurance_upto, maker_description, maker_model, vehicle_category,
-                manufac_year, updated_by)
+                manufac_year, updated_by, created_by)
             VALUES
                 (:vehicle_num, :vendor_id, :vehicle_type, :payload_wt, :payload_vol,
                 :length_ft, :width_ft, :height_ft, :volume_cft, :km_type,
                 :gps_provider, :gps_device_number, :is_gps_enabled, :rc_doc_id,
                 :vehicle_category_description, :permit_number, :permit_valid_upto,
                 :pucc_upto, :insurance_upto, :maker_description, :maker_model, :vehicle_category,
-                :manufac_year, :updated_by)
+                :manufac_year, :updated_by, :created_by)
             RETURNING fleet_id, vehicle_num, vendor_id, vehicle_type, payload_wt::float, payload_vol::float,
                     vehicle_category_description, maker_description, maker_model,
                     permit_number, permit_valid_upto::varchar, pucc_upto::varchar,
                     insurance_upto::varchar, vehicle_category, is_gps_enabled,
-                    rc_doc_id, created_at::varchar, manufac_year, updated_at::varchar
+                    rc_doc_id, created_at::varchar, manufac_year, updated_at::varchar, created_by
         """)
 
         params = {
@@ -547,7 +548,8 @@ class FleetService:
                 fm.reg_date::varchar,
                 fm.created_at::varchar,
                 fm.updated_at::varchar,
-                CONCAT('{secrets.DOCUVERSE_DASHBOARD_URL}?docId=', fm.rc_doc_id) AS docuverse_link,
+                fm.created_by,
+                CONCAT('{secrets.DOCUVERSE_DASHBOARD_URL}&docId=', fm.rc_doc_id) AS docuverse_link,
                 -- Enrichment fields from vehicle_attributes
                 (va.vehicle_details::jsonb -> 'data' ->> 'rc_status') AS rc_status,
                 (va.vehicle_details::jsonb -> 'data' ->> 'vehicle_gross_weight')::float AS vehicle_gross_weight,

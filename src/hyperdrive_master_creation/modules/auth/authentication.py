@@ -16,10 +16,6 @@ def is_authorized(access_token:str)->str:
     except JWTValidationError as e:
         return None
 
-
-# def _norm_scopes(scopes) -> Set[str]:
-#     return set(map(lambda s: str(s).lower(), scopes or []))
-
 def _resolve_scope_access_from_token(perm: dict, scope: str) -> Tuple[bool, Optional[List[str]]]:
     """
     Returns (is_global, allowed_locations)
@@ -27,7 +23,8 @@ def _resolve_scope_access_from_token(perm: dict, scope: str) -> Tuple[bool, Opti
       - allowed_locations = list of locations where the scope is allowed (if not global)
       - if neither global nor any locations -> (False, [])
     """
-    scope = scope.lower()
+    # scope = scope.lower()
+    scope = _canon_scope(scope)
     if not perm:
         return (False, [])
 
@@ -36,11 +33,14 @@ def _resolve_scope_access_from_token(perm: dict, scope: str) -> Tuple[bool, Opti
         return (True, None)
 
     resources = _norm_scopes(perm.get("resources"))
+    print("🐍 File: auth/authentication.py | Line: 39 | _resolve_scope_access_from_token ~ resources",resources)
     # global_scopes = _norm_scopes(perm.get("globalScopes"))
     location_permissions: Dict[str, List[str]] = (perm.get("locationPermissions") or {})
+    print("🐍 File: auth/authentication.py | Line: 41 | _resolve_scope_access_from_token ~ location_permissions",location_permissions)
 
     # 2) Global scope via resources/globalScopes
     if scope in resources:
+        print("222")
         return (True, None)
 
     # 3) Wildcard per-location scope
@@ -50,20 +50,14 @@ def _resolve_scope_access_from_token(perm: dict, scope: str) -> Tuple[bool, Opti
     # 4) Gather locations that include this scope
     allowed = []
     for loc, scopes in location_permissions.items():
+        print("🐍 File: auth/authentication.py | Line: 54 | _resolve_scope_access_from_token ~ scopes",scopes)
+        print("🐍 File: auth/authentication.py | Line: 54 | _resolve_scope_access_from_token ~ loc",loc)
         if loc == "*":
             continue
         if scope in _norm_scopes(scopes):
             allowed.append(str(loc))
 
     return (False, allowed)
-
-# def _flatten_scopes(items):
-#     for x in (items if isinstance(items, (list, tuple, set)) else [items]):
-#         if isinstance(x, (list, tuple, set)):
-#             for y in _flatten_scopes(x):
-#                 yield y
-#         else:
-#             yield x
 
 from functools import wraps
 
@@ -90,10 +84,32 @@ def _flatten_scopes(scopes):
         return out
     return [scopes]
 
+def _canon_scope(s: str) -> str:
+    """
+    Canonical form is <resource>_<verb>, e.g. contract_view.
+    Accepts alt forms like view_contract/write_contract and normalizes them.
+    """
+    s = (s or "").strip().lower()
+    if "_" not in s:
+        return s
+    a, b = s.split("_", 1)
+    verbs = {"view", "write", "approve", "create", "delete"}
+    if a in verbs:
+        # view_contract -> contract_view
+        return f"{b}_{a}"
+    return s  # already resource_verb
+
 def _norm_scopes(scopes):
-    return {str(s).strip().lower() for s in _flatten_scopes(scopes) if s is not None}
+    return {
+        _canon_scope(str(s).strip().lower())
+        for s in _flatten_scopes(scopes)
+        if s is not None
+    }
+# def _norm_scopes(scopes):
+#     return {str(s).strip().lower() for s in _flatten_scopes(scopes) if s is not None}
 
 def require_scope(required_scopes, module=""):
+    print("🐍 File: auth/authentication.py | Line: 97 | undefined ~ required_scopes",required_scopes)
     """
     Pass if user has ANY of the required scopes globally:
       - permissions.allAccess == True
@@ -101,12 +117,14 @@ def require_scope(required_scopes, module=""):
       - OR any(required ∩ permissions.globalScopes)  (optional key)
     """
     req = _norm_scopes(required_scopes)
+    print("🐍 File: auth/authentication.py | Line: 104 | require_scope ~ req",req)
 
     def deco(fn):
         @wraps(fn)
         def wrap(*args, **kwargs):
             token = kwargs.get("token_data") or {}
             perm  = token.get("permissions") or {}
+            print("🐍 File: auth/authentication.py | Line: 112 | wrap ~ perm",perm)
 
             # 1) superuser / all access
             if _as_bool(perm.get("allAccess")):
@@ -114,7 +132,9 @@ def require_scope(required_scopes, module=""):
 
             # 2) global (non-location) scopes
             resources = _norm_scopes(perm.get("resources"))
+            print("🐍 File: auth/authentication.py | Line: 120 | wrap ~ resources",resources)
             global_sc = _norm_scopes(perm.get("globalScopes"))
+            print("🐍 File: auth/authentication.py | Line: 122 | wrap ~ global_sc",global_sc)
 
             has_required = bool(req & resources) or bool(req & global_sc)
             if has_required:
@@ -128,74 +148,82 @@ def require_scope(required_scopes, module=""):
         return wrap
     return deco
 
-# def require_scope(required_scopes):
-#     print("🐍 File: auth/authentication.py | Line: 61 | undefined ~ required_scopes",required_scopes)
-#     """
-#     Pass if user has ANY of the required scopes globally:
-#       - permissions.allAccess == True
-#       - OR scope in permissions.resources
-#       - OR scope in permissions.globalScopes (optional key)
-#     No location logic here.
-#     """
-#     req = {str(s).lower() for s in _flatten_scopes(required_scopes)}
-#     print("🐍 File: auth/authentication.py | Line: 78 | require_scope ~ req",req)
-
-#     def deco(fn):
-#         @wraps(fn)
-#         def wrap(*args, **kwargs):
-#             token = kwargs.get("token_data") or {}
-#             perm = token.get("permissions") or {}
-#             print("🐍 File: auth/authentication.py | Line: 84 | wrap ~ perm",perm)
-
-#             # 1) Superuser
-#             if perm.get("allAccess") is True:
-#                 return fn(*args, **kwargs)
-
-#             # 2) Global scopes
-#             resources = _norm_scopes(perm.get("resources"))
-#             print("🐍 File: auth/authentication.py | Line: 92 | wrap ~ resources",resources)
-#             globalsc = _norm_scopes(perm.get("globalScopes"))
-#             print("🐍 File: auth/authentication.py | Line: 92 | wrap ~ globalsc",globalsc)
-
-#             if req and resources or req and globalsc:
-#                 return fn(*args, **kwargs)
-
-#             return error_response(
-#                 status_code=403,
-#                 error=f"Forbidden: need one of {sorted(req)}"
-#             )
-#         return wrap
-#     return deco
-
-def require_scope_for_any_location(scope: str):
-    """
-    If token grants the scope globally => allow.
-    Else, compute list of allowed locations for this scope and inject into kwargs["_allowed_locations"].
-    If none => 403.
-    """
-    scope = scope.lower()
+def require_scope_for_any_location(scope: str, *, prefer_locations: bool = False):
+    scope = _canon_scope(scope)
 
     def deco(fn):
         @wraps(fn)
         def wrap(*args, **kwargs):
             token_data = kwargs.get("token_data") or {}
             perm = (token_data.get("permissions") or {})
+
             is_global, allowed_locations = _resolve_scope_access_from_token(perm, scope)
 
-            if is_global:
-                kwargs.setdefault("_allowed_locations", None) 
-                return fn(*args, **kwargs)
+            # Compute location-based list regardless, so caller can use it if needed
+            # (only if not provided by _resolve..)
+            if allowed_locations is None:
+                loc_perms = perm.get("locationPermissions") or {}
+                # collect locations where canonicalized scopes include this scope
+                collected = []
+                for loc, scopes in loc_perms.items():
+                    if loc == "*":
+                        continue
+                    if scope in _norm_scopes(scopes):
+                        collected.append(str(loc))
+                allowed_locations = collected
 
-            if not allowed_locations:
+            # Inject both flags
+            kwargs["_is_global"] = bool(is_global)
+            kwargs["_allowed_locations"] = allowed_locations  # [] if none
+
+            # If you want to force location behavior (even when global),
+            # require at least one allowed location when prefer_locations=True.
+            if prefer_locations and not allowed_locations:
                 return error_response(
                     status_code=403,
                     error=f"Forbidden: missing '{scope}' permission for any location."
                 )
 
-            kwargs.setdefault("_allowed_locations", allowed_locations)
-            return fn(*args, **kwargs)
+            # Access is allowed if global OR we have some allowed locations
+            if is_global or allowed_locations:
+                return fn(*args, **kwargs)
+
+            return error_response(
+                status_code=403,
+                error=f"Forbidden: missing '{scope}' permission."
+            )
         return wrap
     return deco
+
+# def require_scope_for_any_location(scope: str):
+#     """
+#     If token grants the scope globally => allow.
+#     Else, compute list of allowed locations for this scope and inject into kwargs["_allowed_locations"].
+#     If none => 403.
+#     """
+#     scope = scope.lower()
+
+#     def deco(fn):
+#         @wraps(fn)
+#         def wrap(*args, **kwargs):
+#             token_data = kwargs.get("token_data") or {}
+#             perm = (token_data.get("permissions") or {})
+#             is_global, allowed_locations = _resolve_scope_access_from_token(perm, scope)
+
+#             if is_global:
+#                 kwargs.setdefault("_allowed_locations", None) 
+#                 return fn(*args, **kwargs)
+
+#             if not allowed_locations:
+#                 return error_response(
+#                     status_code=403,
+#                     error=f"Forbidden: missing '{scope}' permission for any location."
+#                 )
+
+#             kwargs.setdefault("_allowed_locations", allowed_locations)
+#             return fn(*args, **kwargs)
+#         return wrap
+#     return deco
 
 
 # def require_scope(required_scopes):

@@ -65,13 +65,13 @@ def lists(**kwargs):
     permissions = token.get("permissions")
     all_access = permissions.get("allAccess")
     user_filter = False
-    if not all_access:
-        resources = permissions.get("resources")
-        entity_types = []
-        for scope in resources:
-            entity_types.append(APPROVAL_MAPPINGS.get(scope))
-    if all(e is None for e in entity_types):
-        user_filter = True
+    # if not all_access:
+    #     resources = permissions.get("resources")
+    #     entity_types = []
+    #     for scope in resources:
+    #         entity_types.append(APPROVAL_MAPPINGS.get(scope))
+    # if all(e is None for e in entity_types):
+    #     user_filter = True
     try:
         limit  = int(params.get("pageSize", 10)) or 10
     except Exception:
@@ -92,6 +92,9 @@ def lists(**kwargs):
     vendor_id        = params.get("vendor_id")
     freight_method   = (params.get("freight_method") or "").strip() or None
     dc_city          = (params.get("dc_city") or "").strip() or None
+
+    # if entity_type not in entity_types and not user_filter:
+    #     return success_response(status_code=200, msg="", result=[])
 
     try:
         with session_scope() as s:
