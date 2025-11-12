@@ -49,19 +49,23 @@ class RouteService:
                 r.effective_to::date   AS eff_to
             FROM {secrets.SCHEMA}.store_sequence_mast s
             JOIN {secrets.SCHEMA}.route_mast r ON r.route_id = s.route_id
+            AND NOT (:eff_to < r.effective_from OR :eff_from > r.effective_to)
             GROUP BY s.route_id, r.effective_from, r.effective_to
         """)
-        existing_routes = self.c.execute(existing_routes_sql).mappings().all()
+        existing_routes = self.c.execute(existing_routes_sql,{"eff_from": eff_from, "eff_to": eff_to}).mappings().all()
 
         for r in existing_routes:
             existing_stores = set(r["store_seq"] or [])
             if not existing_stores:
                 continue
+            
+            overlap = not (eff_to < r["eff_from"] or eff_from > r["eff_to"])
+            same_or_subset = new_store_set.issubset(existing_stores) or new_store_set == existing_stores
 
-            same_window = (eff_from == r["eff_from"]) and (eff_to == r["eff_to"])
-
-            print("🐍 File: route/service.py | Line: 61 | create ~ same_window",same_window)
-            if same_window and (new_store_set.issubset(existing_stores) or new_store_set == existing_stores):
+            # same_window = (eff_from == r["eff_from"]) and (eff_to == r["eff_to"])
+            # print("🐍 File: route/service.py | Line: 61 | create ~ same_window",same_window)
+            if overlap and same_or_subset:
+                print("⚠️ Overlapping route found:", r["route_id"])
                 raise RouteAlreadyExist
             # if new_stores.issubset(existing_stores) or new_stores == existing_stores:
             #     raise RouteAlreadyExist
@@ -174,7 +178,8 @@ class RouteService:
             order_sql = f"{camel_to_snake_case(sort_by)} {sort_order}"
         else:
             order_sql = "created_at desc"
-
+        route_filter_cte = ""
+        route_filter_join = ""
         if dc_city_list:
             city_filter_clause = ""
             query_params_city = {}

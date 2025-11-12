@@ -51,28 +51,28 @@ def create_route(**kwargs):
             )
 
         with session_scope() as s:
-            overlap_query = text(f"""
-                SELECT route_id, route_name, effective_from, effective_to
-                FROM {secrets.SCHEMA}.route_mast
-                WHERE is_active = TRUE
-                AND (
-                    (:start_date, :end_date) OVERLAPS (effective_from, effective_to)
-                )
-                LIMIT 1
-            """)
+            # overlap_query = text(f"""
+            #     SELECT route_id, route_name, effective_from, effective_to
+            #     FROM {secrets.SCHEMA}.route_mast
+            #     WHERE is_active = TRUE
+            #     AND (
+            #         (:start_date, :end_date) OVERLAPS (effective_from, effective_to)
+            #     )
+            #     LIMIT 1
+            # """)
 
-            existing_route = s.execute(overlap_query, {
-                "start_date": start_date,
-                "end_date": end_date
-            }).mappings().first()
+            # existing_route = s.execute(overlap_query, {
+            #     "start_date": start_date,
+            #     "end_date": end_date
+            # }).mappings().first()
 
-            if existing_route:
-                existing = {k: v for k, v in existing_route.items()}
-                return error_response(
-                    status_code=409,
-                    error="Active route already exists for overlapping effective date range.",
-                    # details=existing
-                )
+            # if existing_route:
+            #     existing = {k: v for k, v in existing_route.items()}
+            #     return error_response(
+            #         status_code=409,
+            #         error="Active route already exists for overlapping effective date range.",
+            #         # details=existing
+            #     )
 
             service = RouteService(s, user_id)
             res, status_code = service.create(payload)

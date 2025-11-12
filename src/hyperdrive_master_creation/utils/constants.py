@@ -27,7 +27,7 @@ VEHICLE_VIEW        =   "veh_view"
 ROUTE_VIEW          =   "route_view"
 RATE_VIEW           =   "rate_write"
 
-CONTRACT_APPROVE    =   "contarct_approve"
+CONTRACT_APPROVE    =   "contract_approve"
 VEHICLE_APPROVE     =   "veh_approve"
 ROUTE_APPROVE       =   "route_approve"
 RATE_APPROVE        =   "rate_approve"

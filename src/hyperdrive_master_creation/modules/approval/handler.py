@@ -22,7 +22,7 @@ APPROVAL_SCOPE_TO_ENTITY = {
     "contract_approve": "contract",
     "rate_approve": "rate",
     "route_approve": "route",
-    "fleet_approve": "fleet",
+    "veh_approve": "fleet",
 }
 
 
@@ -98,13 +98,7 @@ def lists(**kwargs):
     permissions = token.get("permissions")
     all_access = permissions.get("allAccess")
     user_filter = False
-    # if not all_access:
-    #     resources = permissions.get("resources")
-    #     entity_types = []
-    #     for scope in resources:
-    #         entity_types.append(APPROVAL_MAPPINGS.get(scope))
-    # if all(e is None for e in entity_types):
-    #     user_filter = True
+
     try:
         limit  = int(params.get("pageSize", 10)) or 10
     except Exception:
