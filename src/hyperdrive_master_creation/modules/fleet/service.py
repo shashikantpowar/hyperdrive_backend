@@ -159,7 +159,7 @@ class FleetService:
         }
         """
         payload["updated_by"] = str(self.owner_user_id)
-        payload["created_by"] = str(self.owner_user_id)
+        payload["created_by"] = self.owner_user_id
         s3_file_name = payload.get("s3_file_name")
         vehicle_num = payload.get("vehicle_num")
 
@@ -294,7 +294,8 @@ class FleetService:
             "maker_model": payload.get("maker_model"),
             "vehicle_category": payload.get("vehicle_category"),
             "updated_by": payload["updated_by"],
-            "manufac_year": payload.get("manufac_year")
+            "manufac_year": payload.get("manufac_year"),
+            "created_by": payload.get("created_by")
         }
 
         try:

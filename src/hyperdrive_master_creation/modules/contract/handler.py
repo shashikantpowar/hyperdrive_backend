@@ -185,8 +185,6 @@ def contract_create(**kwargs):
 # @require_scope_for_any_location(CONTRACT_VIEW)
 @require_scope_or_location([CONTRACT_VIEW, CONTRACT_WRITE],module="Contract Management")
 def list_contracts(**kwargs):
-    
-    print("🐍 File: contract/handler.py | Line: 189 | list_contracts ~ allowed_locations",allowed_locations)
     params = (kwargs.get("params") or {})
     limit = params.get("pageSize", 10)
     offset = params.get("page", 0)
