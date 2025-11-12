@@ -175,11 +175,25 @@ class RouteService:
         else:
             order_sql = "created_at desc"
 
-        
-
         if dc_city_list:
-            where.append("dc_city IN :dc_city_list")
-            params["dc_city_list"] = tuple(dc_city_list)
+            city_filter_clause = ""
+            query_params_city = {}
+
+            if dc_city_list:
+                city_filter_clause = "ml.dc_city IN :dc_city_list"
+                query_params_city["dc_city_list"] = tuple(dc_city_list)
+
+            # Build CTE of matching routes
+            route_filter_cte = f"""
+                WITH city_routes AS (
+                    SELECT DISTINCT ssm.route_id
+                    FROM {secrets.SCHEMA}.store_sequence_mast ssm
+                    JOIN master.loc ml ON ml.loc = ssm.loc
+                    WHERE {city_filter_clause}
+                )
+            """
+            route_filter_join = "JOIN city_routes cr ON cr.route_id = rm.route_id"
+            query_params.update(query_params_city)
 
         # --- Filters ---
         # if contract_id:
@@ -292,6 +306,7 @@ class RouteService:
         outer_order = order_sql or "created_at desc"
 
         q = text(f"""
+            {route_filter_cte}
             SELECT * FROM (
                 SELECT DISTINCT ON (rm.route_id)
                     rm.route_id, rm.route_name, est_km, toll_cost::float, frequency,
@@ -308,6 +323,7 @@ class RouteService:
                         ELSE COALESCE(rm.approval_status, 'approved')
                     END AS approval_status                    
                 FROM {secrets.SCHEMA}.route_mast rm
+                {route_filter_join}
                 {join_sql}
                 WHERE {where_sql}
                 ORDER BY {inner_order}
@@ -317,8 +333,10 @@ class RouteService:
         """)
 
         c = text(f"""
+            {route_filter_cte}
             SELECT COUNT(DISTINCT rm.route_id) AS c
             FROM {secrets.SCHEMA}.route_mast rm
+            {route_filter_join}
             {join_sql}
             WHERE {where_sql}
         """)

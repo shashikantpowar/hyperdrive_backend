@@ -809,7 +809,7 @@ class ApprovalService:
                         ) AS stop
                         JOIN {secrets.MASTER_SCHEMA}.loc l
                           ON (l.loc::text = stop->>'loc')
-                        WHERE LOWER(l.dc_city) = LOWER(:dc_city)
+                        WHERE l.loc = :dc_city
                      ))
                 )
             """)            
@@ -1071,7 +1071,16 @@ class ApprovalService:
                 record["fleet_id"] = eid
                 record["vehicle_num"] = updated.get("vehicle_num") or original.get("vehicle_num")
                 vendor_id_for_name = updated.get("vendor_id") or original.get("vendor_id")
-
+                vehicle_details = self.c.execute(
+                    text(f"""Select vehicle_details FROM {secrets.SCHEMA}.vehicle_attributes va 
+                         WHERE va.vehicle_number = :vehicle_num"""),
+                    {"vehicle_num": record["vehicle_num"]}
+                ).mappings().first()
+                if vehicle_details:
+                    print("🐍 File: approval/service.py | Line: 1080 | _get_contract_vendor_id_cached ~ vehicle_details",vehicle_details.get("vehicle_details").get("data"))
+                    updated["vehicle_gross_weight"] = vehicle_details.get("vehicle_details").get("data").get("vehicle_gross_weight")
+                    updated["unladen_weight"] = vehicle_details.get("vehicle_details").get("data").get("unladen_weight")
+            
             if "contract_id" in record and not record.get("contract_name"):
                 cid = record["contract_id"]
                 cname_row = self.c.execute(
