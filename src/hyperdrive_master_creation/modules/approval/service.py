@@ -916,9 +916,8 @@ class ApprovalService:
                 self._enrich_names_in_blocks(original, updated)
                 original = self._enrich_route_geo_and_frequency(original)
                 updated = self._enrich_route_geo_and_frequency(updated)                
-
                 doc_id = updated.get("doc_id")
-                print("🐍 File: approval/service.py | Line: 862 | _get_contract_vendor_id_cached ~ doc_id",doc_id)                
+                updated["docuverse_link"] = f"{secrets.DOCUVERSE_DASHBOARD_URL}&docId={doc_id}"  if doc_id else None                
                 record["docuverse_link"] = f"{secrets.DOCUVERSE_DASHBOARD_URL}&docId={doc_id}"  if doc_id else None
                 cid = updated.get("contract_id")
                 if cid and not updated.get("contract_name"):
@@ -1005,6 +1004,8 @@ class ApprovalService:
                             record["freight_method"] = cname_row["freight_method"]                    
                     else:
                         record["contract_name"] = updated.get("contract_name") or original.get("contract_name")
+                    updated["freight_method"] = cname_row["freight_method"] 
+
                 rate_name = updated.get("name") or original.get("name")
                 if not rate_name:
                     rate_row = self.c.execute(
