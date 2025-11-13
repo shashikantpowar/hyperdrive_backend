@@ -1168,7 +1168,7 @@ def trip_progress_details(event):
     
 
 @require_scope_for_any_location(WRITE_TRIP)
-def propose_updated_distance(event):
+def propose_updated_distance(event, token_data=None, _allowed_locations=None):
     """
     Commits and returns an updated distance for a trip.
     The function is now secure, atomic, and logically correct.
@@ -1180,8 +1180,17 @@ def propose_updated_distance(event):
         updated_km = payload.get('updatedKm')
         reason = payload.get('reason')
 
+        # Extract user ID from token data
+        user_id = token_data.get('employee_id') if token_data else 'unknown'
+
         with postgres_c.begin() as connection:
-            # 1. Perform SELECT to get the current trip details
+            # 1. Authorization check
+            if not is_user_authorized_for_trip(connection, trip_id, _allowed_locations):
+                return _error_response(
+                    "Forbidden: You do not have permission to modify this trip.",
+                    403
+                )
+            # 2. Perform SELECT to get the current trip details
             trip_km_sql = text(f"""
             SELECT
                 t.actual_km
@@ -1198,7 +1207,7 @@ def propose_updated_distance(event):
             
             actual_km = trip_km_df.iloc[0]['actual_km']
 
-            # 2. Determine the approval status based on the business logic
+            # 3. Determine the approval status based on the business logic
             if abs(updated_km - actual_km) < 100:
                 approval_status = 'Approved'
                 response_status = 'Approved'
@@ -1206,12 +1215,13 @@ def propose_updated_distance(event):
                 approval_status = 'Pending'
                 response_status = 'Pending Approval' # Changed for consistent response
 
-            # 3. FIX: Use a single, clean UPDATE query
+            # 4. FIX: Use a single, clean UPDATE query
             update_sql = text(f"""
             UPDATE {HYPERDRIVE_SCHEMA}.trip
             SET manual_rev_km = :updated_km,
                 manual_rev_km_reason = :reason,
-                manual_rev_km_approval = :approval_status
+                manual_rev_km_approval = :approval_status,
+                updated_by = :user_id
             WHERE trip_id = :trip_id
             """)
 
@@ -1219,7 +1229,8 @@ def propose_updated_distance(event):
                 'trip_id': trip_id,
                 'updated_km': updated_km,
                 'reason': reason,
-                'approval_status': approval_status # Use the correct ENUM value
+                'approval_status': approval_status, # Use the correct ENUM value
+                'user_id': user_id
             }
             
             result = connection.execute(update_sql, update_params)

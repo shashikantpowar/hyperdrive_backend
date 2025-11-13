@@ -250,7 +250,7 @@ def main(event, context):
         if raw_path == '/v1/trips/propose_updated_distance':
             payload = get_payload(event)
             validate(event=payload, schema=schemas.PROPOSE_UPDATED_DISTANCE)
-            return get_trips.propose_updated_distance(event)
+            return get_trips.propose_updated_distance(event, token_data=token_data)
 
         if raw_path == '/v1/trips/update_trip_track':
             payload = get_payload(event)
