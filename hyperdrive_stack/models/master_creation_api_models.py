@@ -247,7 +247,6 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
         )
     )
 
-
     fleet_create_model = apigw.Model(
         scope, "FleetCreateModel",
         rest_api=rest_api,
@@ -382,7 +381,23 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
             }
         )
     )
-   
+
+    refresh_vehicle_status = apigw.Model(
+        scope, "VerifyGpsDeviceStatusModel",
+        rest_api=rest_api,
+        content_type="application/json",
+        schema=apigw.JsonSchema(
+            type=apigw.JsonSchemaType.OBJECT,
+            required=["vehicleNum"],
+            properties={
+                "vehicleNum": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.STRING,
+                    description="Vehicle registration number"
+                ),
+            }
+        )
+    )    
+
     return {
         "contract_create_model": contract_create_model,
         "update_contract_model": update_contract_model,
@@ -397,6 +412,7 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
         "verify_vehicle_details_model": verify_vehicle_details_model,
         "verify_gps_device_status_model": verify_gps_device_status_model,
         "process_approval_model": process_approval_model,
+        "refresh_vehicle_status": refresh_vehicle_status
 
     }
 

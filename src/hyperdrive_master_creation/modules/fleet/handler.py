@@ -172,6 +172,158 @@ def list_fleet(**kwargs):
         return error_response(status_code=500, error="Something went wrong while fetching fleet list.")
 
 
+
+def surepass_verification(rc_number: str):
+    """
+    Fetch RC vehicle details from Surepass and upsert into DB.
+    Returns the parsed vehicle_data (dict).
+    """
+    api_url = secrets.SURE_PASS_API
+    headers = {
+        "Content-Type": "application/json",
+        "Authorization": secrets.SURE_PASS_API_KEY
+    }
+    payload = {"id_number": rc_number, "enrich": True}
+
+    try:
+        response = requests.post(api_url, headers=headers, json=payload, timeout=15)
+        response.raise_for_status()
+        vehicle_data = response.json()
+        print(f"🚘 Surepass response received successfully for {rc_number}")
+    except requests.RequestException as e:
+        raise Exception(f"Surepass API request failed: {e}")
+
+    with session_scope() as s:
+        upsert_sql = text(f"""
+            INSERT INTO {secrets.SCHEMA}.vehicle_attributes (vehicle_number, vehicle_details)
+            VALUES (:vehicle_number, CAST(:vehicle_details AS jsonb))
+            ON CONFLICT (vehicle_number)
+            DO UPDATE SET
+                vehicle_details = EXCLUDED.vehicle_details,
+                updated_at = NOW()
+            RETURNING id;
+        """)
+        s.execute(upsert_sql, {
+            "vehicle_number": rc_number,
+            "vehicle_details": json.dumps(vehicle_data)
+        })
+        s.commit()
+
+    print(f"💾 Vehicle details stored/updated in vehicle_attributes for {rc_number}")
+    return vehicle_data
+
+
+@require_scope_or_location([VEHICLE_WRITE], module="Vehicle Management")
+def refresh_vehicle_status(**kwargs):
+    """
+    Refresh vehicle details and update activation status.
+
+    Expected payload:
+    {
+        "vehicle_num": "DL08AB1234"
+    }
+    """
+    payload = kwargs.get("payload", {})
+    vehicle_number = payload.get("vehicle_num")
+
+    if not vehicle_number:
+        return error_response(status_code=400, error="Missing 'vehicle_num' in payload")
+
+    today = datetime.now().date()
+    vehicle_data = None
+    is_active = True
+    reasons = []
+
+    with session_scope() as s:
+        check_sql = text(f"""
+            SELECT vehicle_details, updated_at
+            FROM {secrets.SCHEMA}.vehicle_attributes
+            WHERE vehicle_number = :vehicle_number
+        """)
+        existing = s.execute(check_sql, {"vehicle_number": vehicle_number}).mappings().first()
+
+        if not existing:
+            print("⚙️ No existing record found. Fetching from Surepass...")
+            vehicle_data = surepass_verification(vehicle_number)
+        else:
+            updated_at = existing["updated_at"]
+            age_days = (datetime.now(timezone.utc) - updated_at).days
+            print(f"📅 Record age: {age_days} days")
+
+            if age_days > 1:
+                print("🔄 Refreshing Surepass data...")
+                vehicle_data = surepass_verification(vehicle_number)
+            else:
+                print("✅ Using existing vehicle data (recent)")
+                vehicle_data = existing["vehicle_details"]
+
+        if isinstance(vehicle_data, str):
+            vehicle_data = json.loads(vehicle_data)
+
+        data = vehicle_data.get("data", {}) if vehicle_data else {}
+
+        def parse_date(val):
+            if not val:
+                return None
+            try:
+                return datetime.strptime(val, "%Y-%m-%d").date()
+            except Exception:
+                return None
+
+        rc_status = (data.get("rc_status") or "").upper()
+        permit_valid_upto = parse_date(data.get("permit_valid_upto"))
+        pucc_upto = parse_date(data.get("pucc_upto"))
+        insurance_upto = parse_date(data.get("insurance_upto"))
+
+        if rc_status != "ACTIVE":
+            is_active = False
+            reasons.append("RC not active")
+
+        if permit_valid_upto and permit_valid_upto < today:
+            is_active = False
+            reasons.append("Permit expired")
+        elif not permit_valid_upto:
+            reasons.append("Permit missing")
+
+        if pucc_upto and pucc_upto < today:
+            is_active = False
+            reasons.append("PUCC expired")
+        elif not pucc_upto:
+            reasons.append("PUCC missing")
+
+        if insurance_upto and insurance_upto < today:
+            is_active = False
+            reasons.append("Insurance expired")
+        elif not insurance_upto:
+            reasons.append("Insurance missing")
+
+        # --- Update fleet_mast ---
+        upd = text(f"""
+            UPDATE {secrets.SCHEMA}.fleet_mast
+            SET is_active = :is_active,
+                updated_at = NOW()
+            WHERE vehicle_num = :vehicle_num
+        """)
+        s.execute(upd, {
+            "is_active": is_active,
+            "vehicle_num": vehicle_number
+        })
+        s.commit()
+
+    # --- Response handling ---
+    if not is_active:
+        return error_response(
+            status_code=400,
+            error=f"Vehicle activation failed: {', '.join(reasons)}"
+        )
+
+    return success_response(
+        status_code=200,
+        msg="Vehicle verified and activated successfully",
+        result={"vehicle_num": vehicle_number}
+    )
+
+
 @require_scope_or_location([VEHICLE_WRITE],module="Vehicle Management")
 def verify_vehicle_details(**kwargs):
     """
@@ -222,7 +374,7 @@ def verify_vehicle_details(**kwargs):
             existing = s.execute(check_sql, {"vehicle_number": rc_id_number}).mappings().first()
 
         vehicle_data = None
-        should_refresh = True
+        refresh = True
 
         if existing:
             updated_at = existing["updated_at"]
@@ -231,49 +383,15 @@ def verify_vehicle_details(**kwargs):
 
             if days_since_update < 10:
                 vehicle_data = existing["vehicle_details"]
-                should_refresh = False
+                refresh = False
                 print(f"🟢 Using cached vehicle details for {rc_id_number}.")
             else:
                 print(f"🔄 Cached data older than 10 days — refreshing from Surepass API.")
         else:
             print("⚪ No cached data found — calling Surepass API.")
 
-        # --- Step 4: Fetch from Surepass if needed ---
-        if should_refresh:
-            api_url = secrets.SURE_PASS_API
-            headers = {
-                "Content-Type": "application/json",
-                "Authorization": secrets.SURE_PASS_API_KEY
-            }
-            surepass_payload = {"id_number": rc_id_number, "enrich": True}
-
-            response = requests.post(api_url, headers=headers, json=surepass_payload)
-            response.raise_for_status()
-            vehicle_data = response.json()
-            print("🚘 Surepass response received successfully.")
-
-            # --- Step 5: Upsert record in DB ---
-            with session_scope() as s:
-                upsert_sql = text(f"""
-                    INSERT INTO {secrets.SCHEMA}.vehicle_attributes (vehicle_number, vehicle_details)
-                    VALUES (:vehicle_number, CAST(:vehicle_details AS jsonb))
-                    ON CONFLICT (vehicle_number)
-                    DO UPDATE SET
-                        vehicle_details = EXCLUDED.vehicle_details,
-                        updated_at = NOW()
-                    RETURNING id;
-                """)
-
-                s.execute(
-                    upsert_sql,
-                    {
-                        "vehicle_number": rc_id_number,
-                        "vehicle_details": json.dumps(vehicle_data)
-                    }
-                )
-                s.commit()
-                print(f"💾 Vehicle details stored/updated in vehicle_attributes for {rc_id_number}")
-
+        if refresh:
+            surepass_verification(rc_number=rc_id_number)
         result = {
             "rcIdNumber": rc_id_number,
             "vehicleDetails": vehicle_data.get("data", {}) if isinstance(vehicle_data, dict) else vehicle_data
