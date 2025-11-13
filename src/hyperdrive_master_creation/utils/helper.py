@@ -242,7 +242,7 @@ def get_content_type_from_s3(bucket: str, key: str) -> str:
         return "application/octet-stream"
     
 
-def invoke_docuverse_api(s3_file_name: str, orbit_tag: str, sub_orbit_tag: str, tags: list ,owner_id: int = 381260, ) -> dict:
+def invoke_docuverse_api(s3_file_name: str, orbit_tag: str, sub_orbit_tag: str, tags: list ,owner_id: int = 381260, doc_name = None ) -> dict:
 
     doc_payload = {
         "ownerId": owner_id,
@@ -251,7 +251,7 @@ def invoke_docuverse_api(s3_file_name: str, orbit_tag: str, sub_orbit_tag: str, 
         "visibility": "more",
         "tags": tags,
         "uploadedFileName": s3_file_name,
-        "docName": s3_file_name.rsplit(".", 1)[0],
+        "docName":  doc_name if doc_name else s3_file_name.rsplit(".", 1)[0],
         "docFormat": s3_file_name.split(".")[-1],
     }
 

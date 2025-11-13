@@ -238,7 +238,7 @@ class FleetService:
             raise Exception("Upload to destination bucket failed; aborting fleet creation.")
 
         print("✅ File moved to destination bucket successfully.")
-        payload_res = invoke_docuverse_api(s3_file_name, "Supply Chain", "hyperdrive", tags=["RC Book", payload.get("vendor_name")],owner_id=int(self.owner_user_id))
+        payload_res = invoke_docuverse_api(s3_file_name, "Supply Chain", "hyperdrive", tags=["RC Book", payload.get("vendor_name")],owner_id=int(self.owner_user_id), doc_name=vehicle_num)
         print("🐍 File: fleet/service.py | create ~ payload_res", payload_res)
 
         if payload_res.get("statusCode") == 200:
