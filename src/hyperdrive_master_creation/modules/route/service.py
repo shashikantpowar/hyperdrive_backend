@@ -34,7 +34,7 @@ class RouteService:
         payload["created_by"] = self.owner_user_id
         print("🐍 File: route/service.py | create ~ payload", payload)
         stops = payload.get("stops", [])
-        try:
+
         if not stops or len(stops) < 2:
             raise Exception("At least two stops are required to create a route.")
 
