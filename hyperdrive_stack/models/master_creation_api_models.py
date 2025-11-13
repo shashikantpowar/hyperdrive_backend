@@ -383,7 +383,7 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
     )
 
     refresh_vehicle_status = apigw.Model(
-        scope, "VerifyGpsDeviceStatusModel",
+        scope, "RefreshVehicleStatus",
         rest_api=rest_api,
         content_type="application/json",
         schema=apigw.JsonSchema(
