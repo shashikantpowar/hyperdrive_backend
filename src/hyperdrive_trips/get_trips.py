@@ -1069,25 +1069,24 @@ def trip_progress_details(event):
     try:
         query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
         trip_id = int(query_params.get('tripId'))
+
         # Dynamic SQL query using trip_id
         trip_progress_sql = text(f"""
         WITH trip_progress AS (
+            -- This CTE calculates progress based on the unified trip_track table
             SELECT
                 t.trip_id,
-                COUNT(CASE WHEN sno.store_nonops_id IS NULL OR sno.is_active IS TRUE THEN ssm.loc END) AS total_planned_stops,
-                COUNT(CASE WHEN tt.loc_dep_act IS NOT NULL AND (sno.store_nonops_id IS NULL OR sno.is_active IS TRUE) THEN 1 END) AS completed_stops,
-                (COUNT(CASE WHEN tt.loc_dep_act IS NOT NULL AND (sno.store_nonops_id IS NULL OR sno.is_active IS TRUE) THEN 1 END)::NUMERIC / 
-                NULLIF(COUNT(CASE WHEN sno.store_nonops_id IS NULL OR sno.is_active IS TRUE THEN ssm.loc END), 0)::NUMERIC * 100)::INT AS progress_percentage
+                -- A stop is "planned" if it's active in the trip_track
+                COUNT(DISTINCT CASE WHEN tt.is_active IS TRUE THEN tt.loc END) AS total_planned_stops,
+                -- A stop is "completed" if dispatched, skipped, or cancelled
+                COUNT(DISTINCT CASE
+                    WHEN (tt.loc_dep_act IS NOT NULL) AND tt.is_active IS TRUE
+                    THEN tt.loc
+                END) AS completed_stops
             FROM
                 {HYPERDRIVE_SCHEMA}.trip t
             LEFT JOIN
-                {HYPERDRIVE_SCHEMA}.route_mast ru ON t.route_id = ru.route_id
-            LEFT JOIN
-                {HYPERDRIVE_SCHEMA}.store_sequence_mast ssm ON ru.route_id = ssm.route_id
-            LEFT JOIN
-                {HYPERDRIVE_SCHEMA}.trip_track tt ON t.trip_id = tt.trip_id AND ssm.loc = tt.loc
-            LEFT JOIN
-                {HYPERDRIVE_SCHEMA}.store_nonops sno ON (sno.trip_id = t.trip_id AND sno.store_id = ssm.loc)
+                {HYPERDRIVE_SCHEMA}.trip_track tt ON t.trip_id = tt.trip_id
             WHERE
                 t.trip_id = :trip_id
             GROUP BY
@@ -1099,45 +1098,40 @@ def trip_progress_details(event):
             sl.loc_name AS source_loc_name,
             ru.sink_dest AS sink_loc_code,
             dl.loc_name AS sink_loc_name,
-            tp.progress_percentage,
+            -- Calculate percentage from the CTE
+            (tp.completed_stops::NUMERIC / NULLIF(tp.total_planned_stops, 0)::NUMERIC * 100)::INT AS progress_percentage,
             (
-                SELECT
-                    json_agg(jsonb_build_object(
-                        'sequenceId', ssm.sequence_id,
-                        'stopCode', ssm.loc,
-                        'stopName', ssml.loc_name,
-                        'sequenceOrder', ssm.sequence_order,
-                        'isCompleted', (tt.loc_dep_act IS NOT NULL),
-                        'eta', tt.loc_eta,
-                        'actualArrivalTime', tt.loc_arr_act,
-                        'actualDepartureTime', tt.loc_dep_act,
-                        'isActive', CASE WHEN sno.is_active IS FALSE THEN FALSE ELSE TRUE END
-                    ) ORDER BY ssm.sequence_order)
+                SELECT json_agg(jsonb_build_object(
+                    'stopCode', tt_sub.loc,
+                    'stopName', loc_detail.loc_name,
+                    'sequenceOrder', tt_sub.sequence_order,
+                    'isCompleted', (tt_sub.loc_dep_act IS NOT NULL),
+                    'eta', tt_sub.loc_eta,
+                    'actualArrivalTime', tt_sub.loc_arr_act,
+                    'actualDepartureTime', tt_sub.loc_dep_act,
+                    'status', tt_sub.status,
+                    'nonOpsReason', tt_sub.nonops_reason,
+                    'isActive', tt_sub.is_active
+                ) ORDER BY tt_sub.sequence_order)
                 FROM
-                    {HYPERDRIVE_SCHEMA}.store_sequence_mast ssm
+                    {HYPERDRIVE_SCHEMA}.trip_track tt_sub
                 INNER JOIN
-                    master.loc ssml ON ssm.loc = ssml.loc
-                LEFT JOIN
-                    {HYPERDRIVE_SCHEMA}.trip_track tt ON t.trip_id = tt.trip_id AND ssm.loc = tt.loc
-                LEFT JOIN
-                    {HYPERDRIVE_SCHEMA}.store_nonops sno ON (sno.trip_id = t.trip_id AND sno.store_id = ssm.loc)
+                    master.loc loc_detail ON tt_sub.loc = loc_detail.loc
                 WHERE
-                    ssm.route_id = ru.route_id
-            ) AS stops
+                    tt_sub.trip_id = t.trip_id
+            )::TEXT AS stops_details
         FROM
             {HYPERDRIVE_SCHEMA}.trip t
-        INNER JOIN
+        LEFT JOIN
             {HYPERDRIVE_SCHEMA}.route_mast ru ON t.route_id = ru.route_id
-        INNER JOIN
+        LEFT JOIN
             master.loc sl ON ru.source_loc = sl.loc
-        INNER JOIN
+        LEFT JOIN
             master.loc dl ON ru.sink_dest = dl.loc
-        INNER JOIN
+        LEFT JOIN
             trip_progress tp ON t.trip_id = tp.trip_id
         WHERE
-            t.trip_id = :trip_id
-        GROUP BY
-            t.trip_id, ru.route_id, sl.loc_name, dl.loc_name, tp.progress_percentage;
+            t.trip_id = :trip_id;
         """)
 
         params = {'trip_id': trip_id}
@@ -1146,7 +1140,16 @@ def trip_progress_details(event):
         with postgres_c.begin() as connection:
             trip_progress_df = pd.read_sql(trip_progress_sql, con=connection, params=params)
 
+        if trip_progress_df.empty:
+            logger.warning(f"No trip found for trip_id: {trip_id}")
+            return _error_response("Failed", 404, detail=f"Trip with ID {trip_id} not found")
+
         logger.info(f"Successfully retrieved details for trip_id: {trip_id}")
+
+        # Handle JSON serialization for the stops_details column
+        trip_progress_df['stops_details'] = trip_progress_df['stops_details'].apply(lambda x: json.loads(x) if x else [])
+
+        trip_progress_df.columns = [snack_to_camel_case(col) for col in trip_progress_df.columns]
 
         response_data = trip_progress_df.to_dict("records")
 
@@ -1154,8 +1157,11 @@ def trip_progress_details(event):
             "statusCode": 200,
             "msg": "Success",
             "result": response_data
-            }
+        }
 
+    except ValueError:
+        logger.error(f"Invalid tripId parameter: {query_params.get('tripId')}")
+        return _error_response("Failed", 400, detail="tripId must be a valid integer")
     except Exception as e:
         logger.error(f"Error retrieving trip progress details for trip_id {trip_id}: {str(e)}")
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
