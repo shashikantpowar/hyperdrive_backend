@@ -804,7 +804,7 @@ def assign_vehicle(event, token_data=None, _allowed_locations=None):
 
 
 @require_scope_for_any_location(WRITE_TRIP)
-def mark_non_ops_trip(event):
+def mark_non_ops_trip(event, token_data=None, _allowed_locations=None):
     """
     Marks non-operations for a trip based on the provided payload.
     """
@@ -814,7 +814,17 @@ def mark_non_ops_trip(event):
         trip_id = payload.get('tripId')
         is_active = payload.get('isActive')
 
+        # Extract user ID from token data
+        user_id = token_data.get('employee_id') if token_data else 'unknown'
+
         with postgres_c.begin() as connection:
+            # Authorization check
+            if not is_user_authorized_for_trip(connection, trip_id, _allowed_locations):
+                return _error_response(
+                    "Forbidden: You do not have permission to modify this trip.",
+                    403
+                )
+
             trip_status_check_sql = text(f"""
             SELECT trip_status
             FROM {HYPERDRIVE_SCHEMA}.trip t
@@ -832,14 +842,17 @@ def mark_non_ops_trip(event):
 
             update_sql = text(f"""
             UPDATE {HYPERDRIVE_SCHEMA}.trip
-            SET is_active = :is_active_param
-            trip_status = 'NonOps'
+            SET is_active = :is_active_param,
+            trip_status = 'NonOps',
+            is_nonops = True,
+            updated_by = :user_id
             WHERE trip_id = :trip_id_param
             """)
             
             params = {
                 'trip_id_param': trip_id,
-                'is_active_param': is_active
+                'is_active_param': is_active,
+                'user_id': user_id
             }
 
             connection.execute(update_sql, params)
