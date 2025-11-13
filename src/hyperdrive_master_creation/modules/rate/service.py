@@ -182,6 +182,8 @@ class RateService:
             self.c.rollback()
             if "uniq_contract_fleet_active" in str(e.orig):
                 return {"error": "Active rate already exists for this fleet and contract"}, 409
+            if "uniq_rate_name" in str(e.orig):
+                return {"error": f"Rate name '{payload.get('name')}' already exists."}, 409
             raise 
     
     
@@ -420,7 +422,17 @@ class RateService:
                 WHERE rate_id = :rid
             """)
             params = {**payload, "updated_by": payload["updated_by"], "rid": rate_id}
-            self.c.execute(upd_sql, params)
+            try:
+                self.c.execute(upd_sql, params)
+            except IntegrityError as e:
+                self.c.rollback()
+                error_text = str(e.orig)
+                if "uniq_rate_name" in error_text or "uniq_rate_contract_name" in error_text:
+                    return {
+                        "error": f"Rate name '{payload.get('rate_name')}' already exists."
+                    }, 409
+
+                raise            
         remaining_update = payload.keys() - DIRECT_UPDATE_FIELDS
         self.c.commit()  
         if remaining_update:

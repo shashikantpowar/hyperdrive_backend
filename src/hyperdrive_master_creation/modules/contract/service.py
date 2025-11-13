@@ -97,7 +97,9 @@ class ContractService:
                 """)
                 existing_row = self.c.execute(query, payload).mappings().first()
                 contract = {snake_to_camel_case(k): v for k, v in existing_row.items()} if existing_row else {}
-                return contract, 409
+                return "Active contract already exists for this vendor and freight method.", 409
+            if 'uniq_contract_name' in str(e.orig):
+                return f"""Contract Name already exist {payload["contract_name"]}""", 409
             else:
                 raise
 
@@ -276,7 +278,15 @@ class ContractService:
                 WHERE contract_id = :cid
             """)
             params = {**body, "updated_by": body["updated_by"], "cid": contract_id}
-            self.c.execute(upd_sql, params)
+            try:
+                self.c.execute(upd_sql, params)
+            except IntegrityError as e:
+                self.c.rollback()
+                error_text = str(e.orig)   
+                if "uniq_contract_name" in error_text or "uniq_contract_vendor_city_name" in error_text:
+                    return {"error": f"Contract name '{body.get('contract_name')}' already exists."}, 409
+                raise
+
         remaining_update = body.keys() - DIRECT_UPDATE_FIELDS
         self.c.commit()  
         if remaining_update:

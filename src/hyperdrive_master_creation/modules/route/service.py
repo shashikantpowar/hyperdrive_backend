@@ -19,6 +19,8 @@ class RouteNotFound(Exception):
 class RouteAlreadyExist(Exception):
     pass
 
+class RouteNameAlreadyExist(Exception):
+    pass
 class RouteService:
     def __init__(self, conn: Connection, owner_user_id: int):
         self.c = conn
@@ -32,6 +34,7 @@ class RouteService:
         payload["created_by"] = self.owner_user_id
         print("🐍 File: route/service.py | create ~ payload", payload)
         stops = payload.get("stops", [])
+
         if not stops or len(stops) < 2:
             raise Exception("At least two stops are required to create a route.")
 
@@ -88,22 +91,29 @@ class RouteService:
                     created_at::varchar, updated_at::varchar, created_by
         """)
 
-        row = self.c.execute(
-            sql,
-            {
-                "route_name": payload["route_name"],
-                "est_km": payload.get("estimated_km"),
-                "toll_cost": payload.get("toll_cost", 0),
-                "frequency": json.dumps(payload.get("frequency")),
-                "effective_from": payload.get("effective_from"),
-                "effective_to": payload.get("effective_to"),
-                "updated_by": payload["updated_by"],
-                "source_loc": source_loc,
-                "sink_dest": sink_dest,
-                "est_time": payload.get("estimated_time"),
-                "created_by": payload["created_by"],
-            },
-        ).mappings().first()
+        try:
+            row = self.c.execute(
+                sql,
+                {
+                    "route_name": payload["route_name"],
+                    "est_km": payload.get("estimated_km"),
+                    "toll_cost": payload.get("toll_cost", 0),
+                    "frequency": json.dumps(payload.get("frequency")),
+                    "effective_from": payload.get("effective_from"),
+                    "effective_to": payload.get("effective_to"),
+                    "updated_by": payload["updated_by"],
+                    "source_loc": source_loc,
+                    "sink_dest": sink_dest,
+                    "est_time": payload.get("estimated_time"),
+                    "created_by": payload["created_by"],
+                },
+            ).mappings().first()
+        except IntegrityError as e:
+            self.c.rollback()
+            error_text = str(e.orig)        
+            if "uniq_route_name" in error_text:
+                raise RouteAlreadyExist
+            raise
 
         if not row:
             raise RouteNotFound("Route could not be created.")
@@ -451,7 +461,20 @@ class RouteService:
                 WHERE route_id = :rid
             """)
             params = {**payload, "updated_by": payload["updated_by"], "rid": route_id}
-            self.c.execute(upd_sql, params)
+            try:
+                self.c.execute(upd_sql, params)
+            except IntegrityError as e:
+                self.c.rollback()
+                error_text = str(e.orig)
+                if (
+                    "uniq_route_name" in error_text
+                    or "uniq_route_dc_name" in error_text
+                ):
+                    return {
+                        "error": f"Route name '{payload.get('route_name')}' already exists."
+                    }, 409
+
+                raise            
         remaining_update = payload.keys() - DIRECT_UPDATE_FIELDS
         self.c.commit()  
         if remaining_update:
@@ -468,3 +491,4 @@ class RouteService:
             print(f"✅ Approval raised for route ID {route_id}, skipping immediate DB update.")
             return {"status": "pending", "routeId": route_id, "diff": diff_dict}, 202
         return remaining_update, 200
+    
