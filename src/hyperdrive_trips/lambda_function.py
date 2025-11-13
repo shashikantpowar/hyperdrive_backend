@@ -189,7 +189,7 @@ def main(event, context):
         if raw_path == '/v1/update_s3_key':
             payload = get_payload(event)
             validate(event=payload, schema=schemas.UPDATE_S3_KEY)
-            return generate_s3_urls.update_s3_key(payload)
+            return generate_s3_urls.update_s3_key(event, token_data=token_data)
 
         if raw_path == '/v1/ad_hoc_trips/locations':
             query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
