@@ -461,7 +461,20 @@ class RouteService:
                 WHERE route_id = :rid
             """)
             params = {**payload, "updated_by": payload["updated_by"], "rid": route_id}
-            self.c.execute(upd_sql, params)
+            try:
+                self.c.execute(upd_sql, params)
+            except IntegrityError as e:
+                self.c.rollback()
+                error_text = str(e.orig)
+                if (
+                    "uniq_route_name" in error_text
+                    or "uniq_route_dc_name" in error_text
+                ):
+                    return {
+                        "error": f"Route name '{payload.get('route_name')}' already exists."
+                    }, 409
+
+                raise            
         remaining_update = payload.keys() - DIRECT_UPDATE_FIELDS
         self.c.commit()  
         if remaining_update:
@@ -478,3 +491,4 @@ class RouteService:
             print(f"✅ Approval raised for route ID {route_id}, skipping immediate DB update.")
             return {"status": "pending", "routeId": route_id, "diff": diff_dict}, 202
         return remaining_update, 200
+    

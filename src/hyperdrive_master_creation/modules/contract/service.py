@@ -278,7 +278,15 @@ class ContractService:
                 WHERE contract_id = :cid
             """)
             params = {**body, "updated_by": body["updated_by"], "cid": contract_id}
-            self.c.execute(upd_sql, params)
+            try:
+                self.c.execute(upd_sql, params)
+            except IntegrityError as e:
+                self.c.rollback()
+                error_text = str(e.orig)   
+                if "uniq_contract_name" in error_text or "uniq_contract_vendor_city_name" in error_text:
+                    return {"error": f"Contract name '{body.get('contract_name')}' already exists."}, 409
+                raise
+
         remaining_update = body.keys() - DIRECT_UPDATE_FIELDS
         self.c.commit()  
         if remaining_update:

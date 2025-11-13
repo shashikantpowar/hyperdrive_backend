@@ -148,15 +148,40 @@ def update_route(**kwargs):
 
     try:
         with session_scope() as s:
+
+            if "route_name" in payload and payload.get("route_name"):
+                new_name = payload["route_name"]
+                check_sql = text(f"""
+                    SELECT route_id
+                    FROM {secrets.SCHEMA}.route_mast
+                    WHERE route_name = :name
+                    AND route_id <> :rid
+                    LIMIT 1
+                """)
+
+                existing_name = s.execute(check_sql, {
+                    "name": new_name,
+                    "rid": payload["route_id"]
+                }).mappings().first()
+
+                if existing_name:
+                    return error_response(
+                        status_code=409,
+                        error=f"Route name '{new_name}' already exists. Please choose a different name."
+                    )
             svc = RouteService(s, user_id)
             res, status = svc.update(payload)
 
-            msg = (
-                "Approval request raised for route update."
-                if status == 202
-                else "Route updated successfully."
-            )
-            return success_response(status_code=status, msg=msg, result=res)
+            if status in [200, 202]:
+                msg = (
+                    "Approval request raised for route update."
+                    if status == 202
+                    else "Route updated successfully."
+                )
+                return success_response(status_code=status, msg=msg, result=res)
+
+            return error_response(status_code=status, error=res.get("error"))
+
 
     except Exception as e:
         print("🐍 route/handler.py | update_route:", e)

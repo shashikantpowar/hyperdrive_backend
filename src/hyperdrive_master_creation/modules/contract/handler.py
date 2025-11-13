@@ -238,6 +238,27 @@ def update_contract(**kwargs):
         return error_response(status_code=400, error="Invalid date format. Expected YYYY-MM-DD.")
 
     with session_scope() as s:
+
+        if "contract_name" in body and body.get("contract_name"):
+            new_name = body["contract_name"]
+            name_check_sql = text(f"""
+                SELECT contract_id FROM {secrets.SCHEMA}.contract_mast
+                WHERE contract_name = :name
+                AND contract_id <> :cid
+                LIMIT 1
+            """)
+
+            existing = s.execute(
+                name_check_sql,
+                {"name": new_name, "cid": contract_id}
+            ).mappings().first()
+
+            if existing:
+                return error_response(
+                    status_code=409,
+                    error=f"Contract name '{new_name}' already exists. Please use a different name."
+                )
+
         current_data = s.execute(
             text(f"""
                 SELECT vendor_id, freight_method, dc_city, effective_from, effective_to, is_active
@@ -305,10 +326,13 @@ def update_contract(**kwargs):
         except Exception as e:
             print("❌ Exception in update_contract:", e)
             return error_response(status_code=500, error="Contract update failed.")
-
-        msg = "Approval request raised for Contract update." if status_code == 202 else "Contract update executed."
-        return success_response(status_code=status_code, result=res, msg=msg)
-
+        if status_code == 202:
+            return success_response(status_code=status_code, result=res, msg="Approval request raised for Contract update.")
+        elif status_code == 200:
+            return success_response(status_code=status_code, result=res, msg="Contract update executed.")
+        elif status_code == 409:
+            return error_response(status_code=status_code, error=f"Contract name already exists.")
+            
 
 @require_scope_or_location([ALL_ENTITY_SCOPES])
 def dc_city_list(**kwargs):

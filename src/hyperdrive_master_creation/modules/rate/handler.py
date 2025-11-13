@@ -73,6 +73,29 @@ def update_rate(**kwargs):
 
     try:
         with session_scope() as s:
+
+            if "rate_name" in payload and payload.get("rate_name"):
+                new_name = payload["rate_name"]
+
+                name_check = text(f"""
+                    SELECT rate_id
+                    FROM {secrets.SCHEMA}.rate_mast
+                    WHERE name = :name
+                    AND rate_id <> :rate_id
+                    LIMIT 1
+                """)
+
+                with session_scope() as s:
+                    existing = s.execute(name_check, {
+                        "name": new_name,
+                        "rate_id": payload["rate_id"]
+                    }).mappings().first()
+
+                    if existing:
+                        return error_response(
+                            status_code=409,
+                            error=f"Rate name '{new_name}' already exists. Please choose another name."
+                        )            
             svc = RateService(s, user_id)
             res, status = svc.update(payload)
 
