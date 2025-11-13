@@ -106,7 +106,7 @@ def contract_create(**kwargs):
         "contract_details": body.get("contract_details"),
         "effective_from": body.get("effective_from"),
         "effective_to": body.get("effective_to"),
-        "contract_name": body.get("contract_name"),
+        "contract_name": body.get("contract_name").strip(),
         "dc_city": body.get("dc_city"),
         "s3_file_name": s3_file_name,
         "created_by": user_id
@@ -176,7 +176,7 @@ def contract_create(**kwargs):
             LIMIT 1
         """)
 
-        existing_name = s.execute(name_check_sql, {"contract_name": payload["contract_name"]}).mappings().first()
+        existing_name = s.execute(name_check_sql, {"contract_name": payload["contract_name"].strip()}).mappings().first()
         if existing_name:
             return success_response(status_code=409, error=f"Contract name '{payload['contract_name']}' already exists. Please use a different name.")
         
@@ -239,8 +239,8 @@ def update_contract(**kwargs):
 
     with session_scope() as s:
 
-        if "contract_name" in body and body.get("contract_name"):
-            new_name = body["contract_name"]
+        if "contract_name" in body and body.get("contract_name").strip():
+            new_name = body["contract_name"].strip()
             name_check_sql = text(f"""
                 SELECT contract_id FROM {secrets.SCHEMA}.contract_mast
                 WHERE contract_name = :name

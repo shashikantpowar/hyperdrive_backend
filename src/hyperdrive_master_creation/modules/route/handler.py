@@ -49,7 +49,7 @@ def create_route(**kwargs):
                 status_code=400,
                 error="At least two stops are required to create a route."
             )
-        route_name = payload.get("route_name")
+        route_name = payload.get("route_name").strip()
         with session_scope() as s:
             if route_name:
                 duplicate_sql = text(f"""
@@ -149,8 +149,8 @@ def update_route(**kwargs):
     try:
         with session_scope() as s:
 
-            if "route_name" in payload and payload.get("route_name"):
-                new_name = payload["route_name"]
+            if "route_name" in payload and payload.get("route_name").strip():
+                new_name = payload["route_name"].strip()
                 check_sql = text(f"""
                     SELECT route_id
                     FROM {secrets.SCHEMA}.route_mast

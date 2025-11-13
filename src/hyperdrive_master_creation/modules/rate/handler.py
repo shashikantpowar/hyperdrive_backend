@@ -35,7 +35,7 @@ def create_rate(**kwargs):
     token_data = kwargs.get("token_data")
     payload = kwargs.get("payload")
     user_id = token_data.get("employee_id")
-    rate_name = payload.get("name")    
+    rate_name = payload.get("name").strip()
     try:
         with session_scope() as s:
             if rate_name:
@@ -75,7 +75,7 @@ def update_rate(**kwargs):
         with session_scope() as s:
 
             if "rate_name" in payload and payload.get("rate_name"):
-                new_name = payload["rate_name"]
+                new_name = payload["rate_name"].strip()
 
                 name_check = text(f"""
                     SELECT rate_id
