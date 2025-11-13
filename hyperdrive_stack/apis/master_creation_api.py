@@ -257,7 +257,7 @@ class MasterCreationApi(Construct):
             "POST",
             master_lambda_integration,
             request_validator=request_validator,
-            request_models={"application/json": models["verify_gps_device_status_model"]},
+            request_models={"application/json": models["refresh_vehicle_status"]},
             method_responses=method_response
         )    
 
