@@ -32,7 +32,7 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
             required=["tripId", "isActive", "type"],
             properties={
                 "tripId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
-                "sequenceId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "sequenceOrder": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
                 "storeId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
                 "nonopsReason": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
                 "nonopsDetails": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),

@@ -565,78 +565,103 @@ def get_trip_route(event):
     
 @require_scope_for_any_location(WRITE_TRIP)
 def mark_non_ops_route(event, token_data=None, _allowed_locations=None):
-    """
-    Marks non-operations for a trip's route based on the provided payload.
-    The function is now secure and logically correct.
-    """
-    logger.info(f"Authorization check: _allowed_locations = {_allowed_locations}")
+    """Mark a trip route as non-operational with reason and details."""
     try:
-        payload = event.get('body-json', {}) or event.get('body', {})
+        # 1. Extract and validate payload
+        payload = event.get('body-json') or event.get('body') or {}
 
         trip_id = payload.get('tripId')
-        sequence_id = payload.get('sequenceId')
+        sequence_order = payload.get('sequenceOrder')
         store_id = payload.get('storeId')
-        nonopsreason = payload.get('nonopsReason', '')
-        nonopsdetails = payload.get('nonopsDetails', '')
-        is_active = payload.get('isActive', False)
+        reason = payload.get('nonopsReason')
+        details = payload.get('nonopsDetails', '')
+        is_active = payload.get('isActive')
 
-        insert_sql = text(f"""
-        INSERT INTO {HYPERDRIVE_SCHEMA}.store_nonops (trip_id, sequence_id, store_id, nonopsreason, nonopsdetails, is_active)
-        VALUES (:trip_id_param, :sequence_id_param, :store_id_param, :nonopsreason_param, :nonopsdetails_param, :is_active)
-        ON CONFLICT (trip_id, sequence_id, store_id) DO UPDATE SET
-            nonopsreason = EXCLUDED.nonopsreason,
-            nonopsdetails = EXCLUDED.nonopsdetails,
-            is_active = EXCLUDED.is_active
-        """)
+        # Extract user ID from token data
+        user_id = token_data.get('employee_id') if token_data else 'unknown'
 
-        if _allowed_locations is not None:
-                    # This query now correctly checks if the trip contains any stops
-                    # that match the user's list of allowed locations.
-                    auth_sql = text(f"""
-                        SELECT 1
-                        FROM {HYPERDRIVE_SCHEMA}.trip t
-                        JOIN {HYPERDRIVE_SCHEMA}.store_sequence_mast ssm ON t.route_id = ssm.route_id
-                        WHERE t.trip_id = :trip_id
-                        AND ssm.loc = ANY(:allowed_locations)
-                    """)
-
-                    with postgres_c.begin() as connection:
-                        # Pass the Python list directly; ANY() knows how to handle it.
-                        auth_result = connection.execute(
-                            auth_sql,
-                            {'trip_id': trip_id, 'allowed_locations': _allowed_locations}
-                        ).fetchone()
-
-                        if not auth_result:
-                            return _error_response("Forbidden: You do not have permission to modify this trip.", 403)
-
+        # 2. Perform all database operations in a single, atomic transaction
         with postgres_c.begin() as connection:
-            connection.execute(
-                insert_sql,
-                {
-                    'trip_id_param': trip_id,
-                    'sequence_id_param': sequence_id,
-                    'store_id_param': store_id,
-                    'nonopsreason_param': nonopsreason,
-                    'nonopsdetails_param': nonopsdetails,
-                    'is_active': is_active
-                }
-            )
+            # 3. Authorization check
+            if not is_user_authorized_for_trip(connection, trip_id, _allowed_locations):
+                return _error_response(
+                    "Forbidden: You do not have permission to modify this trip.",
+                    403
+                )
 
-        logger.info(f"Marked non-ops for trip ID {trip_id} for store: {store_id}")
+            # 4. Get current trip state and validate
+            check_sql = text(f"""
+                SELECT trip_status
+                FROM {HYPERDRIVE_SCHEMA}.trip
+                WHERE trip_id = :trip_id AND is_active IS TRUE
+            """)
+            current_record = connection.execute(check_sql, {'trip_id': trip_id}).fetchone()
 
-        return {
-            "statusCode": 200,
-            "msg": "Success",
-            "result": {
-                "tripId": trip_id,
-                "stopCode": store_id
+            if not current_record:
+                return _error_response(
+                    f"Active trip not found with ID: {trip_id}",
+                    404
+                )
+
+            trip_status = current_record[0]
+            if trip_status != 'Created':
+                return _error_response(
+                    f"Non-ops cannot be marked for trip {trip_id}. Trip must be in 'Created' state, currently '{trip_status}'.",
+                    400
+                )
+
+            # 5. Update trip track with non-ops information
+            update_sql = text(f"""
+                UPDATE {HYPERDRIVE_SCHEMA}.trip_track
+                SET
+                    is_active = :is_active,
+                    nonops_reason = :reason,
+                    nonops_details = :details,
+                    updated_by = :user_id
+                WHERE trip_id = :trip_id AND loc = :store_id AND sequence_order = :sequence_order
+            """)
+
+            params = {
+                'trip_id': trip_id,
+                'store_id': store_id,
+                'sequence_order': sequence_order,
+                'reason': reason,
+                'details': details,
+                'is_active': is_active,
+                'user_id': user_id
             }
+
+            result = connection.execute(update_sql, params)
+
+            if result.rowcount == 0:
+                return _error_response(
+                    f"No matching trip track found for trip {trip_id} and store {store_id}.",
+                    404
+                )
+
+            logger.info(f"Successfully marked non-ops for trip {trip_id}, store {store_id}")
+
+            return {
+                "statusCode": 200,
+                "msg": "Success",
+                "result": {
+                    "tripId": trip_id,
+                    "storeId": store_id,
+                    "sequenceOrder": sequence_order,
+                    "reason": reason,
+                    "details": details,
+                    "isActive": is_active,
+                    "updatedBy": user_id
+                }
             }
 
     except Exception as e:
-        logger.error(f"Error marking non-ops: {str(e)}")
-        return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
+        logger.error(f"Error marking non-ops route for trip: {str(e)}", exc_info=True)
+        return _error_response(
+            "Failed to mark non-ops route",
+            500,
+            detail=str(e)
+        )
 
 @require_scope_for_any_location(WRITE_TRIP)
 def assign_vehicle(event, token_data=None, _allowed_locations=None):

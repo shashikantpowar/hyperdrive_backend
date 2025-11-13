@@ -119,7 +119,7 @@ MARK_NON_OPS_ROUTE={
     "tripId": {
       "type": "number"
     },
-    "sequenceId": {
+    "sequenceOrder": {
       "type": "number"
     },
     "storeId": {
@@ -148,7 +148,7 @@ MARK_NON_OPS_TRIP={
     "tripId": {
       "type": "number"
     },
-    "sequenceId": {
+    "sequenceOrder": {
       "type": "number"
     },
     "storeId": {
