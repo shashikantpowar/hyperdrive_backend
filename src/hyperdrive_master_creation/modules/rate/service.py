@@ -182,6 +182,8 @@ class RateService:
             self.c.rollback()
             if "uniq_contract_fleet_active" in str(e.orig):
                 return {"error": "Active rate already exists for this fleet and contract"}, 409
+            if "uniq_rate_name" in str(e.orig):
+                return {"error": f"Rate name '{payload.get('name')}' already exists."}, 409
             raise 
     
     

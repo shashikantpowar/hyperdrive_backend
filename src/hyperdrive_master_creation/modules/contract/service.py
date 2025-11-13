@@ -97,7 +97,9 @@ class ContractService:
                 """)
                 existing_row = self.c.execute(query, payload).mappings().first()
                 contract = {snake_to_camel_case(k): v for k, v in existing_row.items()} if existing_row else {}
-                return contract, 409
+                return "Active contract already exists for this vendor and freight method.", 409
+            if 'uniq_contract_name' in str(e.orig):
+                return f"""Contract Name already exist {payload["contract_name"]}""", 409
             else:
                 raise
 

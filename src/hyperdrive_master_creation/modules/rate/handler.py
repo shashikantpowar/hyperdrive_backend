@@ -7,7 +7,8 @@ RATE_APPROVE, RATE_VIEW, RATE_WRITE
 )
 from modules.auth.authentication import require_scope_or_location
 from utils.helper import get_dc_cities_for_locations
-
+from sqlalchemy import text
+from app_config.secrets import secrets
 
 @require_scope_or_location([RATE_WRITE], module="Rate Management")
 def create_rate(**kwargs):
@@ -34,8 +35,22 @@ def create_rate(**kwargs):
     token_data = kwargs.get("token_data")
     payload = kwargs.get("payload")
     user_id = token_data.get("employee_id")
+    rate_name = payload.get("name")    
     try:
         with session_scope() as s:
+            if rate_name:
+                name_check_sql = text(f"""
+                    SELECT rate_id FROM {secrets.SCHEMA}.rate_mast
+                    WHERE name = :name
+                """)
+
+                existing_name = s.execute(name_check_sql, {"name": rate_name}).mappings().first()
+                if existing_name:
+                    return error_response(
+                        status_code=409,
+                        error=f"Rate name '{rate_name}' already exists. Please use a different name."
+                    )
+
             svc = RateService(s, user_id)
             res, status = svc.create(payload)
             if status != 200:

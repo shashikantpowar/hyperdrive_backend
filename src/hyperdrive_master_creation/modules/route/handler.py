@@ -1,4 +1,4 @@
-from .service import RouteService, RouteAlreadyExist
+from .service import RouteService, RouteAlreadyExist, RouteNameAlreadyExist
 from app_config.session import session_scope
 from datetime import datetime
 from utils.http_response import error_response, success_response
@@ -49,31 +49,21 @@ def create_route(**kwargs):
                 status_code=400,
                 error="At least two stops are required to create a route."
             )
-
+        route_name = payload.get("route_name")
         with session_scope() as s:
-            # overlap_query = text(f"""
-            #     SELECT route_id, route_name, effective_from, effective_to
-            #     FROM {secrets.SCHEMA}.route_mast
-            #     WHERE is_active = TRUE
-            #     AND (
-            #         (:start_date, :end_date) OVERLAPS (effective_from, effective_to)
-            #     )
-            #     LIMIT 1
-            # """)
+            if route_name:
+                duplicate_sql = text(f"""
+                    SELECT route_id FROM {secrets.SCHEMA}.route_mast
+                    WHERE route_name = :route_name
+                    LIMIT 1
+                """)
 
-            # existing_route = s.execute(overlap_query, {
-            #     "start_date": start_date,
-            #     "end_date": end_date
-            # }).mappings().first()
-
-            # if existing_route:
-            #     existing = {k: v for k, v in existing_route.items()}
-            #     return error_response(
-            #         status_code=409,
-            #         error="Active route already exists for overlapping effective date range.",
-            #         # details=existing
-            #     )
-
+                existing = s.execute(duplicate_sql, {"route_name": route_name}).mappings().first()
+                if existing:
+                    return error_response(
+                        status_code=409,
+                        error=f"Route name '{route_name}' already exists. Please use a different name."
+                    )
             service = RouteService(s, user_id)
             res, status_code = service.create(payload)
 
@@ -90,6 +80,9 @@ def create_route(**kwargs):
 
     except ValueError as e:
         return error_response(status_code=400, error=f"Invalid date format: {e}")
+
+    except RouteNameAlreadyExist as e:
+        return error_response(status_code=400, error= f"Route name '{payload.get('route_name')}' already exists. Please use a different name")
 
     except RouteAlreadyExist as e:
         return error_response(status_code=400, error= f"Route with same or subset of stores already exists.")

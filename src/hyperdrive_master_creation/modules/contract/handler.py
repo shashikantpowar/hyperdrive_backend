@@ -168,13 +168,24 @@ def contract_create(**kwargs):
                 f"({existing_from:%d-%b-%Y} to {existing_to:%d-%b-%Y})."
             )
             return error_response(status_code=409, error=msg)
-            # return success_response(status_code=409, msg=msg)
 
+        name_check_sql = text(f"""
+            SELECT contract_id 
+            FROM {secrets.SCHEMA}.contract_mast
+            WHERE contract_name = :contract_name
+            LIMIT 1
+        """)
+
+        existing_name = s.execute(name_check_sql, {"contract_name": payload["contract_name"]}).mappings().first()
+        if existing_name:
+            return success_response(status_code=409, error=f"Contract name '{payload['contract_name']}' already exists. Please use a different name.")
+        
         svc = ContractService(s, user_id)
         res, status_code = svc.create(payload)
 
         if status_code == 409:
-            msg = "Active contract already exists for this vendor and freight method."
+            # msg = "Active contract already exists for this vendor and freight method."
+            return error_response(status_code=status_code, error=res)
         elif status_code == 200:
             msg = "Successfully Created"
         else:
