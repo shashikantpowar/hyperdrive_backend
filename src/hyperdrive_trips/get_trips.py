@@ -672,35 +672,20 @@ def assign_vehicle(event, token_data=None, _allowed_locations=None):
         payload = event.get('body-json', {}) or event.get('body', {})
 
         trip_id = payload.get('tripId')
-        vehicle_id = payload.get('vehicleId')
+        vehicle_id = payload.get('vehicleId')\
 
-        if not trip_id or not vehicle_id:
-            return _error_response("Required parameters 'tripId' and 'vehicleId' are missing.", 400)
-
-        if _allowed_locations is not None:
-                    # This query now correctly checks if the trip contains any stops
-                    # that match the user's list of allowed locations.
-                    auth_sql = text(f"""
-                        SELECT 1
-                        FROM {HYPERDRIVE_SCHEMA}.trip t
-                        JOIN {HYPERDRIVE_SCHEMA}.store_sequence_mast ssm ON t.route_id = ssm.route_id
-                        WHERE t.trip_id = :trip_id
-                        AND ssm.loc = ANY(:allowed_locations)
-                    """)
-
-                    with postgres_c.begin() as connection:
-                        # Pass the Python list directly; ANY() knows how to handle it.
-                        auth_result = connection.execute(
-                            auth_sql,
-                            {'trip_id': trip_id, 'allowed_locations': _allowed_locations}
-                        ).fetchone()
-
-                        if not auth_result:
-                            return _error_response("Forbidden: You do not have permission to modify this trip.", 403)
+        # Extract user ID from token data
+        user_id = token_data.get('employee_id') if token_data else 'unknown'
 
         active_statuses = ('R2D', 'InTransit', 'Assigned')
 
         with postgres_c.begin() as connection:
+            # Authorization check
+            if not is_user_authorized_for_trip(connection, trip_id, _allowed_locations):
+                return _error_response(
+                    "Forbidden: You do not have permission to modify this trip.",
+                    403
+                )
             # 1. Check if the vehicle is available.
             available_check_sql = text(f"""
             SELECT 1
@@ -716,7 +701,7 @@ def assign_vehicle(event, token_data=None, _allowed_locations=None):
                 AND t.trip_id != :trip_id
             )
             """)
-            
+
             available_params = {
                 'vehicle_id': vehicle_id,
                 'trip_id': trip_id,
@@ -724,7 +709,7 @@ def assign_vehicle(event, token_data=None, _allowed_locations=None):
             }
             available_df = pd.read_sql(available_check_sql, con=connection, params=available_params)
             if available_df.empty:
-                return _error_response("Vehicle is already in an active trip.", 409)
+                return _error_response("Vehicle is not available or is in an active trip.", 409)
 
             # 2. Check if the trip is in a valid state for assignment.
             trip_status_check_sql = text(f"""
@@ -775,14 +760,18 @@ def assign_vehicle(event, token_data=None, _allowed_locations=None):
             # 4. Update the trip record.
             update_sql = text(f"""
             UPDATE {HYPERDRIVE_SCHEMA}.trip
-            SET vehicle_id = :vehicle_id, trip_status = 'Assigned', rate_id = :rate_id
+            SET vehicle_id = :vehicle_id,
+            trip_status = 'Assigned',
+            rate_id = :rate_id,
+            updated_by = :user_id
             WHERE trip_id = :trip_id
             """)
             
             update_params = {
                 'trip_id': trip_id,
                 'vehicle_id': vehicle_id,
-                'rate_id': rate_id
+                'rate_id': rate_id,
+                'user_id': user_id
             }
             connection.execute(update_sql, update_params)
 
