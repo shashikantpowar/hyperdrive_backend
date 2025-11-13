@@ -7,6 +7,9 @@ import boto3
 import requests
 from sqlalchemy.exc import IntegrityError
 from modules.approval.service import ApprovalService
+from datetime import datetime, date
+
+
 class FleetNotFound(Exception):
     pass
 class FleetNotExtracted(Exception):
@@ -194,9 +197,34 @@ class FleetService:
             "pucc_upto": data.get("pucc_upto"),
             "insurance_upto": data.get("insurance_upto"),
             "maker_description": data.get("maker_description"),
-            "maker_model": data.get("maker_model")
+            "maker_model": data.get("maker_model"),
         })
 
+        today = date.today()
+
+        def parse_date(val):
+            if not val:
+                return None
+            if isinstance(val, date):
+                return val
+            try:
+                return datetime.strptime(str(val), "%Y-%m-%d").date()
+            except Exception:
+                return None
+
+        permit_upto = parse_date(payload.get("permit_valid_upto"))
+        pucc_upto = parse_date(payload.get("pucc_upto"))
+        insurance_upto = parse_date(payload.get("insurance_upto"))
+
+        # Deactivate if any are expired or missing
+        if (
+            (permit_upto and permit_upto <= today)
+            or (pucc_upto and pucc_upto <= today)
+            or (insurance_upto and insurance_upto <= today)
+        ):
+            payload["is_active"] = False
+        else:
+            payload["is_active"] = True
 
         gross = float(data.get("vehicle_gross_weight", 0))
         print("🐍 File: fleet/service.py | Line: 200 | create ~ gross",gross)
@@ -351,6 +379,24 @@ class FleetService:
         current_dict = dict(current_row)
 
         did_toggle_active = False
+        check_query = text(f"""
+            SELECT 
+                (pucc_upto IS NULL OR pucc_upto < CURRENT_DATE) AS pucc_fail,
+                (permit_valid_upto IS NULL OR permit_valid_upto < CURRENT_DATE) AS permit_fail,
+                (insurance_upto IS NULL OR insurance_upto < CURRENT_DATE) AS insurance_fail
+            FROM {secrets.SCHEMA}.fleet_mast
+            WHERE fleet_id = :fleet_id
+        """)
+        fail_flags = self.c.execute(check_query, {"fleet_id": fleet_id}).mappings().first()
+
+        if fail_flags:
+            if fail_flags["insurance_fail"]:
+                return {"message": "Insurance expired or missing"}, 400
+            if fail_flags["permit_fail"]:
+                return {"message": "Permit expired or missing"}, 400
+            if fail_flags["pucc_fail"]:
+                return {"message": "PUCC expired or missing"}, 400
+
         if "is_active" in payload:
             new_active = payload.get("is_active")
             if new_active is not None and (bool(new_active) != bool(current_dict.get("is_active"))):
