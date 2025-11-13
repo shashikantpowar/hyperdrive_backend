@@ -60,19 +60,20 @@ def get_trips(event):
             dl.loc_name AS sink_loc_name,
             t.trip_locked_by,
             ad.name AS trip_locked_by_name,
-            COUNT(DISTINCT ssm.sequence_id) AS stops_count,
-            COUNT(DISTINCT sno.store_nonops_id) AS non_ops_count,
+            COUNT(CASE WHEN tt.is_active IS TRUE THEN tt.loc END) AS stops_count,
+            COUNT(CASE WHEN tt.is_active IS FALSE THEN tt.loc END) AS non_ops_count,
             (
                 SELECT json_agg(jsonb_build_object(
-                    'locSeq', ssm.sequence_order,
-                    'locCode', ssm.loc,
-                    'locName', ml.loc_name
-                ) ORDER BY ssm.sequence_order)
-                FROM {HYPERDRIVE_SCHEMA}.store_sequence_mast ssm
-                INNER JOIN master.loc ml ON ssm.loc = ml.loc
-                WHERE ssm.route_id = ru.route_id 
+                    'locSeq', subtt.sequence_order,
+                    'locCode', subtt.loc,
+                    'locName', ml.loc_name,
+                    'isActive', subtt.is_active
+                ) ORDER BY subtt.sequence_order)
+                FROM {HYPERDRIVE_SCHEMA}.trip_track subtt
+                INNER JOIN master.loc ml ON subtt.loc = ml.loc
+                WHERE subtt.trip_id = t.trip_id
             )::TEXT AS stops_details, 
-            ARRAY_AGG(ssm.loc ORDER BY ssm.sequence_order) AS stops_codes 
+            ARRAY_AGG(tt.loc ORDER BY tt.sequence_order) AS stops_codes
         FROM
             {HYPERDRIVE_SCHEMA}.trip t
         INNER JOIN {HYPERDRIVE_SCHEMA}.route_mast ru ON (t.route_id = ru.route_id)
@@ -80,8 +81,7 @@ def get_trips(event):
         INNER JOIN master.loc dl ON (ru.sink_dest = dl.loc)
         LEFT JOIN {HYPERDRIVE_SCHEMA}.fleet_mast f ON (t.vehicle_id = f.fleet_id)
         LEFT JOIN master.ad ad ON (t.trip_locked_by = ad.employeeid)
-        LEFT JOIN {HYPERDRIVE_SCHEMA}.store_sequence_mast ssm ON (ru.route_id = ssm.route_id)
-        LEFT JOIN {HYPERDRIVE_SCHEMA}.store_nonops sno ON (sno.trip_id = t.trip_id)
+        LEFT JOIN {HYPERDRIVE_SCHEMA}.trip_track tt ON (t.trip_id = tt.trip_id)
         GROUP BY
             t.trip_id,
             t.trip_reference,
