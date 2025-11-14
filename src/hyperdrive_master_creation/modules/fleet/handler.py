@@ -130,12 +130,13 @@ def update_fleet(**kwargs):
             svc = FleetService(s, user_id)
             res, status_code = svc.update(payload)
 
-            msg = (
-                "Approval request raised for fleet update."
-                if status_code == 202
-                else "Fleet updated successfully."
-            )
-            return success_response(status_code=status_code, msg=msg, result=res)
+            if status_code == 202:
+                return success_response(status_code=status_code, msg="Approval request raised for fleet update.", result=res)
+            elif status_code == 200:
+                return success_response(status_code=status_code, msg="Fleet updated successfully.", result=res)
+            else:
+                return error_response(status_code=status_code, error=res["error"])
+            
 
     except Exception as e:
         print("🐍 fleet/handler.py | update_fleet:", e)
@@ -353,7 +354,7 @@ def verify_vehicle_details(**kwargs):
     try:
         s3_client = boto3.client("s3", region_name="ap-south-1")
         bucket_name = secrets.HYPERDRIVE_BUCKET
-        s3_obj = s3_client.get_object(Bucket=bucket_name, Key=f"hyperdrive_uat/master/{s3_key}")
+        s3_obj = s3_client.get_object(Bucket=bucket_name, Key=f"{secrets.HYPERDRIVE_FOLDER}/master/{s3_key}")
         image_bytes = s3_obj["Body"].read()
         print(f"✅ Successfully fetched S3 object: {s3_key} ({len(image_bytes)} bytes)")
 

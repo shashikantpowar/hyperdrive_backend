@@ -254,7 +254,7 @@ class FleetService:
             raise Exception("RC document missing — please upload before fleet creation.")
 
         source_bucket = secrets.HYPERDRIVE_BUCKET
-        source_key = f"hyperdrive_uat/master/{s3_file_name}"
+        source_key = f"{secrets.HYPERDRIVE_FOLDER}/master/{s3_file_name}"
         content_type = get_content_type_from_s3(source_bucket, source_key)
         print("🧾 Content type detected:", content_type)
 
@@ -391,11 +391,11 @@ class FleetService:
 
         if fail_flags:
             if fail_flags["insurance_fail"]:
-                return {"message": "Insurance expired or missing"}, 400
+                return {"error": "Insurance expired or missing"}, 400
             if fail_flags["permit_fail"]:
-                return {"message": "Permit expired or missing"}, 400
+                return {"error": "Permit expired or missing"}, 400
             if fail_flags["pucc_fail"]:
-                return {"message": "PUCC expired or missing"}, 400
+                return {"error": "PUCC expired or missing"}, 400
 
         if "is_active" in payload:
             new_active = payload.get("is_active")
