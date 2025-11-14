@@ -21,8 +21,10 @@ DB_PASS=hyperdrive_secret_json["DB_PASS"]
 DB_NAME=hyperdrive_secret_json["DB_NAME"]
 DB_HOST=hyperdrive_secret_json["DB_HOST"]
 DB_PORT=hyperdrive_secret_json["DB_PORT"]
+MORE_SSO_PUBLIC_KEY_URI = hyperdrive_secret_json["SSO_PUBLIC_KEY_URI"]
 
-JWT_SECRET_KEY = hyperdrive_secret_json["JWT_SECRET_KEY"]
+
+# JWT_SECRET_KEY = hyperdrive_secret_json["JWT_SECRET_KEY"]
 
 encoded_password = quote_plus(DB_PASS)
 postgres_c = create_engine(f"postgresql://{DB_USER}:{encoded_password}@{DB_HOST}:{DB_PORT}/{DB_NAME}", echo=False,connect_args={"application_name": f"{APP_NAME}"}, poolclass=NullPool)

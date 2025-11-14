@@ -26,7 +26,7 @@ from more_sso import auth_required, init_sso_config, root_auth_required
 
 init_sso_config(
  public_key_uri=MORE_SSO_PUBLIC_KEY_URI,
- audience=MORE_SSO_AUDIENCE
+ audience="fleet"
 )
 
 
