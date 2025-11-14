@@ -255,8 +255,8 @@ def main(event, context):
         if raw_path == '/v1/trips/update_trip_track':
             payload = get_payload(event)
             validate(event=payload, schema=schemas.UPDATE_TRIP_TRACK)
-            return get_trips.update_trip_track(event)
-        
+            return get_trips.update_trip_track(event, token_data=token_data)
+
         if raw_path == '/v1/trips/update_trip_status':
             payload = get_payload(event)
             validate(event=payload, schema=schemas.UPDATE_TRIP_STATUS)
