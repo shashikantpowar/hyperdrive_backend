@@ -145,7 +145,7 @@ class HyperdriveProdStack(Stack):
 
         # --- Define API Key ---
         wms_api_key = apigw.ApiKey(self, "WmsApiKey",
-            api_key_name="HyperdriveWmsKey",
+            api_key_name="HyperdriveWmsProdKey",
             description="Key for WMS access to specific endpoints"
         )
 
