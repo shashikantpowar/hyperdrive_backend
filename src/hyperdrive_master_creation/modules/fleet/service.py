@@ -191,13 +191,13 @@ class FleetService:
             # raise Exception(f"RC status for vehicle '{vehicle_num}' is '{rc_status or 'UNKNOWN'}'. Only ACTIVE vehicles can be added.")
 
         payload.update({
-            "vehicle_category_description": data.get("vehicle_category_description"),
-            "permit_number": data.get("permit_number"),
-            "permit_valid_upto": data.get("permit_valid_upto"),
-            "pucc_upto": data.get("pucc_upto"),
-            "insurance_upto": data.get("insurance_upto"),
-            "maker_description": data.get("maker_description"),
-            "maker_model": data.get("maker_model"),
+            "vehicle_category_description": payload.get("vehicle_category_description") if payload.get("vehicle_category_description") else data.get("vehicle_category_description"),
+            "permit_number": payload.get("permit_number") if payload.get("permit_number") else data.get("permit_number"),
+            "permit_valid_upto": payload.get("permit_valid_upto") if payload.get("permit_valid_upto") else data.get("permit_valid_upto"),
+            "pucc_upto": payload.get("pucc_upto") if payload.get("pucc_upto") else data.get("pucc_upto"),
+            "insurance_upto": payload.get("insurance_upto") if payload.get("insurance_upto") else data.get("insurance_upto"),
+            "maker_description": payload.get("maker_description") if payload.get("maker_description") else data.get("maker_description"),
+            "maker_model": payload.get("maker_model") if payload.get("maker_model") else data.get("maker_model"),
         })
 
         today = date.today()
