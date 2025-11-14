@@ -1268,15 +1268,18 @@ def update_trip_track(event, token_data=None, _allowed_locations=None):
         status = payload.get('status')
 
         with postgres_c.begin() as connection:
+            # Authorization check
+            if not is_user_authorized_for_trip(connection, trip_id, _allowed_locations):
+                return _error_response(
+                    "Forbidden: You do not have permission to modify this trip.",
+                    403
+                )
             # Check the current trip track record
             check_sql = text(f"""
-                SELECT tt.loc_arr_act, tt.loc_dep_act, ssm.sequence_order
+                SELECT tt.loc_arr_act, tt.loc_dep_act, tt.sequence_order
                 FROM {HYPERDRIVE_SCHEMA}.trip_track tt
-                LEFT JOIN {HYPERDRIVE_SCHEMA}.store_sequence_mast ssm ON tt.loc = ssm.loc AND ssm.route_id = (
-                    SELECT route_id FROM {HYPERDRIVE_SCHEMA}.trip WHERE trip_id = :trip_id
-                )   
-                LEFT JOIN {HYPERDRIVE_SCHEMA}.store_nonops sno ON tt.trip_id = sno.trip_id AND tt.loc = sno.store_id
-                WHERE tt.trip_id = :trip_id AND tt.loc = :loc
+                WHERE tt.trip_id = :trip_id
+                AND tt.loc = :loc
             """)
 
             current_record = connection.execute(check_sql, {'trip_id': trip_id, 'loc': loc}).fetchone()
@@ -1302,14 +1305,12 @@ def update_trip_track(event, token_data=None, _allowed_locations=None):
             if seq_order > 1:
                 previous_incomplete_sql = text(f"""
                     SELECT count(*)
-                    FROM {HYPERDRIVE_SCHEMA}.trip_track tt
-                    LEFT JOIN {HYPERDRIVE_SCHEMA}.store_sequence_mast ssm ON tt.loc = ssm.loc AND ssm.route_id = (
-                        SELECT route_id FROM {HYPERDRIVE_SCHEMA}.trip WHERE trip_id = :trip_id
-                    )
-                    WHERE tt.trip_id = :trip_id
-                    AND ssm.sequence_order < :sequence_order
+                    FROM {HYPERDRIVE_SCHEMA}.trip_track
+                    WHERE trip_id = :trip_id
+                    AND sequence_order < :sequence_order
+                    AND is_active IS TRUE
                     AND NOT (
-                        (tt.loc_arr_act IS NOT NULL AND tt.loc_dep_act IS NOT NULL)
+                        (loc_arr_act IS NOT NULL AND loc_dep_act IS NOT NULL)
                     )
                 """)
 
