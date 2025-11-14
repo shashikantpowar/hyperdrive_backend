@@ -9,7 +9,7 @@ from aws_cdk import (
     CfnOutput
 )
 
-from .apis import MasterCreationApi, TripsApi, LocationsApi, AdhocTripsApi, S3MappingApi
+from .apis import MasterCreationApi, TripsApi, LocationsApi, AdhocTripsApi, S3MappingApi, ApprovalApi, GeneralApplicationApi
 from .models import master_creation_api_models, trips_api_models, locations_api_models, s3_mapping_models, ad_hoc_trips_api_models
 from constructs import Construct
 
@@ -21,12 +21,18 @@ class HyperdriveUatStack(Stack):
         security_group_id = self.node.try_get_context("security_group_id")
         lambda_role_arn = self.node.try_get_context("lambda_role_arn")
         ddr_layer_arn = self.node.try_get_context("ddr_layer_arn")
-        
+        more_sso_layer_arn = self.node.try_get_context("more_sso_layer_arn")
+        aws_lambda_powertools_layer_arn = self.node.try_get_context("aws_lambda_powertools_layer_arn")
+        hyperdrive_layer_arn = self.node.try_get_context("hyperdrive_layer_arn")
+
         vpc = ec2.Vpc.from_vpc_attributes(self, "MRL-Analytics-Prod-VPC", vpc_id=vpc_id, availability_zones=cdk.Fn.get_azs(),
                                           private_subnet_ids=["subnet-0aaa819c4ade8271f", "subnet-0385a23b0e90ecdb3"])
         security_grp = ec2.SecurityGroup.from_security_group_id(self, "COMMON_LAMBDA_SG", security_group_id=security_group_id)
         hyperdrive_uat_lambda_role = iam.Role.from_role_arn(self, "hyperdriveUatRole", role_arn=lambda_role_arn)
         ddr_layer = _lambda.LayerVersion.from_layer_version_arn(self, "ddr_layer", layer_version_arn=ddr_layer_arn)
+        more_sso_layer = _lambda.LayerVersion.from_layer_version_arn(self, "more_sso_layer", layer_version_arn=more_sso_layer_arn)
+        aws_lambda_powertools_layer = _lambda.LayerVersion.from_layer_version_arn(self, "aws_lambda_powertools_layer", layer_version_arn=aws_lambda_powertools_layer_arn)
+        hyperdrive_layer = _lambda.LayerVersion.from_layer_version_arn(self, "hyperdrive_layer", layer_version_arn=hyperdrive_layer_arn)
 
         hyperdrive_master_creation_uat_lambda = _lambda.Function(
             self,
@@ -40,7 +46,7 @@ class HyperdriveUatStack(Stack):
             memory_size=256,
             timeout=cdk.Duration.seconds(500),
             vpc=vpc,
-            layers=[ddr_layer],
+            layers=[hyperdrive_layer,aws_lambda_powertools_layer],
             role=hyperdrive_uat_lambda_role,
             security_groups=[security_grp],
             environment={
@@ -49,6 +55,11 @@ class HyperdriveUatStack(Stack):
                 "REGION": "ap-south-1",
                 "ENV": "Uat",
                 "JWT_SECRET_KEY": "hyperdrive",
+                "VERIFY_GPS_DEVICE_STATUS": "TRUE",
+                "HYPERDRIVE_BUCKET": "more-hyperdrive",
+                "SSO_AUDIENCE": "fleet_uat",
+                "HYPERDRIVE_FOLDER": "hyperdrive_uat",
+                "DOCUVERSE_API_URL" : "https://dev.internal.api.more.in/doc/"
             }
         )
         
@@ -69,7 +80,7 @@ class HyperdriveUatStack(Stack):
             memory_size=256,
             timeout=cdk.Duration.seconds(500),
             vpc=vpc,
-            layers=[ddr_layer],
+            layers=[hyperdrive_layer],
             role=hyperdrive_uat_lambda_role,
             security_groups=[security_grp],
             environment={
@@ -79,7 +90,10 @@ class HyperdriveUatStack(Stack):
                 "JWT_SECRET_KEY": "hyperdrive",
                 "S3_BUCKET": "more-hyperdrive",
                 "S3_FOLDER": "hyperdrive_uat",
-                "APP_NAME": "hyperdrive_trips_uat"
+                "APP_NAME": "hyperdrive_trips_uat",
+                "WMS_SCHEMA": "wmsplus_dev",
+                "MORE_SSO_PUBLIC_KEY_URI": "ea308b8b-4356-490d-bef9-f328abead6e1",
+                "MORE_SSO_AUDIENCE": "fleet_uat"
             }
         )
 
@@ -112,6 +126,49 @@ class HyperdriveUatStack(Stack):
         )
 
         locations_resource = api_v1_resource.add_resource("locations")
+        
+        # --- Grant consolidated permissions (Solution to 20480 byte limit) ---
+        # FIX 1: Correctly use the add_permission method syntax
+        hyperdrive_master_creation_uat_lambda.add_permission(
+            "ApiGatewayInvokeMaster",
+            principal=iam.ServicePrincipal("apigateway.amazonaws.com"),
+            source_arn=hyperdrive_uat_api.arn_for_execute_api("*", "/*")
+        )
+
+        # FIX 2: Apply the correct syntax to the Trips Lambda as well
+        hyperdrive_trips_uat_lambda.add_permission(
+            "ApiGatewayInvokeTrips",
+            principal=iam.ServicePrincipal("apigateway.amazonaws.com"),
+            source_arn=hyperdrive_uat_api.arn_for_execute_api("*", "/*")
+        )
+        # --- END Consolidated Permissions ---
+
+        # --- Define API Key ---
+        wms_api_key = apigw.ApiKey(self, "WmsApiKey",
+            api_key_name="HyperdriveWmsKey",
+            description="Key for WMS access to specific endpoints"
+        )
+
+        wms_usage_plan = apigw.UsagePlan(self, "WmsUsagePlan",
+            name="WmsAccessPlan",
+            throttle=apigw.ThrottleSettings(
+                rate_limit=100,  # 100 requests per second
+                burst_limit=30,  # 30 requests burst capacity
+            ),
+            quota=apigw.QuotaSettings(
+                limit=500000,  # 500,000 requests per month
+                period=apigw.Period.MONTH,
+            ),
+            api_stages=[
+                apigw.UsagePlanPerApiStage(
+                    api=hyperdrive_uat_api,
+                    stage=hyperdrive_uat_api.deployment_stage
+                )
+            ]
+        )
+
+        # Associate the key with the plan
+        wms_usage_plan.add_api_key(wms_api_key)
 
         # Now pass this shared resource to each API construct
         MasterCreationApi(self, "MasterCreationApi",
@@ -125,7 +182,8 @@ class HyperdriveUatStack(Stack):
             rest_api=hyperdrive_uat_api,
             api_v1_resource=api_v1_resource,
             request_validator=api_request_validator,
-            trips_lambda=hyperdrive_trips_uat_lambda
+            trips_lambda=hyperdrive_trips_uat_lambda,
+            required_api_key=wms_api_key
         )
 
         LocationsApi(self, "LocationsApi",
@@ -148,6 +206,20 @@ class HyperdriveUatStack(Stack):
             request_validator=api_request_validator,
             trips_lambda=hyperdrive_trips_uat_lambda
         )
+
+        ApprovalApi(self, "ApprovalApi",
+            rest_api=hyperdrive_uat_api,
+            api_v1_resource=api_v1_resource,
+            request_validator=api_request_validator,
+            master_lambda=hyperdrive_master_creation_uat_lambda
+        )
+        
+        GeneralApplicationApi(self, "GeneralApplicationApi",
+            rest_api=hyperdrive_uat_api,
+            api_v1_resource=api_v1_resource,
+            request_validator=api_request_validator,
+            master_lambda=hyperdrive_master_creation_uat_lambda
+        )        
 
         CfnOutput(self, "ApiGatewayEndpoint", description="API Gateway Endpoint for Hyperdrive UAT/PROD Lambda", value=hyperdrive_uat_api.url)
         

@@ -1,27 +1,23 @@
-POST_MODEL_V1 = {
+CONTRACT_CREATE_INPUT = {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "type": "object",
   "properties": {
-    "key1": {
-      "type": "string"
+    "vendorId": {
+      "type": "integer",
+      "minLength": 1
     },
-    "key2": {
-      "type": "string"
-    }
-  },
-  "required": ["key1", "key2"]
-}
-
-POST_MODEL_V2 = {
-  "$schema": "http://json-schema.org/draft-07/schema#",
-  "type": "object",
-  "properties": {
-    "id": {
-      "type": "number"
+    "contractDetails": {
+      "type": "string",
+      "minLength": 1
     },
-    "status": {
-      "type": "string"
-    }
+    "effectiveFrom": {
+      "type": "string",
+      "minLength": 1
+    },
+    "effectiveTo": {
+      "type": "string",
+      "minLength": 1
+    }  
   },
-  "required": ["id", "status"]
+  "required": ["vendorId", "effectiveFrom", "effectiveTo"]
 }

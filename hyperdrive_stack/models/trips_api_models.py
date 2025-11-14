@@ -32,7 +32,7 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
             required=["tripId", "isActive", "type"],
             properties={
                 "tripId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
-                "sequenceId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "sequenceOrder": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
                 "storeId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
                 "nonopsReason": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
                 "nonopsDetails": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
@@ -56,8 +56,69 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
         )
     )
 
+    propose_updated_distance_model = apigw.Model(
+        scope, "ProposeUpdatedDistanceModel",
+        rest_api=rest_api,
+        content_type="application/json",
+        schema=apigw.JsonSchema(
+            type=apigw.JsonSchemaType.OBJECT,
+            required=["tripId", "updatedKm", "reason"],
+            properties={
+                "tripId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "updatedKm": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER),
+                "reason": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING)
+            }
+        )
+    )
+
+    update_trip_track_model = apigw.Model(
+        scope, "UpdateTripTrackModel",
+        rest_api=rest_api,
+        content_type="application/json",
+        schema=apigw.JsonSchema(
+            type=apigw.JsonSchemaType.OBJECT,
+            required=["tripId", "storeId", "status"],
+            properties={
+                "tripId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "storeId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "status": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, enum=["dispatched", "arrived"])
+            }
+        )
+    )
+    
+    update_trip_status_model = apigw.Model(
+        scope, "UpdateTripStatusModel",
+        rest_api=rest_api,
+        content_type="application/json",
+        schema=apigw.JsonSchema(
+            type=apigw.JsonSchemaType.OBJECT,
+            required=["tripId", "status"],
+            properties={
+                "tripId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "status": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, enum=["Created", "InTransit", "Assigned", "Ended", "NonOps", "R2D"])
+            }
+        )
+    )
+
+    end_trip_model = apigw.Model(
+        scope, "EndTripModel",
+        rest_api=rest_api,
+        content_type="application/json",
+        schema=apigw.JsonSchema(
+            type=apigw.JsonSchemaType.OBJECT,
+            required=["tripId"],
+            properties={
+                "tripId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER)
+            }
+        )
+    )
+
     return {
         "presigned_url": presigned_url_model,
         "mark_non_ops": mark_non_ops_model,
-        "assign_vehicle": assign_vehicle_model
+        "assign_vehicle": assign_vehicle_model,
+        "propose_updated_distance": propose_updated_distance_model,
+        "update_trip_track": update_trip_track_model,
+        "update_trip_status": update_trip_status_model,
+        "end_trip": end_trip_model
     }

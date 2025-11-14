@@ -5,6 +5,31 @@ from aws_cdk import (
 )
 from constructs import Construct
 
+def create_proxy_integration(lambda_function: _lambda.Function) -> apigw.LambdaIntegration:
+    return apigw.LambdaIntegration(
+        lambda_function,
+        proxy=True,               # ← key change
+        allow_test_invoke=False
+    )
+
+def attach_default_gateway_responses(rest_api: apigw.RestApi):
+    # Ensure CORS headers are present on default 4XX/5XX from API Gateway itself
+    cors_headers = {
+        "Access-Control-Allow-Origin": "'*'",
+        "Access-Control-Allow-Headers": "'Content-Type,X-Api-Key,Authorization'",
+        "Access-Control-Allow-Methods": "'OPTIONS,POST,GET,PUT,PATCH,DELETE'",
+    }
+    apigw.GatewayResponse(
+        rest_api, "Default4XX",
+        type=apigw.ResponseType.DEFAULT_4XX,
+        response_headers=cors_headers
+    )
+    apigw.GatewayResponse(
+        rest_api, "Default5XX",
+        type=apigw.ResponseType.DEFAULT_5XX,
+        response_headers=cors_headers
+    )
+
 def create_non_proxy_integration(scope: Construct, rest_api: apigw.RestApi, lambda_function: _lambda.Function):
     """
     Creates a non-proxy Lambda integration with a default mapping template
@@ -13,6 +38,7 @@ def create_non_proxy_integration(scope: Construct, rest_api: apigw.RestApi, lamb
     return apigw.LambdaIntegration(
         lambda_function, 
         proxy=False,
+        allow_test_invoke=False,
         integration_responses=[
             apigw.IntegrationResponse(
                 status_code="200",
@@ -23,6 +49,16 @@ def create_non_proxy_integration(scope: Construct, rest_api: apigw.RestApi, lamb
                 },
                 response_templates={"application/json": ""},
             ),
+            apigw.IntegrationResponse(
+                status_code="400",
+                selection_pattern="^4.*", # Match any Lambda response starting with 4xx
+                response_parameters={
+                    'method.response.header.Access-Control-Allow-Origin': "'*'",
+                    'method.response.header.Access-Control-Allow-Headers': "'Content-Type,X-Api-Key,Authorization'",
+                    'method.response.header.Access-Control-Allow-Methods': "'OPTIONS,POST,GET,PUT,PATCH,DELETE'"
+                },
+                response_templates={"application/json": "$input.body"}
+            )
         ],
         request_templates={
             "application/json": '''
@@ -76,6 +112,14 @@ def create_method_response():
     return [
         apigw.MethodResponse(
             status_code="200",
+            response_parameters={
+                'method.response.header.Access-Control-Allow-Origin': True,
+                'method.response.header.Access-Control-Allow-Headers': True,
+                'method.response.header.Access-Control-Allow-Methods': True
+            }
+        ),
+        apigw.MethodResponse(
+            status_code="400",
             response_parameters={
                 'method.response.header.Access-Control-Allow-Origin': True,
                 'method.response.header.Access-Control-Allow-Headers': True,

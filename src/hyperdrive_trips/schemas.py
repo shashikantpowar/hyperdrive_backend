@@ -90,6 +90,28 @@ VEHICLE_DETAILS={
   "required": [ "fleet_id"]
 }
 
+RATE_DETAILS={
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "rateId": {
+      "type": "number"
+    }
+  },
+  "required": [ "rateId"]
+}
+
+ROUTE_DETAILS={
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "routeId": {
+      "type": "number"
+    }
+  },
+  "required": [ "routeId"]
+}
+
 MARK_NON_OPS_ROUTE={
   "$schema": "http://json-schema.org/draft-07/schema#",
   "type": "object",
@@ -97,7 +119,7 @@ MARK_NON_OPS_ROUTE={
     "tripId": {
       "type": "number"
     },
-    "sequenceId": {
+    "sequenceOrder": {
       "type": "number"
     },
     "storeId": {
@@ -116,7 +138,7 @@ MARK_NON_OPS_ROUTE={
       "type": "boolean"
     }
   },
-  "required": [ "tripId", "sequenceId", "storeId", "type", "isActive"]
+  "required": [ "tripId", "sequenceOrder", "storeId", "type", "isActive"]
 }
 
 MARK_NON_OPS_TRIP={
@@ -126,7 +148,7 @@ MARK_NON_OPS_TRIP={
     "tripId": {
       "type": "number"
     },
-    "sequenceId": {
+    "sequenceOrder": {
       "type": "number"
     },
     "storeId": {
@@ -239,8 +261,42 @@ CREATE_AD_HOC_TRIP={
     "estimatedTime": {
       "type": "string"
     },
-    "checkActiveTripsFlag": {
+    "createAdhocDeactivateTrips":
+    {
       "type": "boolean"
+    },
+    "forceCreate":
+    {
+      "type": "boolean"
+    },
+    "createAdhocDeactivateTripsList":
+    {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      }
+    },
+    "stopsToMarkNonOps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "tripId",
+          "sequenceId",
+          "storeId"
+        ],
+        "properties": {
+          "tripId": {
+            "type": "integer"
+          },
+          "sequenceId": {
+            "type": "integer"
+          },
+          "storeId": {
+            "type": "integer"
+          }
+        }
+      }
     }
   },
   "required": [
@@ -252,7 +308,8 @@ CREATE_AD_HOC_TRIP={
     "contractId",
     "rateId",
     "vehicleId",
-    "checkActiveTripsFlag"
+    "createAdhocDeactivateTrips",
+    "forceCreate"
   ]
 }
 
@@ -265,4 +322,190 @@ CHECK_LOC_IN_TRIPS={
     }
   },
   "required": ["locCode"]
+}
+
+GET_AVAILABLE_VEHICLES={
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "tripId": {
+      "type": "number"
+    }
+  },
+  "required": ["tripId"]
+}
+
+TRIP_PROGRESS_DETAILS={
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "tripId": {
+      "type": "number"
+    }
+  },
+  "required": ["tripId"]
+}
+
+PROPOSE_UPDATED_DISTANCE={
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "tripId": {
+      "type": "number"
+    },
+    "updatedKm": {
+      "type": "number"
+    },
+    "reason": {
+      "type": "string"
+    }
+  },
+  "required": [ "tripId", "updatedKm", "reason"]
+}
+
+GET_LOCS = {
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "searchKey": {
+      "type": "string"
+    }
+  },
+  "required": []
+}
+
+GET_CONTRACTS = {
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "freightMethod": {
+      "type": "string",
+      "enum": ["FR", "PKM", "MGPKM"]
+    }
+  },
+  "required": ["freightMethod"]
+}
+
+UPDATE_TRIP_TRACK={
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "tripId": {
+      "type": "number"
+    },
+    "storeId": {
+      "type": "number"
+    },
+    "status": {
+      "type": "string",
+      "enum": ["dispatched", "arrived"]
+    }
+  },
+  "required": [ "tripId", "storeId", "status"]
+}
+
+UPDATE_TRIP_STATUS={
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "tripId": {
+      "type": "number"
+    },
+    "status": {
+      "type": "string",
+      "enum": ["Created", "InTransit", "Assigned", "Ended", "NonOps", "R2D"]
+    }
+  },
+  "required": [ "tripId", "status"]
+}
+
+DOC_GENERATION={
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "bolNo": {
+      "type": "number"
+    },
+    "docType": {
+      "type": "string"
+    }
+  },
+  "required": [ "bolNo", "docType"]
+}
+
+WMS_TRIPS={
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "loc": {
+      "type": "string"
+    }
+  }
+}
+
+CHECK_LOC_SHIPMENT={
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "locCode": {
+      "type": "number"
+    },
+    "tripId": {
+      "type": "number"
+    }
+  },
+  "required": ["locCode", "tripId"]
+}
+
+CHECK_GEO_FENCING={
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "locCode": {
+      "type": "number"
+    },
+    "userLatitude": {
+      "type": "number"
+    },
+    "userLongitude": {
+      "type": "number"
+    }
+  },
+  "required": ["locCode", "userLatitude", "userLongitude"]
+}
+
+END_TRIP={
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "tripId": {
+      "type": "number"
+    }
+  },
+  "required": ["tripId"]
+}
+
+DOC_GEN_STATUS={
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "tripId": {
+      "type": "number"
+    }
+  },
+  "required": ["tripId"]
+}
+
+IS_DOC_GEN_REQUIRED={
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "tripId": {
+      "type": "number"
+    },
+    "locCode": {
+      "type": "number"
+    }
+  },
+  "required": ["tripId", "locCode"]
 }
