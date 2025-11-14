@@ -254,7 +254,7 @@ class FleetService:
             raise Exception("RC document missing — please upload before fleet creation.")
 
         source_bucket = secrets.HYPERDRIVE_BUCKET
-        source_key = f"hyperdrive_uat/master/{s3_file_name}"
+        source_key = f"{secrets.HYPERDRIVE_FOLDER}/master/{s3_file_name}"
         content_type = get_content_type_from_s3(source_bucket, source_key)
         print("🧾 Content type detected:", content_type)
 
@@ -391,11 +391,11 @@ class FleetService:
 
         if fail_flags:
             if fail_flags["insurance_fail"]:
-                return {"message": "Insurance expired or missing"}, 400
+                return {"error": "Insurance expired or missing"}, 400
             if fail_flags["permit_fail"]:
-                return {"message": "Permit expired or missing"}, 400
+                return {"error": "Permit expired or missing"}, 400
             if fail_flags["pucc_fail"]:
-                return {"message": "PUCC expired or missing"}, 400
+                return {"error": "PUCC expired or missing"}, 400
 
         if "is_active" in payload:
             new_active = payload.get("is_active")
@@ -622,49 +622,8 @@ class FleetService:
             WHERE {where_sql}
             ORDER BY {order_sql}
             LIMIT :limit OFFSET :offset
-        """)        
-        # q = text(f"""
-        #     SELECT
-        #         fm.fleet_id,
-        #         fm.vehicle_num,
-        #         fm.vendor_id,
-        #         ms.sup_name AS vendor_name,
-        #         fm.vehicle_type,
-        #         fm.payload_wt::float,
-        #         fm.payload_vol::float,
-        #         fm.length_ft::float,
-        #         fm.width_ft::float,
-        #         fm.height_ft::float,
-        #         fm.volume_cft::float,
-        #         fm.km_type,
-        #         fm.gps_provider,
-        #         fm.gps_device_number,
-        #         fm.is_gps_enabled,
-        #         fm.is_active,
-        #         fm.manufac_year,
-        #         fm.reg_date::varchar,
-        #         fm.rc_doc_id,
-        #         fm.vehicle_category_description,
-        #         fm.permit_number,
-        #         fm.permit_valid_upto::varchar,
-        #         fm.pucc_upto::varchar,
-        #         fm.insurance_upto::varchar,
-        #         fm.maker_description,
-        #         fm.maker_model,
-        #         fm.vehicle_category,
-        #         (va.vehicle_details::jsonb -> 'data' ->> 'vehicle_gross_weight')::float AS vehicle_gross_weight,
-        #         (va.vehicle_details::jsonb -> 'data' ->> 'unladen_weight')::float      AS vehicle_unladen_weight,
-        #         fm.created_at::varchar,
-        #         fm.updated_at::varchar
-        #     FROM {secrets.SCHEMA}.fleet_mast fm
-        #     INNER JOIN {secrets.MASTER_SCHEMA}.supplier ms ON ms.supplier = fm.vendor_id
-        #     {join_contract_sql}
-        #     {join_attrs_sql}
-        #     WHERE {where_sql}
-        #     ORDER BY {order_sql}
-        #     LIMIT :limit OFFSET :offset
-        # """)
-
+        """)   
+        print(q)     
         query_params.update({"limit": limit, "offset": (offset - 1) * limit})
 
         # --- Count query ---

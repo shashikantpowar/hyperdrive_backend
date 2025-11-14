@@ -1002,9 +1002,10 @@ class ApprovalService:
                         if cname_row:
                             record["contract_name"] = cname_row["contract_name"]     
                             record["freight_method"] = cname_row["freight_method"]                    
+                        updated["freight_method"] = cname_row["freight_method"] 
                     else:
                         record["contract_name"] = updated.get("contract_name") or original.get("contract_name")
-                    updated["freight_method"] = cname_row["freight_method"] 
+                    
 
                 rate_name = updated.get("name") or original.get("name")
                 if not rate_name:
