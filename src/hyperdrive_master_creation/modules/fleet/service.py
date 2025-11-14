@@ -191,13 +191,13 @@ class FleetService:
             # raise Exception(f"RC status for vehicle '{vehicle_num}' is '{rc_status or 'UNKNOWN'}'. Only ACTIVE vehicles can be added.")
 
         payload.update({
-            "vehicle_category_description": data.get("vehicle_category_description"),
-            "permit_number": data.get("permit_number"),
-            "permit_valid_upto": data.get("permit_valid_upto"),
-            "pucc_upto": data.get("pucc_upto"),
-            "insurance_upto": data.get("insurance_upto"),
-            "maker_description": data.get("maker_description"),
-            "maker_model": data.get("maker_model"),
+            "vehicle_category_description": payload.get("vehicle_category_description") if payload.get("vehicle_category_description") else data.get("vehicle_category_description"),
+            "permit_number": payload.get("permit_number") if payload.get("permit_number") else data.get("permit_number"),
+            "permit_valid_upto": payload.get("permit_valid_upto") if payload.get("permit_valid_upto") else data.get("permit_valid_upto"),
+            "pucc_upto": payload.get("pucc_upto") if payload.get("pucc_upto") else data.get("pucc_upto"),
+            "insurance_upto": payload.get("insurance_upto") if payload.get("insurance_upto") else data.get("insurance_upto"),
+            "maker_description": payload.get("maker_description") if payload.get("maker_description") else data.get("maker_description"),
+            "maker_model": payload.get("maker_model") if payload.get("maker_model") else data.get("maker_model"),
         })
 
         today = date.today()
@@ -440,88 +440,7 @@ class FleetService:
             )
 
         return {"status": "pending", "fleetId": fleet_id, "diff": diff_dict}, 202
-     
-    # def update(self, payload):
-    #     fleet_id = payload.get("fleet_id")
-    #     if not fleet_id:
-    #         raise Exception("fleet_id is required for update.")
-
-    #     payload["updated_by"] = str(self.owner_user_id)
-
-    #     excluded = {"fleet_id", "created_at", "s3_file_name"}
-    #     update_fields = [f"{k} = :{k}" for k in payload.keys() if k not in excluded]
-
-    #     if not update_fields and not payload.get("s3_file_name"):
-    #         raise Exception("No fields provided for update.")
-
-    #     try:
-    #         if update_fields:
-    #             sql = text(f"""
-    #                 UPDATE {secrets.SCHEMA}.fleet_mast
-    #                 SET {', '.join(update_fields)}, updated_at = NOW()
-    #                 WHERE fleet_id = :fleet_id
-    #                 RETURNING fleet_id, vehicle_num, vehicle_type,
-    #                         payload_wt::float, payload_vol::float, is_gps_enabled,
-    #                         rc_doc_id, updated_at::varchar
-    #             """)
-    #             row = self.c.execute(sql, payload).mappings().first()
-    #             if not row:
-    #                 raise FleetNotFound(f"Fleet ID {fleet_id} not found.")
-    #             self.c.commit()
-    #             fleet = {snake_to_camel_case(k): v for k, v in row.items()}
-    #         else:
-    #             fleet = {"fleetId": fleet_id}
-
-    #         s3_file_name = payload.get("s3_file_name")
-    #         if s3_file_name:
-    #             print(f"📄 RC file received for fleet update: {s3_file_name}")
-
-    #             source_bucket = secrets.HYPERDRIVE_BUCKET
-    #             source_key = f"hyperdrive_uat/master/{s3_file_name}"
-
-    #             # Detect MIME type from S3
-    #             content_type = get_content_type_from_s3(source_bucket, source_key)
-    #             print("🧾 Content type detected:", content_type)
-
-    #             # Generate presigned POST for Docuverse destination
-    #             dest_post_data = pre_signed_post(payload={"key": s3_file_name, "content_type": content_type})
-
-    #             try:
-    #                 upload_result = push_file_from_a_to_b(source_bucket, source_key, dest_post_data)
-    #                 print("✅ File successfully pushed to Docuverse bucket.")
-    #             except Exception as e:
-    #                 print(f"🚨 RC document upload failed: {e}")
-    #                 raise Exception("Upload to destination bucket failed; aborting fleet update.")
-
-    #             # --- Step 3: Register in Docuverse ---
-    #             payload_res = invoke_docuverse_api(s3_file_name)
-    #             print("🐍 File: fleet/service.py | update | invoke_docuverse_api response:", payload_res)
-
-    #             if payload_res.get("statusCode") == 200:
-    #                 doc_id = payload_res.get("body", {}).get("result", {}).get("doc_id", [None])[0]
-    #                 print(f"📎 Received rc_doc_id from Docuverse: {doc_id}")
-
-    #                 upd_q = text(f"""
-    #                     UPDATE {secrets.SCHEMA}.fleet_mast
-    #                     SET rc_doc_id = :doc_id, updated_at = NOW()
-    #                     WHERE fleet_id = :fleet_id
-    #                 """)
-    #                 self.c.execute(upd_q, {"doc_id": doc_id, "fleet_id": fleet_id})
-    #                 self.c.commit()
-
-    #                 fleet["rcDocId"] = doc_id
-    #             else:
-    #                 print("⚠️ Docuverse registration failed; rc_doc_id not updated.")
-    #                 fleet["rcDocId"] = None
-
-    #         return fleet, 200
-
-    #     except Exception as e:
-    #         self.c.rollback()
-    #         print("❌ Exception during fleet update:", e)
-    #         raise
-
-
+    
     def list(self, params, limit=10, offset=1, search=""):
         where = ["approval_status = 'approved' "]
         query_params = {}
