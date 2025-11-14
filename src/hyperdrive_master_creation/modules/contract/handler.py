@@ -178,7 +178,7 @@ def contract_create(**kwargs):
 
         existing_name = s.execute(name_check_sql, {"contract_name": payload["contract_name"].strip()}).mappings().first()
         if existing_name:
-            return success_response(status_code=409, error=f"Contract name '{payload['contract_name']}' already exists. Please use a different name.")
+            return error_response(status_code=409, error=f"Contract name '{payload['contract_name']}' already exists. Please use a different name.")
         
         svc = ContractService(s, user_id)
         res, status_code = svc.create(payload)
