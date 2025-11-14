@@ -389,16 +389,18 @@ class FleetService:
         """)
         fail_flags = self.c.execute(check_query, {"fleet_id": fleet_id}).mappings().first()
 
-        if fail_flags:
-            if fail_flags["insurance_fail"]:
-                return {"error": "Insurance expired or missing"}, 400
-            if fail_flags["permit_fail"]:
-                return {"error": "Permit expired or missing"}, 400
-            if fail_flags["pucc_fail"]:
-                return {"error": "PUCC expired or missing"}, 400
 
         if "is_active" in payload:
             new_active = payload.get("is_active")
+            if new_active == True:
+                if fail_flags:
+                    if fail_flags["insurance_fail"]:
+                        return {"error": "Insurance expired or missing"}, 400
+                    if fail_flags["permit_fail"]:
+                        return {"error": "Permit expired or missing"}, 400
+                    if fail_flags["pucc_fail"]:
+                        return {"error": "PUCC expired or missing"}, 400            
+            
             if new_active is not None and (bool(new_active) != bool(current_dict.get("is_active"))):
                 upd = text(f"""
                     UPDATE {secrets.SCHEMA}.fleet_mast
