@@ -130,12 +130,13 @@ def update_fleet(**kwargs):
             svc = FleetService(s, user_id)
             res, status_code = svc.update(payload)
 
-            msg = (
-                "Approval request raised for fleet update."
-                if status_code == 202
-                else "Fleet updated successfully."
-            )
-            return success_response(status_code=status_code, msg=msg, result=res)
+            if status_code == 202:
+                return success_response(status_code=status_code, msg="Approval request raised for fleet update.", result=res)
+            elif status_code == 200:
+                return success_response(status_code=status_code, msg="Fleet updated successfully.", result=res)
+            else:
+                return error_response(status_code=status_code, error=res["error"])
+            
 
     except Exception as e:
         print("🐍 fleet/handler.py | update_fleet:", e)

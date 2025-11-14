@@ -391,11 +391,11 @@ class FleetService:
 
         if fail_flags:
             if fail_flags["insurance_fail"]:
-                return {"message": "Insurance expired or missing"}, 400
+                return {"error": "Insurance expired or missing"}, 400
             if fail_flags["permit_fail"]:
-                return {"message": "Permit expired or missing"}, 400
+                return {"error": "Permit expired or missing"}, 400
             if fail_flags["pucc_fail"]:
-                return {"message": "PUCC expired or missing"}, 400
+                return {"error": "PUCC expired or missing"}, 400
 
         if "is_active" in payload:
             new_active = payload.get("is_active")
