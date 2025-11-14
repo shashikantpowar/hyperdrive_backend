@@ -366,9 +366,6 @@ def dc_city_list(**kwargs):
 def pre_signed_post(**kwargs):
     payload = kwargs.get("payload")
     key = payload.get("key")
-    # content_type = payload.get("content_type")
-    # lambda_ = boto3.client("lambda")
-    # fn_arn = "docuverse_uat_v2" 
 
     payload = kwargs["payload"]
     s3_key = key

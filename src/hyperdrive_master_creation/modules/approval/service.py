@@ -516,6 +516,26 @@ class ApprovalService:
                 return {"error": f"Error while applying approval: {str(e)}"}, 500
 
         elif status.lower() == "rejected":
+            if row["action_type"].lower() == "create":
+                entity_type = row["entity_type"]
+                entity_id = row["entity_id"]
+                table_map = {
+                    "contract": "contract_mast",
+                    "rate": "rate_mast",
+                    "route": "route_mast",
+                    "fleet": "fleet_mast"
+                }
+                table_name = table_map.get(entity_type)
+                if table_name:
+                    upd_status = text(f"""
+                        UPDATE {secrets.SCHEMA}.{table_name}
+                        SET approval_status = 'rejected',
+                            approver_id = :approver_id,
+                            updated_at = NOW()
+                        WHERE {entity_type}_id = :eid
+                    """)
+                    self.c.execute(upd_status, {"eid": entity_id, "approver_id": approver_id})                
+
             upd = text(f"""
                 UPDATE {secrets.SCHEMA}.approval_queue
                 SET status = 'rejected',

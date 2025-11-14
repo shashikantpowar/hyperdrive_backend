@@ -5,7 +5,7 @@ import aws_cdk as cdk
 from aws_cdk import Tags
 
 from hyperdrive_stack.hyperdrive_uat_stack import HyperdriveUatStack
-#from hyperdrive_stack.hyperdrive_prod_stack import HyperdriveProdStack
+from hyperdrive_stack.hyperdrive_prod_stack import HyperdriveProdStack
 
 app = cdk.App()
 # Development environment
@@ -24,18 +24,19 @@ Tags.of(hyperdrive_uat_stack).add("Project", "hyperdrive")
 Tags.of(hyperdrive_uat_stack).add("Env", "Uat")
 
 # Production environment
-# hyperdrive_prod_stack = HyperdriveProdStack(
-#     app,
-#     "HyperdriveProdStack",
-#     env=cdk.Environment(
-#         account=os.environ["CDK_DEFAULT_ACCOUNT"],
-#         region=os.environ["CDK_DEFAULT_REGION"].format(),
-#     ),
-#     description="Hyperdrive Prod stack getting use to create project for production environment",
-# )
-# Tags.of(hyperdrive_prod_stack).add("Name", "HyperdriveProdStack")
-# Tags.of(hyperdrive_prod_stack).add("Owner", "Yashpal Yadav")
-# Tags.of(hyperdrive_prod_stack).add("Project", "hyperdrive")
-# Tags.of(hyperdrive_prod_stack).add("Env", "Prod")
+hyperdrive_prod_stack = HyperdriveProdStack(
+    app,
+    "HyperdriveProdStack",
+    env=cdk.Environment(
+        account=os.environ["CDK_DEFAULT_ACCOUNT"],
+        region=os.environ["CDK_DEFAULT_REGION"].format(),
+    ),
+    description="Hyperdrive Prod stack getting use to create project for production environment",
+)
+Tags.of(hyperdrive_prod_stack).add("Name", "HyperdriveProdStack")
+Tags.of(hyperdrive_prod_stack).add("Owner", "Anurag/Vikas/Rahul")
+Tags.of(hyperdrive_prod_stack).add("Project", "hyperdrive")
+Tags.of(hyperdrive_prod_stack).add("Env", "Prod")
+
 
 app.synth()

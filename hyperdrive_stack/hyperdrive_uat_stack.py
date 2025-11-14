@@ -56,7 +56,10 @@ class HyperdriveUatStack(Stack):
                 "ENV": "Uat",
                 "JWT_SECRET_KEY": "hyperdrive",
                 "VERIFY_GPS_DEVICE_STATUS": "TRUE",
-                "HYPERDRIVE_BUCKET": "more-hyperdrive"
+                "HYPERDRIVE_BUCKET": "more-hyperdrive",
+                "SSO_AUDIENCE": "fleet_uat",
+                "HYPERDRIVE_FOLDER": "hyperdrive_uat",
+                "DOCUVERSE_API_URL" : "https://dev.internal.api.more.in/doc/"
             }
         )
         

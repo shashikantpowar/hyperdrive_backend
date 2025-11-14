@@ -278,9 +278,9 @@ def _get_or_fetch_distance(s, from_loc: int, to_loc: int) -> tuple[float, int]:
 
     upsert = text(f"""
         INSERT INTO {secrets.SCHEMA}.distance_matrix
-            (from_loc, to_loc, distance_google, duration_google, from_lat, from_long, to_lat, to_long)
+            (from_loc, to_loc, distance_google, duration_google, from_lat, from_long, to_lat, to_long, updated_at)
         VALUES
-            (:from_loc, :to_loc, :distance_km, :duration_min, :from_lat, :from_long, :to_lat, :to_long)
+            (:from_loc, :to_loc, :distance_km, :duration_min, :from_lat, :from_long, :to_lat, :to_long, NOW())
         ON CONFLICT (from_loc, to_loc)
         DO UPDATE SET
             distance_google = EXCLUDED.distance_google,
@@ -288,7 +288,8 @@ def _get_or_fetch_distance(s, from_loc: int, to_loc: int) -> tuple[float, int]:
             from_lat        = EXCLUDED.from_lat,
             from_long       = EXCLUDED.from_long,
             to_lat          = EXCLUDED.to_lat,
-            to_long          = EXCLUDED.to_long
+            to_long         = EXCLUDED.to_long,
+            updated_at      = NOW()
     """)
     s.execute(upsert, {
         "from_loc": from_loc,

@@ -15,7 +15,7 @@ logger.setLevel(secrets.LOG_LEVEL)
 
 init_sso_config(
  public_key_uri=secrets.SSO_PUBLIC_KEY_URI,
- audience="fleet_uat"
+ audience=secrets.SSO_AUDIENCE
 )
 
 
