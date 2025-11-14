@@ -1256,7 +1256,7 @@ def propose_updated_distance(event, token_data=None, _allowed_locations=None):
 
 
 @require_scope_for_any_location(WRITE_TRIP)
-def update_trip_track(event):
+def update_trip_track(event, token_data=None, _allowed_locations=None):
     """
     Marks trip status at a specific stop in a secure and robust manner.
     """
