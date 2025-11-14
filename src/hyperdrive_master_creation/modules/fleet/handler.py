@@ -354,7 +354,7 @@ def verify_vehicle_details(**kwargs):
     try:
         s3_client = boto3.client("s3", region_name="ap-south-1")
         bucket_name = secrets.HYPERDRIVE_BUCKET
-        s3_obj = s3_client.get_object(Bucket=bucket_name, Key=f"hyperdrive_uat/master/{s3_key}")
+        s3_obj = s3_client.get_object(Bucket=bucket_name, Key=f"{secrets.HYPERDRIVE_FOLDER}/master/{s3_key}")
         image_bytes = s3_obj["Body"].read()
         print(f"✅ Successfully fetched S3 object: {s3_key} ({len(image_bytes)} bytes)")
 

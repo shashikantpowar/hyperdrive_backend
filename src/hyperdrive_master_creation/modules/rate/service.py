@@ -118,7 +118,7 @@ class RateService:
             payload["is_active"] = eff_from <= current_date <= eff_to
 
         source_bucket = secrets.HYPERDRIVE_BUCKET
-        source_key = f"hyperdrive_uat/master/{s3_file_name}"
+        source_key = f"{secrets.HYPERDRIVE_FOLDER}/master/{s3_file_name}"
         content_type = get_content_type_from_s3(source_bucket, source_key)
         dest_post_data = pre_signed_post(payload={"key": s3_file_name, "content_type": content_type})
         push_file_from_a_to_b(source_bucket, source_key, dest_post_data)

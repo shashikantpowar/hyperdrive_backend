@@ -254,7 +254,7 @@ class FleetService:
             raise Exception("RC document missing — please upload before fleet creation.")
 
         source_bucket = secrets.HYPERDRIVE_BUCKET
-        source_key = f"hyperdrive_uat/master/{s3_file_name}"
+        source_key = f"{secrets.HYPERDRIVE_FOLDER}/master/{s3_file_name}"
         content_type = get_content_type_from_s3(source_bucket, source_key)
         print("🧾 Content type detected:", content_type)
 
