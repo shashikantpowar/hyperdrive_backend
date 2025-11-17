@@ -329,8 +329,9 @@ def main(event, context):
             return get_trips.fms_vendor(event, token_data=token_data)
 
         if raw_path == '/v1/trips/contracts':
+            query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
             params = {
-            "supplier": query_params.get("supplier")
+            "vendorId": int(query_params.get("vendorId"))
             }
             validate(event=params, schema=schemas.SUPPLIER_CONTRACTS)
             return get_trips.contracts(event, token_data=token_data)
