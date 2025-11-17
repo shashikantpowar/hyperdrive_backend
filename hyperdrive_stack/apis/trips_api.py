@@ -252,3 +252,11 @@ class TripsApi(Construct):
             },
             method_responses=method_response
         )
+
+        fms_vendor_resource = trips_resource.add_resource("fms_vendor")
+        fms_vendor_resource.add_method(
+            "GET",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            method_responses=method_response
+        )

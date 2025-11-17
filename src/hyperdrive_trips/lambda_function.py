@@ -325,6 +325,9 @@ def main(event, context):
             validate(event=params, schema=schemas.IS_DOC_GEN_REQUIRED)
             return get_trips.is_doc_gen_required(event, token_data=token_data)
 
+        if raw_path == '/v1/trips/fms_vendor':
+            return get_trips.fms_vendor(event, token_data=token_data)
+
         else:
             return response(404, "Endpoint not found", "error")
 

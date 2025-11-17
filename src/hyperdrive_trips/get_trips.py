@@ -1663,3 +1663,48 @@ def is_doc_gen_required(event, token_data=None, _allowed_locations=None):
     except Exception as e:
         logger.error(f"Error checking location shipment for trip_id {trip_id}: {str(e)}")
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
+
+#@require_scope_for_any_location(VIEW_TRIP)
+def fms_vendor(event, token_data=None, _allowed_locations=None):
+    """
+    Retrieves all active FMS vendor details from master.supplier.
+    """
+    try:
+        base_sql = text("""
+            SELECT
+                supplier,
+                sup_name,
+                sup_status,
+                pan_number,
+                gstin
+            FROM
+                master.supplier
+            WHERE
+                is_fms_vendor IS TRUE
+        """)
+
+        logger.info("Executing fms_vendor query")
+
+        with postgres_c.begin() as connection:
+            fms_vendor_df = pd.read_sql(base_sql, con=connection)
+
+        if fms_vendor_df.empty:
+            logger.warning("No FMS vendors found.")
+            return _error_response("FMS Vendors not found", 404)
+
+        # Convert column names to camelCase for the response
+        fms_vendor_df.columns = [snack_to_camel_case(col) for col in fms_vendor_df.columns]
+
+        response_data = fms_vendor_df.to_dict("records")
+
+        logger.info(f"Successfully retrieved {len(response_data)} FMS vendors")
+
+        return {
+            "statusCode": 200,
+            "msg": "Success",
+            "result": response_data
+        }
+
+    except Exception as e:
+        logger.error(f"Error retrieving FMS vendor details: {str(e)}")
+        return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
