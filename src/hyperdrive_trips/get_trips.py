@@ -1266,6 +1266,8 @@ def update_trip_track(event, token_data=None, _allowed_locations=None):
         trip_id = payload.get('tripId')
         loc = payload.get('storeId')
         status = payload.get('status')
+        # Extract user ID from token data
+        user_id = token_data.get('employee_id') if token_data else 'unknown'
 
         with postgres_c.begin() as connection:
             # Authorization check
@@ -1322,14 +1324,21 @@ def update_trip_track(event, token_data=None, _allowed_locations=None):
             params = {
                 'trip_id': trip_id,
                 'loc': loc,
-                'status': status
+                'status': status,
+                'user_id': user_id
             }
 
             update_sql = text(f"""
                 UPDATE {HYPERDRIVE_SCHEMA}.trip_track
                 SET
                     loc_arr_act = CASE WHEN :status = 'arrived' AND loc_arr_act IS NULL THEN CURRENT_TIMESTAMP ELSE loc_arr_act END,
-                    loc_dep_act = CASE WHEN :status = 'dispatched' AND loc_dep_act IS NULL THEN CURRENT_TIMESTAMP ELSE loc_dep_act END
+                    loc_dep_act = CASE WHEN :status = 'dispatched' AND loc_dep_act IS NULL THEN CURRENT_TIMESTAMP ELSE loc_dep_act END,
+                    status = CASE
+                        WHEN :status = 'arrived' THEN 'Arrived'
+                        WHEN :status = 'dispatched' THEN 'Completed'
+                        ELSE status
+                    END,
+                    updated_by = :user_id
                 WHERE trip_id = :trip_id AND loc = :loc
             """)
 
