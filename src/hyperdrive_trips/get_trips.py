@@ -1672,11 +1672,11 @@ def fms_vendor(event, token_data=None, _allowed_locations=None):
     try:
         base_sql = text("""
             SELECT
-                supplier,
-                sup_name,
-                sup_status,
-                pan_number,
-                gstin
+                supplier as vendor_id,
+                sup_name as vendor_name,
+                sup_status as vendor_status,
+                pan_number as vendor_pan_number,
+                gstin as vendor_gstin
             FROM
                 master.supplier
             WHERE
@@ -1707,4 +1707,62 @@ def fms_vendor(event, token_data=None, _allowed_locations=None):
 
     except Exception as e:
         logger.error(f"Error retrieving FMS vendor details: {str(e)}")
+        return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
+
+
+#@require_scope([CONTRACT_VIEW])
+def contracts(event, token_data=None):
+    """
+    Retrieves all active contracts for a given vendor.
+    """
+    try:
+        # 2. FIX: Extract query params correctly
+        query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
+        vendor_id = query_params.get("vendorId")
+
+        # 3. FIX: Secure, parameterized query
+        base_sql = text(f"""
+            SELECT
+                contract_id,
+                vendor_id,
+                freight_method,
+                contract_name,
+                contract_details,
+                doc_id,
+                dc_city
+            FROM
+                {HYPERDRIVE_SCHEMA}.contract_mast
+            WHERE
+                vendor_id = :vendor_id_param
+            AND is_active IS TRUE
+        """)
+
+        # 4. Define the params dictionary
+        params = {'vendor_id_param': int(vendor_id)}
+
+        logger.info(f"Executing contracts retrieval query for vendor: {vendor_id}")
+
+        with postgres_c.begin() as connection:
+            contracts_df = pd.read_sql(base_sql, con=connection, params=params)
+
+        if contracts_df.empty:
+            logger.warning(f"No active contracts found for vendor_id: {vendor_id}")
+            return _error_response("No active contracts found", 404)
+
+        # 5. Convert column names
+        contracts_df.columns = [snack_to_camel_case(col) for col in contracts_df.columns]
+
+        # 6. Clean data for JSON serialization
+        contract_records = contracts_df.to_dict("records")
+
+        logger.info(f"Successfully retrieved {len(contract_records)} contracts")
+
+        return {
+            "statusCode": 200,
+            "msg": "Success",
+            "result": contract_records
+        }
+
+    except Exception as e:
+        logger.error(f"Error retrieving contracts: {str(e)}", exc_info=True)
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")

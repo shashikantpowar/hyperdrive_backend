@@ -328,6 +328,13 @@ def main(event, context):
         if raw_path == '/v1/trips/fms_vendor':
             return get_trips.fms_vendor(event, token_data=token_data)
 
+        if raw_path == '/v1/trips/contracts':
+            params = {
+            "supplier": query_params.get("supplier")
+            }
+            validate(event=params, schema=schemas.SUPPLIER_CONTRACTS)
+            return get_trips.contracts(event, token_data=token_data)
+
         else:
             return response(404, "Endpoint not found", "error")
 

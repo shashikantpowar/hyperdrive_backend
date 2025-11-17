@@ -260,3 +260,14 @@ class TripsApi(Construct):
             request_validator=request_validator,
             method_responses=method_response
         )
+
+        contracts_resource = trips_resource.add_resource("contracts")
+        contracts_resource.add_method(
+            "GET",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            request_parameters={
+                "method.request.querystring.vendorId": True
+            },
+            method_responses=method_response
+        )
