@@ -1404,10 +1404,8 @@ def end_trip(event, token_data=None, _allowed_locations=None):
     try:
         payload = event.get('body-json', {}) or event.get('body', {})
         trip_id = payload.get('tripId')
-
-        if not trip_id:
-            return _error_response("Failed", 400, detail="tripId is required.")
-
+        # Extract user ID from token data
+        user_id = token_data.get('employee_id') if token_data else 'unknown'
         status = 'Ended'
 
         with postgres_c.begin() as connection:
@@ -1441,14 +1439,16 @@ def end_trip(event, token_data=None, _allowed_locations=None):
             # 1. UPDATE the trip status
             update_sql = text("""
             UPDATE hyperdrive_dev.trip
-            SET trip_status = :status
+            SET trip_status = :status,
+            updated_by = :user_id
             WHERE trip_id = :trip_id
             AND is_active IS TRUE
             """)
 
             params_update = {
                 'trip_id': trip_id,
-                'status': status
+                'status': status,
+                'user_id': user_id
             }
 
             result = connection.execute(update_sql, params_update)
