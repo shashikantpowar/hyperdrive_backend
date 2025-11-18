@@ -332,7 +332,7 @@ def get_available_vehicles(event: dict) -> dict:
         return error_response("Failed", 500, details=str(exc))
 
 
-@require_scope([VIEW_TRIP])
+@require_scope([TRIP_VIEW])
 def get_vehicle_details(event):
     """
     Retrieves the details of a single vehicle in a specific, formatted response.
@@ -401,7 +401,7 @@ def get_vehicle_details(event):
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
 
 
-@require_scope([VIEW_TRIP])
+@require_scope([TRIP_VIEW])
 def get_trip_route(event):
     """
     Retrieves route data and returns pre-signed download URLs for photos.
@@ -837,7 +837,7 @@ def mark_non_ops_trip(event, token_data=None, _allowed_locations=None):
         logger.error(f"Error marking non-ops for trip: {str(e)}")
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
 
-@require_scope([VIEW_TRIP])
+@require_scope([TRIP_VIEW])
 def get_route_details(event):
     """
     Retrieves the details of a route in a specific, formatted response.
@@ -901,7 +901,7 @@ def get_route_details(event):
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
 
 
-@require_scope([VIEW_TRIP])
+@require_scope([TRIP_VIEW])
 def get_rate_details(event):
     """
     Retrieves the details of a rate in a specific, formatted response.
@@ -966,7 +966,7 @@ def get_rate_details(event):
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
 
 
-@require_scope([VIEW_TRIP])
+@require_scope([TRIP_VIEW])
 def get_trip_vehicle_details(event):
     """
     Retrieves the details of a single vehicle assigned to a trip in a specific, formatted response.
@@ -1037,7 +1037,7 @@ def get_trip_vehicle_details(event):
         logger.error(f"Error retrieving vehicle details for trip_id {trip_id}: {str(e)}")
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
 
-@require_scope([VIEW_TRIP])
+@require_scope([TRIP_VIEW])
 def trip_progress_details(event):
     """
     Retrieves the in-transit details of a trip.
@@ -1492,7 +1492,7 @@ def end_trip(event, token_data=None, _allowed_locations=None):
         logger.error(f"Error ending trip: {str(e)}")
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
 
-@require_scope_for_any_location(VIEW_TRIP)
+@require_scope_for_any_location(TRIP_VIEW)
 def doc_gen_status(event, token_data=None, _allowed_locations=None):
     """
     Retrieves the document generation status for a specific trip.
@@ -1580,7 +1580,7 @@ def doc_gen_status(event, token_data=None, _allowed_locations=None):
         logger.error(f"Error retrieving document generation status for trip_id {trip_id}: {str(e)}")
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
 
-@require_scope_for_any_location(VIEW_TRIP)
+@require_scope_for_any_location(TRIP_VIEW)
 def is_doc_gen_required(event, token_data=None, _allowed_locations=None):
     """
     Checks if document generation is required for a specific trip,
