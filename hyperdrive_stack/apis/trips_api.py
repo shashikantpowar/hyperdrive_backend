@@ -56,7 +56,7 @@ class TripsApi(Construct):
             method_responses=method_response
         )
 
-        trip_route_resource = trips_resource.add_resource("trip_route")
+        trip_route_resource = trips_resource.add_resource("tripRoute")
         trip_route_resource.add_method(
             "GET",
             trips_lambda_integration,
@@ -67,7 +67,7 @@ class TripsApi(Construct):
             method_responses=method_response
         )
 
-        vehicle_details_resource = trips_resource.add_resource("vehicle_details")
+        vehicle_details_resource = trips_resource.add_resource("vehicleDetails")
         vehicle_details_resource.add_method(
             "GET",
             trips_lambda_integration,
@@ -78,7 +78,7 @@ class TripsApi(Construct):
             method_responses=method_response
         )
 
-        mark_non_ops_resource = trips_resource.add_resource("mark_non_ops")
+        mark_non_ops_resource = trips_resource.add_resource("markNonOps")
         mark_non_ops_model = models["mark_non_ops"]
         mark_non_ops_resource.add_method(
             "POST",
@@ -88,7 +88,7 @@ class TripsApi(Construct):
             method_responses=method_response
         )
 
-        assign_vehicle_resource = trips_resource.add_resource("assign_vehicle")
+        assign_vehicle_resource = trips_resource.add_resource("assignVehicle")
         assign_vehicle_model = models["assign_vehicle"]
         assign_vehicle_resource.add_method(
             "POST",
@@ -98,7 +98,7 @@ class TripsApi(Construct):
             method_responses=method_response
         )
 
-        route_details_resource = trips_resource.add_resource("route_details")
+        route_details_resource = trips_resource.add_resource("routeDetails")
         route_details_resource.add_method(
             "GET",
             trips_lambda_integration,
@@ -109,7 +109,7 @@ class TripsApi(Construct):
             method_responses=method_response
         )
 
-        rate_details_resource = trips_resource.add_resource("rate_details")
+        rate_details_resource = trips_resource.add_resource("rateDetails")
         rate_details_resource.add_method(
             "GET",
             trips_lambda_integration,
@@ -120,7 +120,7 @@ class TripsApi(Construct):
             method_responses=method_response
         )
 
-        get_trip_vehicle_details = trips_resource.add_resource("get_trip_vehicle_details")
+        get_trip_vehicle_details = trips_resource.add_resource("getTripVehicleDetails")
         get_trip_vehicle_details.add_method(
             "GET",
             trips_lambda_integration,
@@ -131,7 +131,7 @@ class TripsApi(Construct):
             method_responses=method_response
         )
 
-        trip_progress_details = trips_resource.add_resource("trip_progress_details")
+        trip_progress_details = trips_resource.add_resource("tripProgressDetails")
         trip_progress_details.add_method(
             "GET",
             trips_lambda_integration,
@@ -142,7 +142,7 @@ class TripsApi(Construct):
             method_responses=method_response
         )
 
-        propose_updated_distance_resource = trips_resource.add_resource("propose_updated_distance")
+        propose_updated_distance_resource = trips_resource.add_resource("proposeUpdatedDistance")
         propose_updated_distance_model = models["propose_updated_distance"]
         propose_updated_distance_resource.add_method(
             "POST",
@@ -152,7 +152,7 @@ class TripsApi(Construct):
             method_responses=method_response
         )
 
-        update_trip_track_resource = trips_resource.add_resource("update_trip_track")
+        update_trip_track_resource = trips_resource.add_resource("updateTripTrack")
         update_trip_track_model = models["update_trip_track"]
         update_trip_track_resource.add_method(
             "POST",
@@ -162,7 +162,7 @@ class TripsApi(Construct):
             method_responses=method_response
         )
 
-        update_trip_status_resource = trips_resource.add_resource("update_trip_status")
+        update_trip_status_resource = trips_resource.add_resource("updateTripStatus")
         update_trip_status_model = models["update_trip_status"]
         update_trip_status_resource.add_method(
             "POST",
@@ -172,7 +172,7 @@ class TripsApi(Construct):
             method_responses=method_response
         )
 
-        doc_generation_resource = trips_resource.add_resource("doc_generation")
+        doc_generation_resource = trips_resource.add_resource("docGeneration")
         doc_generation_resource.add_method(
             "GET",
             trips_lambda_integration,
@@ -196,7 +196,7 @@ class TripsApi(Construct):
             method_responses=method_response
         )
 
-        check_loc_shipment_resource = trips_resource.add_resource("check_loc_shipment")
+        check_loc_shipment_resource = trips_resource.add_resource("checkLocShipment")
         check_loc_shipment_resource.add_method(
             "GET",
             trips_lambda_integration,
@@ -208,7 +208,7 @@ class TripsApi(Construct):
             method_responses=method_response
         )
 
-        check_geo_fencing_resource = trips_resource.add_resource("check_geo_fencing")
+        check_geo_fencing_resource = trips_resource.add_resource("checkGeoFencing")
         check_geo_fencing_resource.add_method(
             "GET",
             trips_lambda_integration,
@@ -221,7 +221,7 @@ class TripsApi(Construct):
             method_responses=method_response
         )
 
-        end_trip_resource = trips_resource.add_resource("end_trip")
+        end_trip_resource = trips_resource.add_resource("endTrip")
         end_trip_model = models["end_trip"]
         end_trip_resource.add_method(
             "POST",
@@ -231,7 +231,7 @@ class TripsApi(Construct):
             method_responses=method_response
         )
 
-        doc_gen_status_resource = trips_resource.add_resource("doc_gen_status")
+        doc_gen_status_resource = trips_resource.add_resource("docGenStatus")
         doc_gen_status_resource.add_method(
             "GET",
             trips_lambda_integration,
@@ -242,7 +242,7 @@ class TripsApi(Construct):
             method_responses=method_response
         )
         
-        is_doc_gen_required_resource = trips_resource.add_resource("is_doc_gen_required")
+        is_doc_gen_required_resource = trips_resource.add_resource("isDocGenRequired")
         is_doc_gen_required_resource.add_method(
             "GET",
             trips_lambda_integration,
