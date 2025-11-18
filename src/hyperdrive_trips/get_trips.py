@@ -1665,7 +1665,7 @@ def is_doc_gen_required(event, token_data=None, _allowed_locations=None):
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
 
 #@require_scope_for_any_location(VIEW_TRIP)
-def fms_vendor(event, token_data=None, _allowed_locations=None):
+def fms_vendor_list(event, token_data=None, _allowed_locations=None):
     """
     Retrieves all active FMS vendor details from master.supplier.
     """
