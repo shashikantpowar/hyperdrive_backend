@@ -325,8 +325,8 @@ def main(event, context):
             validate(event=params, schema=schemas.IS_DOC_GEN_REQUIRED)
             return get_trips.is_doc_gen_required(event, token_data=token_data)
 
-        if raw_path == '/v1/trips/fmsVendor':
-            return get_trips.fms_vendor(event, token_data=token_data)
+        if raw_path == '/v1/trips/fms_vendor_list':
+            return get_trips.fms_vendor_list(event, token_data=token_data)
 
         if raw_path == '/v1/trips/contracts':
             query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
