@@ -82,6 +82,7 @@ def get_trips(event):
         LEFT JOIN {HYPERDRIVE_SCHEMA}.fleet_mast f ON (t.vehicle_id = f.fleet_id)
         LEFT JOIN master.ad ad ON (t.trip_locked_by = ad.employeeid)
         LEFT JOIN {HYPERDRIVE_SCHEMA}.trip_track tt ON (t.trip_id = tt.trip_id)
+        WHERE t.trip_date = (SELECT MAX(trip_date) FROM {HYPERDRIVE_SCHEMA}.trip)
         GROUP BY
             t.trip_id,
             t.trip_reference,
@@ -98,8 +99,8 @@ def get_trips(event):
             ad.name,
             f.payload_wt
         )
-        select m.* from main_q m
-        where {where_clause_str}
+        SELECT m.* from main_q m
+        WHERE {where_clause_str}
         """
         trips_sql = text(final_sql)
 
