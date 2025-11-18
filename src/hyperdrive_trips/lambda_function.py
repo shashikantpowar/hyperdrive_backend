@@ -21,7 +21,7 @@ import tax_invoice
 import wms_trips
 import intermediate_stop_apis
 from auth import is_authorized
-from utils.constants import TOKEN_EXPIRED,INVALID_TOKEN,SOMETHING_WENT_WRONG
+from utils.constants import TOKEN_EXPIRED,INVALID_TOKEN,SOMETHING_WENT_WRONG,SUCCESS
 from more_sso import auth_required, init_sso_config, root_auth_required
 
 init_sso_config(
@@ -43,6 +43,78 @@ session = boto3.session.Session()
 s3 = boto3.resource('s3')
 
 logger.info("all imports done")
+
+_CORS = {
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Headers": "Content-Type,X-Api-Key,Authorization",
+    "Access-Control-Allow-Methods": "OPTIONS,POST,GET,PUT,PATCH,DELETE",
+}
+
+def success_response(
+    msg: str = SUCCESS,
+    status_code: int = 200,
+    result=None,
+):
+    """
+    Function created to provide success response
+    """
+    return {
+        "statusCode": status_code,
+        "headers": _CORS,
+        "body": json.dumps({"message": msg, "result": result}),
+    }    
+
+
+
+def error_response(error: str, status_code: int = 400, details: str = ""):
+    """
+    Function created to provide error response.
+    """
+    return {
+        "statusCode": status_code,
+        "headers": _CORS,
+        "body": json.dumps({"error": error, "details": details}),
+    }  
+
+def _to_proxy_response(resp):
+    """
+    Accepts:
+      - already-proxy dict: {statusCode, headers, body} -> return as-is
+      - legacy success_response/error_response dict with keys like:
+           {"status_code": 409, "error": "...", "msg": "...", "result": {...}}
+      - plain object -> wrap as 200 OK
+    """
+    if isinstance(resp, dict) and "statusCode" in resp and "body" in resp:
+        # assume already proxy-shaped
+        # ensure body is str
+        if not isinstance(resp["body"], str):
+            import json as _json
+            resp["body"] = _json.dumps(resp["body"])
+        return resp
+
+    # legacy dict
+    if isinstance(resp, dict):
+        code = resp.get("status_code") or resp.get("statusCode") or 200
+        msg = resp.get("msg") or resp.get("message")
+        err = resp.get("error")
+        result = resp.get("result")
+
+        if int(code) >= 400:
+            return error_response(status_code=int(code), error=err or msg or "Request failed", details=result)
+        else:
+            return success_response(result=result if result is not None else resp, msg=msg or "OK", status=int(code))
+
+    # anything else -> 200 with serialised body
+    import json as _json
+    return {
+        "statusCode": 200,
+        "headers": {
+            "Access-Control-Allow-Origin": "*",
+            "Access-Control-Allow-Headers": "Content-Type,X-Api-Key,Authorization",
+            "Access-Control-Allow-Methods": "OPTIONS,POST,GET,PUT,PATCH,DELETE",
+        },
+        "body": _json.dumps(resp),
+    }
 
 def response(status_code, result, msg="success"):
     """Standard response format."""
@@ -88,7 +160,12 @@ def main(event, context):
     token_data = is_authorized(event.get('params').get('header').get('Authorization'))
     print(token_data)
     if not token_data and raw_path not in WMS_PATHS:
-            return _error_response(status_code=401, message=INVALID_TOKEN)
+            #return _error_response(status_code=401, message=INVALID_TOKEN)
+            res = {
+                "status_code":401,
+                "message": INVALID_TOKEN
+            }
+            return _to_proxy_response(res)
 
     logger.info("Routing path: %s", raw_path)
 
