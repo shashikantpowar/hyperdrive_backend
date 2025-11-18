@@ -7,21 +7,10 @@ import logging
 from config import *
 from util import snack_to_camel_case
 import math
-
-from utils.constants import (
-    WRITE_CONTRACT, VIEW_CONTRACT, 
-    WRITE_RATE, VIEW_RATE,
-    WRITE_VEHICLE, VIEW_VEHICLE,
-    WRITE_ROUTE, VIEW_ROUTE,
-    APPROVE_CONTRACT, APPROVE_RATE, APPROVE_ROUTE, APPROVE_VEHICLE, APPROVE_TRIP, VIEW_TRIP, WRITE_TRIP
-)
+from utils.http_response import *
+from utils.constants import TRIP_VIEW, TRIP_WRITE, SUCCESS
 from auth import require_scope, require_scope_for_any_location, is_user_authorized_for_trip
 
-ALL_ENTITY_SCOPES = [
-    VIEW_CONTRACT, VIEW_VEHICLE, VIEW_ROUTE, VIEW_RATE,
-    WRITE_CONTRACT, WRITE_VEHICLE, WRITE_ROUTE, WRITE_RATE,
-    APPROVE_CONTRACT, APPROVE_VEHICLE, APPROVE_ROUTE, APPROVE_RATE, APPROVE_TRIP, VIEW_TRIP, WRITE_TRIP
-]
 
 # Setup logger
 logger = logging.getLogger(__name__)
@@ -32,15 +21,7 @@ handler.setFormatter(formatter)
 logger.addHandler(handler)
 
 
-def _error_response(message, status_code, detail=None):
-    """Standardized error response format."""
-    return {
-        'statusCode': status_code,
-        'msg': message,
-        'result': detail
-        }
-
-@require_scope([VIEW_TRIP])
+#@require_scope([TRIP_VIEW])
 def handle_get_created_trips(event):
     """
     Retrieves trips with dynamic filtering, using the user's claims for authorization.
@@ -49,6 +30,7 @@ def handle_get_created_trips(event):
     try:
         #user_warehouse_id = claims.get('warehouse_id')
         #query_params = event.get('queryStringParameters', {}) or {}
+        print("inside handle_get_created_trips")
 
         query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
 
@@ -231,7 +213,18 @@ def handle_get_created_trips(event):
         response_data = [clean_value(r) for r in records]
         
         logger.info(f"Successfully retrieved {len(response_data)} trips")
-        return {
+        # return {
+        #     "statusCode": 200,
+        #     "msg": "Success",
+        #     "result": {
+        #             "totalRecords": str(total_records),
+        #             "page": str(page),
+        #             "pageSize": str(page_size),
+        #             "trips": response_data
+        #         }
+        #     }
+
+        res = {
             "statusCode": 200,
             "msg": "Success",
             "result": {
@@ -242,118 +235,101 @@ def handle_get_created_trips(event):
                 }
             }
 
+        return to_proxy_response(res)
+
     except ValueError as ve:
         logger.error(f"Validation error: {str(ve)}")
-        return _error_response("Failed", 400, detail=str(ve))
+        res = {
+            "statusCode": 400,
+            "msg": "Failed",
+            "result": str(ve)
+            }
+        #return _error_response("Failed", 400, detail=str(ve))
+        return to_proxy_response(res)
 
     except Exception as e:
         logger.error(f"Error retrieving trips: {str(e)}")
-        return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
+        res = {
+            "statusCode": 500,
+            "msg": "Failed",
+            "result": str(ve)
+            }
+        #return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
+        return to_proxy_response(res)
 
 
-@require_scope([VIEW_TRIP])
-def get_available_vehicles(event):
+@require_scope([TRIP_VIEW])
+def get_available_vehicles(event: dict) -> dict:
     """
-    Retrieves a list of all available vehicles. If a tripId is provided,
-    it also retrieves the vehicle assigned to that trip.
+    Retrieve a list of vehicles for a given contract.
+    `contractId` is mandatory.
     """
     try:
-        query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
-        
-        # --- Make trip_id optional ---
-        trip_id_str = query_params.get('tripId')
-        trip_id = int(trip_id_str) if trip_id_str else None
+        # Extract query params safely
+        query_params = (
+            event.get("queryStringParameters")
+            or (event.get("params", {}) or {}).get("querystring")
+            or {}
+        )
 
-        active_statuses = ('R2D', 'InTransit', 'Assigned')
-        
-        # --- 1. Query for all available vehicles ---
-        available_vehicles_sql = text(f"""
+        contract_id_raw = query_params.get("contractId")
+
+        if not contract_id_raw:
+            return error_response("Failed", 400, details="Missing required parameter: contractId")
+
+        # Validate integer
+        try:
+            contract_id = int(str(contract_id_raw).strip())
+        except (ValueError, TypeError):
+            return error_response(
+                "Failed",
+                400,
+                details=f"Invalid contractId: '{contract_id_raw}'. Must be an integer."
+            )
+
+        logger.info("Fetching vehicles for contractId=%s", contract_id)
+
+        sql = text(
+            """
             SELECT
                 fm.fleet_id AS value,
                 fm.vehicle_num AS label
-            FROM
-                {HYPERDRIVE_SCHEMA}.fleet_mast fm
-            WHERE
-                fm.is_active = 'TRUE'
-            AND (fleet_id IN (
-                SELECT ram.pri_fleet_id AS veh_num
-                FROM {HYPERDRIVE_SCHEMA}.trip tp
-                JOIN {HYPERDRIVE_SCHEMA}.route_mast rm ON rm.route_id = tp.route_id
-                JOIN {HYPERDRIVE_SCHEMA}.rate_mast ram ON ram.contract_id = rm.contract_id
-            WHERE trip_id = :trip_id
-            AND rm.freight_method = 'MGPKM'
-            UNION ALL 
-            SELECT ram.sec_fleet_id AS veh_num
-            FROM {HYPERDRIVE_SCHEMA}.trip tp
-            JOIN {HYPERDRIVE_SCHEMA}.route_mast rm ON rm.route_id = tp.route_id
-            JOIN {HYPERDRIVE_SCHEMA}.rate_mast ram ON ram.contract_id = rm.contract_id
-            WHERE trip_id = :trip_id
-            AND rm.freight_method = 'MGPKM')
-            OR (vendor_id IN (
-                SELECT
-                cm.vendor_id
-                FROM
-                {HYPERDRIVE_SCHEMA}.trip tp
-                JOIN {HYPERDRIVE_SCHEMA}.route_mast rm ON rm.route_id = tp.route_id
-                JOIN {HYPERDRIVE_SCHEMA}.contract_mast cm ON cm.contract_id = rm.contract_id
-                WHERE
-                trip_id = :trip_id
-                AND rm.freight_method <> 'MGPKM'
-                AND tp.trip_status NOT IN :active_statuses
-                AND tp.is_active IS TRUE
-                AND tp.trip_date >= CURRENT_DATE - 100
-            )))
-        """)
-        available_vehicles_params = {'active_statuses': tuple(active_statuses), 'trip_id': trip_id}
+            FROM hyperdrive_dev.fleet_mast fm
+            JOIN hyperdrive_dev.contract_mast cm
+              ON fm.vendor_id = cm.vendor_id
+            WHERE cm.contract_id = :contract_id
+            """
+        )
 
-        # Initialize the DataFrame for the assigned vehicle
-        trip_assigned_vehicle_df = pd.DataFrame()
-
-        # --- 2. Conditionally query for the assigned vehicle ---
-        if trip_id is not None:
-            trip_assigned_vehicle_sql = text(f"""
-                SELECT
-                    fm.fleet_id AS value,
-                    fm.vehicle_num AS label
-                FROM
-                    {HYPERDRIVE_SCHEMA}.trip t
-                INNER JOIN {HYPERDRIVE_SCHEMA}.fleet_mast fm ON t.vehicle_id = fm.fleet_id
-                WHERE
-                    t.trip_id = :trip_id
-            """)
-            trip_assigned_vehicle_params = {'trip_id': trip_id}
-            
-            logger.info(f"Executing vehicle queries for trip: {trip_id}")
+        params = {"contract_id": contract_id}
 
         with postgres_c.begin() as connection:
-            available_vehicles_df = pd.read_sql(available_vehicles_sql, con=connection, params=available_vehicles_params)
-            
-            if trip_id is not None:
-                trip_assigned_vehicle_df = pd.read_sql(trip_assigned_vehicle_sql, con=connection, params=trip_assigned_vehicle_params)
+            vehicles_df = pd.read_sql(sql, con=connection, params=params)
 
-        # --- Add an 'is_assigned' flag to both DataFrames ---
-        available_vehicles_df['is_assigned'] = False
-        if not trip_assigned_vehicle_df.empty:
-            trip_assigned_vehicle_df['is_assigned'] = True
+        # Empty response is still success
+        if vehicles_df.empty:
+            logger.info("No vehicles found for contractId=%s", contract_id)
+            return to_proxy_response({
+                "statusCode": 200,
+                "msg": "Success",
+                "result": []
+            })
 
-        # --- Merge the two DataFrames into one ---
-        all_vehicles_df = pd.concat([available_vehicles_df, trip_assigned_vehicle_df], ignore_index=True)
+        # Normalize column names
+        vehicles_df.columns = [snack_to_camel_case(col) for col in vehicles_df.columns]
+        response_data = vehicles_df.to_dict("records")
 
-        # --- Format and return the combined result ---
-        all_vehicles_df.columns = [snack_to_camel_case(col) for col in all_vehicles_df.columns]
-        response_data = all_vehicles_df.to_dict("records")
+        logger.info("Retrieved %d vehicles for contractId=%s", len(response_data), contract_id)
 
-        logger.info(f"Successfully retrieved a combined list of {len(response_data)} vehicles")
-
-        return {
+        return to_proxy_response({
             "statusCode": 200,
             "msg": "Success",
             "result": response_data
-            }
+        })
 
-    except Exception as e:
-        logger.error(f"Error retrieving vehicles for trip assignment: {str(e)}")
-        return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
+    except Exception as exc:
+        logger.exception("Error retrieving vehicles for contractId")
+        return error_response("Failed", 500, details=str(exc))
 
 
 @require_scope([VIEW_TRIP])
@@ -1664,63 +1640,75 @@ def is_doc_gen_required(event, token_data=None, _allowed_locations=None):
         logger.error(f"Error checking location shipment for trip_id {trip_id}: {str(e)}")
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
 
-#@require_scope_for_any_location(VIEW_TRIP)
-def fms_vendor_list(event, token_data=None, _allowed_locations=None):
+@require_scope([TRIP_VIEW])
+def fms_vendor_list(event: dict, token_data: dict | None = None, _allowed_locations: list | None = None) -> dict:
     """
-    Retrieves all active FMS vendor details from master.supplier.
+    Retrieve all active FMS vendor details from master.supplier.
+
+    Returns:
+        Proxy response dict (uses to_proxy_response / error_response helpers).
     """
     try:
-        base_sql = text("""
+        sql = text(
+            """
             SELECT
-                supplier as vendor_id,
-                sup_name as vendor_name,
-                sup_status as vendor_status,
-                pan_number as vendor_pan_number,
-                gstin as vendor_gstin
-            FROM
-                master.supplier
-            WHERE
-                is_fms_vendor IS TRUE
-        """)
+                supplier AS vendor_id,
+                sup_name AS vendor_name,
+                sup_status AS vendor_status,
+                pan_number AS vendor_pan_number,
+                gstin AS vendor_gstin
+            FROM master.supplier
+            WHERE is_fms_vendor IS TRUE
+            """
+        )
 
-        logger.info("Executing fms_vendor query")
+        logger.info("Executing FMS vendor query")
 
         with postgres_c.begin() as connection:
-            fms_vendor_df = pd.read_sql(base_sql, con=connection)
+            fms_vendor_df = pd.read_sql(sql, con=connection)
 
         if fms_vendor_df.empty:
-            logger.warning("No FMS vendors found.")
-            return _error_response("FMS Vendors not found", 404)
+            logger.info("No FMS vendors found.")
+            return error_response("Failed", 404, details="No FMS vendors found.")
 
-        # Convert column names to camelCase for the response
+        # Convert column names to camelCase and serialize
         fms_vendor_df.columns = [snack_to_camel_case(col) for col in fms_vendor_df.columns]
-
         response_data = fms_vendor_df.to_dict("records")
 
-        logger.info(f"Successfully retrieved {len(response_data)} FMS vendors")
+        logger.info("Successfully retrieved %d FMS vendors", len(response_data))
 
-        return {
+        return to_proxy_response({
             "statusCode": 200,
             "msg": "Success",
-            "result": response_data
-        }
+            "result": response_data,
+        })
 
-    except Exception as e:
-        logger.error(f"Error retrieving FMS vendor details: {str(e)}")
-        return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
+    except Exception as exc:
+        logger.exception("Error retrieving FMS vendor details")
+        return error_response("Failed", 500, details=str(exc))
 
 
-#@require_scope([CONTRACT_VIEW])
+@require_scope([TRIP_VIEW])
 def contracts(event, token_data=None):
     """
     Retrieves all active contracts for a given vendor.
     """
     try:
-        # 2. FIX: Extract query params correctly
+        # 1. Extract query params correctly
         query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
-        vendor_id = query_params.get("vendorId")
+        vendor_id_str = query_params.get("vendorId")
 
-        # 3. FIX: Secure, parameterized query
+        # 2. Validate integer conversion ---
+        if not vendor_id_str:
+            return error_response("Failed", 400, details=f"Missing required parameter: vendorId")
+
+        try:
+            vendor_id = int(vendor_id_str)
+        except ValueError:
+            logger.warning(f"Invalid vendorId provided: {vendor_id_str}")
+            return error_response("Failed", 400, details=f"Invalid vendorId: '{vendor_id_str}'. Must be a valid number.")
+
+        # 3. Secure, parameterized query
         base_sql = text(f"""
             SELECT
                 contract_id,
@@ -1747,7 +1735,7 @@ def contracts(event, token_data=None):
 
         if contracts_df.empty:
             logger.warning(f"No active contracts found for vendor_id: {vendor_id}")
-            return _error_response("No active contracts found", 404)
+            return error_response("Failed", 404, details=f"No active contracts found")
 
         # 5. Convert column names
         contracts_df.columns = [snack_to_camel_case(col) for col in contracts_df.columns]
@@ -1757,12 +1745,14 @@ def contracts(event, token_data=None):
 
         logger.info(f"Successfully retrieved {len(contract_records)} contracts")
 
-        return {
+        res =  {
             "statusCode": 200,
             "msg": "Success",
             "result": contract_records
         }
+        return to_proxy_response(res)
 
     except Exception as e:
         logger.error(f"Error retrieving contracts: {str(e)}", exc_info=True)
-        return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
+        return error_response("Failed", 500, details=str(e))
+        

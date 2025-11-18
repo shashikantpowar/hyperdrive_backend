@@ -23,6 +23,7 @@ import intermediate_stop_apis
 from auth import is_authorized
 from utils.constants import TOKEN_EXPIRED,INVALID_TOKEN,SOMETHING_WENT_WRONG,SUCCESS
 from more_sso import auth_required, init_sso_config, root_auth_required
+from utils.http_response import *
 
 init_sso_config(
  public_key_uri=MORE_SSO_PUBLIC_KEY_URI,
@@ -41,97 +42,6 @@ logger.addHandler(handler)
 # AWS session
 session = boto3.session.Session()
 s3 = boto3.resource('s3')
-
-logger.info("all imports done")
-
-_CORS = {
-    "Access-Control-Allow-Origin": "*",
-    "Access-Control-Allow-Headers": "Content-Type,X-Api-Key,Authorization",
-    "Access-Control-Allow-Methods": "OPTIONS,POST,GET,PUT,PATCH,DELETE",
-}
-
-def success_response(
-    msg: str = SUCCESS,
-    status_code: int = 200,
-    result=None,
-):
-    """
-    Function created to provide success response
-    """
-    return {
-        "statusCode": status_code,
-        "headers": _CORS,
-        "body": json.dumps({"message": msg, "result": result}),
-    }    
-
-
-
-def error_response(error: str, status_code: int = 400, details: str = ""):
-    """
-    Function created to provide error response.
-    """
-    return {
-        "statusCode": status_code,
-        "headers": _CORS,
-        "body": json.dumps({"error": error, "details": details}),
-    }  
-
-def _to_proxy_response(resp):
-    """
-    Accepts:
-      - already-proxy dict: {statusCode, headers, body} -> return as-is
-      - legacy success_response/error_response dict with keys like:
-           {"status_code": 409, "error": "...", "msg": "...", "result": {...}}
-      - plain object -> wrap as 200 OK
-    """
-    if isinstance(resp, dict) and "statusCode" in resp and "body" in resp:
-        # assume already proxy-shaped
-        # ensure body is str
-        if not isinstance(resp["body"], str):
-            import json as _json
-            resp["body"] = _json.dumps(resp["body"])
-        return resp
-
-    # legacy dict
-    if isinstance(resp, dict):
-        code = resp.get("status_code") or resp.get("statusCode") or 200
-        msg = resp.get("msg") or resp.get("message")
-        err = resp.get("error")
-        result = resp.get("result")
-
-        if int(code) >= 400:
-            return error_response(status_code=int(code), error=err or msg or "Request failed", details=result)
-        else:
-            return success_response(result=result if result is not None else resp, msg=msg or "OK", status=int(code))
-
-    # anything else -> 200 with serialised body
-    import json as _json
-    return {
-        "statusCode": 200,
-        "headers": {
-            "Access-Control-Allow-Origin": "*",
-            "Access-Control-Allow-Headers": "Content-Type,X-Api-Key,Authorization",
-            "Access-Control-Allow-Methods": "OPTIONS,POST,GET,PUT,PATCH,DELETE",
-        },
-        "body": _json.dumps(resp),
-    }
-
-def response(status_code, result, msg="success"):
-    """Standard response format."""
-    return {
-        "statusCode": status_code,
-        "msg": msg,
-        "result": result
-    }
-    
-def _error_response(message, status_code, detail=None):
-    """Standardized error response format."""
-    return {
-        'statusCode': status_code,
-        'msg': message,
-        'result': detail
-        }
-
 
 def get_payload(event):
     """
@@ -153,11 +63,11 @@ def get_payload(event):
 
 def main(event, context):
     logger.info("Event received: %s", event)
-    raw_path = event["context"]["resource-path"]
+    raw_path = event.get("resource")
     # Extract token from headers
     print("auth****")
-    print(event.get('params').get('header').get('Authorization'))
-    token_data = is_authorized(event.get('params').get('header').get('Authorization'))
+    print(event.get("headers").get("Authorization"))
+    token_data = is_authorized(event.get("headers").get("Authorization"))
     print(token_data)
     if not token_data and raw_path not in WMS_PATHS:
             #return _error_response(status_code=401, message=INVALID_TOKEN)
@@ -165,7 +75,7 @@ def main(event, context):
                 "status_code":401,
                 "message": INVALID_TOKEN
             }
-            return _to_proxy_response(res)
+            return to_proxy_response(res)
 
     logger.info("Routing path: %s", raw_path)
 
@@ -194,16 +104,16 @@ def main(event, context):
                 return get_trips.handle_get_created_trips(event)
 
             except SchemaValidationError as exception:
-                return _error_response(message=str(exception), status_code=500)
+                return error_response(error="Failed", details=str(exception), status_code=500)
             except Exception as exception:
-                return _error_response(message=str(exception), status_code=500)
+                return error_response(error="Failed", details=str(exception), status_code=500)
 
-        if raw_path == '/v1/trips/presigned_url':
+        if raw_path == '/v1/trips/presignedUrl':
             payload = get_payload(event)
             validate(event=payload, schema=schemas.PRE_SIGNED_URL_POST)
             return generate_s3_urls.pre_signed_url_post(payload)
 
-        if raw_path == '/v1/trips/vehicle_list':
+        if raw_path == '/v1/trips/vehicleList':
             #payload = get_payload(event)
             #validate(event=payload, schema=schemas.GET_AVAILABLE_VEHICLES)
             return get_trips.get_available_vehicles(event)
@@ -402,15 +312,10 @@ def main(event, context):
             validate(event=params, schema=schemas.IS_DOC_GEN_REQUIRED)
             return get_trips.is_doc_gen_required(event, token_data=token_data)
 
-        if raw_path == '/v1/trips/fms_vendor_list':
+        if raw_path == '/v1/trips/fmsVendorList':
             return get_trips.fms_vendor_list(event, token_data=token_data)
 
         if raw_path == '/v1/trips/contracts':
-            query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
-            params = {
-            "vendorId": int(query_params.get("vendorId"))
-            }
-            validate(event=params, schema=schemas.SUPPLIER_CONTRACTS)
             return get_trips.contracts(event, token_data=token_data)
 
         else:

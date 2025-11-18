@@ -35,7 +35,7 @@ class TripsApi(Construct):
             method_responses=method_response
         )
 
-        presigned_url_resource = trips_resource.add_resource("presigned_url")
+        presigned_url_resource = trips_resource.add_resource("presignedUrl")
         models = trips_api_models(self, rest_api)
         presigned_url_model = models["presigned_url"]
         presigned_url_resource.add_method(
@@ -46,12 +46,12 @@ class TripsApi(Construct):
             method_responses=method_response
         )
 
-        vehicle_list_resource = trips_resource.add_resource("vehicle_list")
+        vehicle_list_resource = trips_resource.add_resource("vehicleList")
         vehicle_list_resource.add_method(
             "GET",
             trips_lambda_integration,
             request_parameters={
-                "method.request.querystring.tripId": True
+                "method.request.querystring.contractId": True
             },
             method_responses=method_response
         )
@@ -254,7 +254,7 @@ class TripsApi(Construct):
             method_responses=method_response
         )
 
-        fms_vendor_resource = trips_resource.add_resource("fms_vendor_list")
+        fms_vendor_resource = trips_resource.add_resource("fmsVendorList")
         fms_vendor_resource.add_method(
             "GET",
             trips_lambda_integration,
