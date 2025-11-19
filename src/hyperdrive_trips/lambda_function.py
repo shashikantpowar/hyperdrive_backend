@@ -24,6 +24,7 @@ from auth import is_authorized
 from utils.constants import TOKEN_EXPIRED,INVALID_TOKEN,SOMETHING_WENT_WRONG,SUCCESS
 from more_sso import auth_required, init_sso_config, root_auth_required
 from utils.http_response import *
+from utils.funcs import *
 
 init_sso_config(
  public_key_uri=MORE_SSO_PUBLIC_KEY_URI,
@@ -42,23 +43,6 @@ logger.addHandler(handler)
 # AWS session
 session = boto3.session.Session()
 s3 = boto3.resource('s3')
-
-def get_payload(event):
-    """
-    Parse and return the JSON payload from the event's body,
-    handling both proxy ('body') and non-proxy ('body-json') integrations.
-    """
-    try:
-        # Check for proxy integration first
-        if 'body' in event and event['body']:
-            return json.loads(event['body'])
-        # Fallback to non-proxy integration
-        elif 'body-json' in event:
-            return event['body-json']
-        else:
-            return {}
-    except Exception as e:
-        raise ValueError(f"Error parsing JSON body: {str(e)}")
 
 
 def main(event, context):
@@ -83,6 +67,7 @@ def main(event, context):
         if raw_path == '/v1/trips': # rename to get_new_projects
             #return get_trips.handle_get_created_trips(event)
             try:
+                print("inside /v1/trips function.....")
                 #query_params = event.get('queryStringParameters', {}) or {}
                 #user_id = auth_res['user_info']['user_id']
                 query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
@@ -111,7 +96,7 @@ def main(event, context):
         if raw_path == '/v1/trips/presignedUrl':
             payload = get_payload(event)
             validate(event=payload, schema=schemas.PRE_SIGNED_URL_POST)
-            return generate_s3_urls.pre_signed_url_post(payload)
+            return generate_s3_urls.pre_signed_url_post(event, token_data=token_data)
 
         if raw_path == '/v1/trips/vehicleList':
             #payload = get_payload(event)
@@ -263,7 +248,7 @@ def main(event, context):
             elif params.get("docType") == "ewaybill":
                 return eway_bill.generate_ewaybill(event)
 
-        if raw_path == '/v1/trips/wmsTrips':
+        if raw_path == '/v1/trips/wms_trips':
             query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
             params = {
             "loc": query_params.get("loc")
