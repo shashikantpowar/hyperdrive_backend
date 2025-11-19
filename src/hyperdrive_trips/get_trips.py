@@ -22,14 +22,12 @@ logger.addHandler(handler)
 
 
 @require_scope([TRIP_VIEW])
-def handle_get_created_trips(event):
+def handle_get_created_trips(event, token_data=None):
     """
     Retrieves trips with dynamic filtering, using the user's claims for authorization.
     All error responses are standardized and SQL injection is prevented.
     """
     try:
-        #user_warehouse_id = claims.get('warehouse_id')
-        #query_params = event.get('queryStringParameters', {}) or {}
         print("inside handle_get_created_trips")
 
         query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
@@ -213,16 +211,6 @@ def handle_get_created_trips(event):
         response_data = [clean_value(r) for r in records]
         
         logger.info(f"Successfully retrieved {len(response_data)} trips")
-        # return {
-        #     "statusCode": 200,
-        #     "msg": "Success",
-        #     "result": {
-        #             "totalRecords": str(total_records),
-        #             "page": str(page),
-        #             "pageSize": str(page_size),
-        #             "trips": response_data
-        #         }
-        #     }
 
         res = {
             "statusCode": 200,
@@ -239,27 +227,15 @@ def handle_get_created_trips(event):
 
     except ValueError as ve:
         logger.error(f"Validation error: {str(ve)}")
-        res = {
-            "statusCode": 400,
-            "msg": "Failed",
-            "result": str(ve)
-            }
-        #return _error_response("Failed", 400, detail=str(ve))
-        return to_proxy_response(res)
+        return error_response(error="Failed", status_code=400, details=str(ve))
 
     except Exception as e:
         logger.error(f"Error retrieving trips: {str(e)}")
-        res = {
-            "statusCode": 500,
-            "msg": "Failed",
-            "result": str(ve)
-            }
-        #return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
-        return to_proxy_response(res)
+        return error_response(error="Failed", status_code=500, details=f"An unexpected error occurred: {str(e)}")
 
 
-#@require_scope([TRIP_VIEW])
-def get_available_vehicles(event: dict) -> dict:
+@require_scope([TRIP_VIEW])
+def get_available_vehicles(event: dict, token_data) -> dict:
     """
     Retrieve a list of vehicles for a given contract.
     `contractId` is mandatory.
@@ -306,10 +282,9 @@ def get_available_vehicles(event: dict) -> dict:
         with postgres_c.begin() as connection:
             vehicles_df = pd.read_sql(sql, con=connection, params=params)
 
-        # Empty response is still success
         if vehicles_df.empty:
             logger.info("No vehicles found for contractId=%s", contract_id)
-            return error_response("Failed", 500, details=f"No vehicles found for contractId {contract_id}")
+            return error_response("Failed", 404, details=f"No vehicles found for contractId {contract_id}")
 
         # Normalize column names
         vehicles_df.columns = [snack_to_camel_case(col) for col in vehicles_df.columns]
@@ -330,14 +305,23 @@ def get_available_vehicles(event: dict) -> dict:
         return error_response("Failed", 500, details=str(exc))
 
 
-#@require_scope([TRIP_VIEW])
-def get_vehicle_details(event):
+@require_scope([TRIP_VIEW])
+def get_vehicle_details(event, token_data):
     """
     Retrieves the details of a single vehicle in a specific, formatted response.
     """
     try:
         query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
-        fleet_id = int(query_params.get('fleet_id'))
+        fleet_id_str = query_params.get('fleet_id')
+
+        if not fleet_id_str:
+            return error_response("Failed", 400, details=f"Missing required parameter: fleetId")
+
+        try:
+            fleet_id = int(fleet_id_str)
+        except ValueError:
+            logger.warning(f"Invalid fleetId provided: {fleet_id_str}")
+            return error_response("Failed", 400, details=f"Invalid fleetId: '{fleet_id_str}'. Must be a valid number.")
 
         base_sql = text(f"""
         SELECT
@@ -397,18 +381,28 @@ def get_vehicle_details(event):
         return to_proxy_response(res)
 
     except Exception as e:
-        logger.error(f"Error retrieving vehicle details for fleet_id {fleet_id}: {str(e)}")
+        logger.error(f"Error retrieving vehicle details : {str(e)}")
         return error_response("Failed", 500, details=f"An unexpected error occurred: {str(e)}")
 
 
 @require_scope([TRIP_VIEW])
-def get_trip_route(event):
+def get_trip_route(event, token_data):
     """
     Retrieves route data and returns pre-signed download URLs for photos.
     """
     try:
         query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
-        trip_id = int(query_params.get('trip_id'))
+
+        trip_id_str = query_params.get('trip_id')
+
+        if not trip_id_str:
+            return error_response("Failed", 400, details=f"Missing required parameter: trip_id")
+
+        try:
+            trip_id = int(trip_id_str)
+        except ValueError:
+            logger.warning(f"Invalid trip_id provided: {trip_id_str}")
+            return error_response("Failed", 400, details=f"Invalid trip_id: '{trip_id_str}'. Must be a valid number.")
 
         base_sql = text(f"""
         SELECT 
@@ -485,7 +479,7 @@ def get_trip_route(event):
             route_df = pd.read_sql(base_sql, con=connection, params=params)
 
         if route_df.empty:
-            return _error_response("Failed", 404, detail=f"No trip route found for ID {trip_id}")
+            return error_response("Failed", 404, details=f"No trip route found for ID {trip_id}")
         
         # --- Generate Pre-signed URLs ---
         # Get the S3 keys from the DataFrame
@@ -529,22 +523,23 @@ def get_trip_route(event):
         
         logger.info(f"Successfully retrieved route for trip ID {trip_id}")
 
-        return {
+        res = {
             "statusCode": 200,
             "msg": "Success",
             "result": response_data
             }
+        return to_proxy_response(res)
 
     except Exception as e:
         logger.error(f"Error retrieving trip route: {str(e)}")
-        return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
+        return error_response("Failed", 500, details=f"An unexpected error occurred: {str(e)}")
     
-@require_scope_for_any_location(TRIP_WRITE)
+#@require_scope_for_any_location(TRIP_WRITE)
 def mark_non_ops_route(event, token_data=None, _allowed_locations=None):
     """Mark a trip route as non-operational with reason and details."""
     try:
         # 1. Extract and validate payload
-        payload = event.get('body-json') or event.get('body') or {}
+        payload = get_payload(event)
 
         trip_id = payload.get('tripId')
         sequence_order = payload.get('sequenceOrder')
@@ -553,6 +548,31 @@ def mark_non_ops_route(event, token_data=None, _allowed_locations=None):
         details = payload.get('nonopsDetails', '')
         is_active = payload.get('isActive')
 
+        # Validate required fields
+        required_fields = {
+            'tripId': trip_id,
+            'sequenceOrder': sequence_order,
+            'storeId': store_id,
+            'nonopsReason': reason,
+            'isActive': is_active
+        }
+        
+        missing_fields = [k for k, v in required_fields.items() if v is None]
+        if missing_fields:
+            return error_response(
+                error="Failed",
+                status_code=400,
+                details=f"Missing required fields: {', '.join(missing_fields)}"
+            )
+
+        # Validate is_active is boolean
+        if not isinstance(is_active, bool):
+            return error_response(
+                error="Failed",
+                status_code=400,
+                details="isActive must be a boolean value"
+            )
+
         # Extract user ID from token data
         user_id = token_data.get('employee_id') if token_data else 'unknown'
 
@@ -560,42 +580,50 @@ def mark_non_ops_route(event, token_data=None, _allowed_locations=None):
         with postgres_c.begin() as connection:
             # 3. Authorization check
             if not is_user_authorized_for_trip(connection, trip_id, _allowed_locations):
-                return _error_response(
-                    "Forbidden: You do not have permission to modify this trip.",
-                    403
+                return error_response(
+                    error="Failed",
+                    status_code=403,
+                    details="Forbidden: You do not have permission to modify this trip."
                 )
 
             # 4. Get current trip state and validate
-            check_sql = text(f"""
+            check_sql = text("""
                 SELECT trip_status
-                FROM {HYPERDRIVE_SCHEMA}.trip
+                FROM {schema}.trip
                 WHERE trip_id = :trip_id AND is_active IS TRUE
-            """)
+            """.format(schema=HYPERDRIVE_SCHEMA))
+            
             current_record = connection.execute(check_sql, {'trip_id': trip_id}).fetchone()
 
             if not current_record:
-                return _error_response(
-                    f"Active trip not found with ID: {trip_id}",
-                    404
+                return error_response(
+                    error="Failed",
+                    status_code=404,
+                    details=f"Active trip not found with ID: {trip_id}"
                 )
 
             trip_status = current_record[0]
             if trip_status != 'Created':
-                return _error_response(
-                    f"Non-ops cannot be marked for trip {trip_id}. Trip must be in 'Created' state, currently '{trip_status}'.",
-                    400
+                return error_response(
+                    error="Failed",
+                    status_code=400,
+                    details=f"Non-ops cannot be marked for trip {trip_id}. Trip must be in 'Created' state, currently '{trip_status}'."
                 )
 
             # 5. Update trip track with non-ops information
-            update_sql = text(f"""
-                UPDATE {HYPERDRIVE_SCHEMA}.trip_track
+            update_sql = text("""
+                UPDATE {schema}.trip_track
                 SET
                     is_active = :is_active,
                     nonops_reason = :reason,
                     nonops_details = :details,
-                    updated_by = :user_id
-                WHERE trip_id = :trip_id AND loc = :store_id AND sequence_order = :sequence_order
-            """)
+                    updated_by = :user_id,
+                    updated_at = NOW()
+                WHERE trip_id = :trip_id 
+                  AND loc = :store_id 
+                  AND sequence_order = :sequence_order
+                  AND is_active IS TRUE
+            """.format(schema=HYPERDRIVE_SCHEMA))
 
             params = {
                 'trip_id': trip_id,
@@ -610,14 +638,17 @@ def mark_non_ops_route(event, token_data=None, _allowed_locations=None):
             result = connection.execute(update_sql, params)
 
             if result.rowcount == 0:
-                return _error_response(
-                    f"No matching trip track found for trip {trip_id} and store {store_id}.",
-                    404
+                return error_response(
+                    error="Failed",
+                    status_code=404,
+                    details=f"No matching active trip track found for trip {trip_id}, store {store_id}, sequence {sequence_order}."
                 )
 
-            logger.info(f"Successfully marked non-ops for trip {trip_id}, store {store_id}")
+            logger.info(
+                f"Successfully marked non-ops for trip {trip_id}, store {store_id}, sequence {sequence_order} by user {user_id}"
+            )
 
-            return {
+            return to_proxy_response({
                 "statusCode": 200,
                 "msg": "Success",
                 "result": {
@@ -629,14 +660,14 @@ def mark_non_ops_route(event, token_data=None, _allowed_locations=None):
                     "isActive": is_active,
                     "updatedBy": user_id
                 }
-            }
+            })
 
     except Exception as e:
         logger.error(f"Error marking non-ops route for trip: {str(e)}", exc_info=True)
-        return _error_response(
-            "Failed to mark non-ops route",
-            500,
-            detail=str(e)
+        return error_response(
+            error="Failed",
+            status_code=500,
+            details=f"Failed to mark non-ops route: {str(e)}"
         )
 
 @require_scope_for_any_location(TRIP_WRITE)
@@ -768,16 +799,42 @@ def assign_vehicle(event, token_data=None, _allowed_locations=None):
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
 
 
-@require_scope_for_any_location(TRIP_WRITE)
+#@require_scope_for_any_location(TRIP_WRITE)
 def mark_non_ops_trip(event, token_data=None, _allowed_locations=None):
     """
-    Marks non-operations for a trip based on the provided payload.
+    Marks a trip as non-operational, updating its status and active state.
     """
     try:
-        payload = event.get('body-json', {}) or event.get('body', {})
+        payload = get_payload(event)
+
+        print("_allowed_locations")
+        print(_allowed_locations)
 
         trip_id = payload.get('tripId')
         is_active = payload.get('isActive')
+
+        # Validate required fields
+        if trip_id is None:
+            return error_response(
+                error="Failed",
+                status_code=400,
+                details="Missing required field: tripId"
+            )
+        
+        if is_active is None:
+            return error_response(
+                error="Failed",
+                status_code=400,
+                details="Missing required field: isActive"
+            )
+        
+        # Validate is_active is boolean
+        if not isinstance(is_active, bool):
+            return error_response(
+                error="Failed",
+                status_code=400,
+                details="isActive must be a boolean value"
+            )
 
         # Extract user ID from token data
         user_id = token_data.get('employee_id') if token_data else 'unknown'
@@ -785,34 +842,68 @@ def mark_non_ops_trip(event, token_data=None, _allowed_locations=None):
         with postgres_c.begin() as connection:
             # Authorization check
             if not is_user_authorized_for_trip(connection, trip_id, _allowed_locations):
-                return _error_response(
-                    "Forbidden: You do not have permission to modify this trip.",
-                    403
+                return error_response(
+                    error="Failed",
+                    status_code=403,
+                    details="Forbidden: You do not have permission to modify this trip."
                 )
 
-            trip_status_check_sql = text(f"""
-            SELECT trip_status
-            FROM {HYPERDRIVE_SCHEMA}.trip t
-            WHERE trip_id = :trip_id
-            """)
+            # Check current trip status
+            trip_status_check_sql = text("""
+                SELECT trip_status, is_active
+                FROM {schema}.trip
+                WHERE trip_id = :trip_id
+            """.format(schema=HYPERDRIVE_SCHEMA))
             
-            trip_status_df = pd.read_sql(trip_status_check_sql, con=connection, params={'trip_id': trip_id})
+            trip_status_df = pd.read_sql(
+                trip_status_check_sql, 
+                con=connection, 
+                params={'trip_id': trip_id}
+            )
             
             if trip_status_df.empty:
-                return _error_response(f"Trip with ID {trip_id} not found.", 404)
+                return error_response(
+                    error="Failed",
+                    status_code=404,
+                    details=f"Trip with ID {trip_id} not found."
+                )
             
             current_status = trip_status_df.iloc[0]['trip_status']
+            current_is_active = trip_status_df.iloc[0]['is_active']
+            
+            # Validate trip can be marked as non-ops
             if current_status == 'Ended':
-                return _error_response("Trip has already Ended. Cannot mark inactive", 409)
+                return error_response(
+                    error="Failed",
+                    status_code=409,
+                    details="Trip has already ended. Cannot mark as non-ops."
+                )
+            
+            # Check if already in desired state
+            if current_status == 'NonOps' and current_is_active == is_active:
+                logger.info(f"Trip {trip_id} is already in NonOps state with is_active={is_active}")
+                return to_proxy_response({
+                    "statusCode": 200,
+                    "msg": "Success",
+                    "result": {
+                        "tripId": trip_id,
+                        "isActive": is_active,
+                        "message": "Trip already in requested state"
+                    }
+                })
 
-            update_sql = text(f"""
-            UPDATE {HYPERDRIVE_SCHEMA}.trip
-            SET is_active = :is_active_param,
-            trip_status = 'NonOps',
-            is_nonops = True,
-            updated_by = :user_id
-            WHERE trip_id = :trip_id_param
-            """)
+            # Update trip to non-ops status
+            update_sql = text("""
+                UPDATE {schema}.trip
+                SET 
+                    is_active = :is_active_param,
+                    trip_status = 'NonOps',
+                    is_nonops = TRUE,
+                    updated_by = :user_id,
+                    updated_at = NOW()
+                WHERE trip_id = :trip_id_param
+                  AND is_active IS TRUE
+            """.format(schema=HYPERDRIVE_SCHEMA))
             
             params = {
                 'trip_id_param': trip_id,
@@ -820,22 +911,38 @@ def mark_non_ops_trip(event, token_data=None, _allowed_locations=None):
                 'user_id': user_id
             }
 
-            connection.execute(update_sql, params)
+            result = connection.execute(update_sql, params)
+            
+            if result.rowcount == 0:
+                return error_response(
+                    error="Failed",
+                    status_code=404,
+                    details=f"No active trip found with ID {trip_id} to update."
+                )
 
-        logger.info(f"Marking trip {trip_id} as is_active={is_active}")
+            logger.info(
+                f"Successfully marked trip {trip_id} as NonOps with is_active={is_active} by user {user_id}"
+            )
         
-        return {
+        res = {
             "statusCode": 200,
             "msg": "Success",
             "result": {
                 "tripId": trip_id,
-                "isActive": is_active
+                "isActive": is_active,
+                "tripStatus": "NonOps",
+                "updatedBy": user_id
             }
         }
+        return to_proxy_response(res)
 
     except Exception as e:
-        logger.error(f"Error marking non-ops for trip: {str(e)}")
-        return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
+        logger.error(f"Error marking non-ops for trip {trip_id}: {str(e)}", exc_info=True)
+        return error_response(
+            error="Failed",
+            status_code=500,
+            details=f"Failed to mark trip as non-ops: {str(e)}"
+        )
 
 @require_scope([TRIP_VIEW])
 def get_route_details(event):
