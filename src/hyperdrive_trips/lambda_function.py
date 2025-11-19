@@ -64,7 +64,7 @@ def main(event, context):
     logger.info("Routing path: %s", raw_path)
 
     try:
-        if raw_path == '/v1/trips': # rename to get_new_projects
+        if raw_path == '/v1/trips/tripsList': # rename to get_new_projects
             #return get_trips.handle_get_created_trips(event)
             try:
                 print("inside /v1/trips function.....")
@@ -86,7 +86,7 @@ def main(event, context):
 
                 # Validate using AWS Lambda Powertools
                 validate(event=params, schema=schemas.TRIPS)
-                return get_trips.handle_get_created_trips(event)
+                return get_trips.handle_get_created_trips(event, token_data=token_data)
 
             except SchemaValidationError as exception:
                 return error_response(error="Failed", details=str(exception), status_code=500)
@@ -101,15 +101,10 @@ def main(event, context):
         if raw_path == '/v1/trips/vehicleList':
             #payload = get_payload(event)
             #validate(event=payload, schema=schemas.GET_AVAILABLE_VEHICLES)
-            return get_trips.get_available_vehicles(event)
+            return get_trips.get_available_vehicles(event, token_data=token_data)
 
         if raw_path == '/v1/trips/vehicleDetails':
-            query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
-            params = {
-            "fleet_id": int(query_params.get("fleet_id"))
-            }
-            validate(event=params, schema=schemas.VEHICLE_DETAILS)
-            return get_trips.get_vehicle_details(event)
+            return get_trips.get_vehicle_details(event, token_data=token_data)
         
         if raw_path == '/v1/trips/rateDetails':
             query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
@@ -117,7 +112,7 @@ def main(event, context):
             "rateId": int(query_params.get("rateId"))
             }
             validate(event=params, schema=schemas.RATE_DETAILS)
-            return get_trips.get_rate_details(event)
+            return get_trips.get_rate_details(event, token_data=token_data)
         
         if raw_path == '/v1/trips/routeDetails':
             query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
@@ -125,15 +120,10 @@ def main(event, context):
             "routeId": int(query_params.get("routeId"))
             }
             validate(event=params, schema=schemas.ROUTE_DETAILS)
-            return get_trips.get_route_details(event)
+            return get_trips.get_route_details(event, token_data=token_data)
 
         if raw_path == '/v1/trips/tripRoute':
-            query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
-            params = {
-            "trip_id": int(query_params.get("trip_id"))
-            }
-            validate(event=params, schema=schemas.TRIP_ROUTE)
-            return get_trips.get_trip_route(event)
+            return get_trips.get_trip_route(event, token_data=token_data)
 
         if raw_path == '/v1/locations':
             query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
@@ -141,11 +131,12 @@ def main(event, context):
                 "loc_type": query_params.get("loc_type")
             }
             validate(event=params, schema=schemas.GET_LOCATIONS)
-            return location_apis.get_locations(event)
+            return location_apis.get_locations(event, token_data=token_data)
 
         if raw_path == '/v1/trips/markNonOps':
+            print("inside marknonops route")
             payload = get_payload(event)
-            req_type = payload.get('type')
+            req_type = payload.get("type")
             if req_type == 'route':
                 validate(event=payload, schema=schemas.MARK_NON_OPS_ROUTE)
                 return get_trips.mark_non_ops_route(event, token_data=token_data)
@@ -169,7 +160,7 @@ def main(event, context):
                 "searchKey": query_params.get("searchKey", "")
             }
             validate(event=params, schema=schemas.GET_LOCS)
-            return ad_hoc_trips.get_locs(event)
+            return ad_hoc_trips.get_locs(event, token_data=token_data)
 
         if raw_path == '/v1/ad_hoc_trips/contracts':
             query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
@@ -177,11 +168,11 @@ def main(event, context):
                 "freightMethod": query_params.get("freightMethod", "")
             }
             validate(event=params, schema=schemas.GET_CONTRACTS)
-            return ad_hoc_trips.get_contracts(event)
+            return ad_hoc_trips.get_contracts(event, token_data=token_data)
 
         if raw_path == '/v1/ad_hoc_trips/rates':
             #payload = get_payload(event)
-            return ad_hoc_trips.get_rates(event)
+            return ad_hoc_trips.get_rates(event, token_data=token_data)
 
         if raw_path == '/v1/ad_hoc_trips/vehicles':
             #payload = get_payload(event)
@@ -196,12 +187,12 @@ def main(event, context):
             "locCode": int(query_params.get("locCode"))
             }
             validate(event=params, schema=schemas.CHECK_LOC_IN_TRIPS)
-            return ad_hoc_trips.check_loc_in_trips(event)
+            return ad_hoc_trips.check_loc_in_trips(event, token_data=token_data)
 
         if raw_path == '/v1/ad_hoc_trips/createAdHocTrip':
             payload = get_payload(event)
             validate(event=payload, schema=schemas.CREATE_AD_HOC_TRIP)
-            return ad_hoc_trips.handle_ad_hoc_trip_create(event)
+            return ad_hoc_trips.handle_ad_hoc_trip_create(event, token_data=token_data)
         
         if raw_path == '/v1/trips/getTripVehicleDetails':
             query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
@@ -209,7 +200,7 @@ def main(event, context):
             "tripId": int(query_params.get("tripId"))
             }
             validate(event=params, schema=schemas.GET_AVAILABLE_VEHICLES)
-            return get_trips.get_trip_vehicle_details(event)
+            return get_trips.get_trip_vehicle_details(event, token_data=token_data)
 
         if raw_path == '/v1/trips/tripProgressDetails':
             query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
@@ -217,7 +208,7 @@ def main(event, context):
             "tripId": int(query_params.get("tripId"))
             }
             validate(event=params, schema=schemas.TRIP_PROGRESS_DETAILS)
-            return get_trips.trip_progress_details(event)
+            return get_trips.trip_progress_details(event, token_data=token_data)
         
         if raw_path == '/v1/trips/proposeUpdatedDistance':
             payload = get_payload(event)
@@ -232,7 +223,7 @@ def main(event, context):
         if raw_path == '/v1/trips/updateTripStatus':
             payload = get_payload(event)
             validate(event=payload, schema=schemas.UPDATE_TRIP_STATUS)
-            return get_trips.update_trip_status(event)
+            return get_trips.update_trip_status(event, token_data=token_data)
 
         if raw_path == '/v1/trips/docGeneration':
             query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
@@ -263,7 +254,7 @@ def main(event, context):
             "tripId": int(query_params.get("tripId"))
             }
             validate(event=params, schema=schemas.CHECK_LOC_SHIPMENT)
-            return intermediate_stop_apis.check_loc_shipment(event)
+            return intermediate_stop_apis.check_loc_shipment(event, token_data=token_data)
 
         if raw_path == '/v1/trips/checkGeoFencing':
             query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
@@ -273,7 +264,7 @@ def main(event, context):
             "userLongitude": float(query_params.get("userLongitude"))
             }
             validate(event=params, schema=schemas.CHECK_GEO_FENCING)
-            return intermediate_stop_apis.check_geo_fencing(event)
+            return intermediate_stop_apis.check_geo_fencing(event, token_data=token_data)
 
         if raw_path == '/v1/trips/endTrip':
             payload = get_payload(event)
