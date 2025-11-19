@@ -17,7 +17,7 @@ class TripsApi(Construct):
         
         version = api_v1_resource
         
-        trips_resource = version.add_resource("trips")
+        trips_resource = version.add_resource("trips1")
         trips_resource.add_method(
             "GET",
             trips_lambda_integration,
