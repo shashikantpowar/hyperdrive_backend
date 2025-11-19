@@ -29,57 +29,57 @@ class AdhocTripsApi(Construct):
             method_responses=method_response
         )
 
-        ad_hoc_rates = ad_hoc_trips_resource.add_resource("rates")
-        ad_hoc_rates.add_method(
-            "GET",
-            trips_lambda_integration,
-            request_validator=request_validator,
-            request_parameters={
-                "method.request.querystring.page": False
-            },
-            method_responses=method_response
-        )
+        # ad_hoc_rates = ad_hoc_trips_resource.add_resource("rates")
+        # ad_hoc_rates.add_method(
+        #     "GET",
+        #     trips_lambda_integration,
+        #     request_validator=request_validator,
+        #     request_parameters={
+        #         "method.request.querystring.page": False
+        #     },
+        #     method_responses=method_response
+        # )
 
-        ad_hoc_vehicles = ad_hoc_trips_resource.add_resource("vehicles")
-        ad_hoc_vehicles.add_method(
-            "GET",
-            trips_lambda_integration,
-            request_validator=request_validator,
-            request_parameters={
-                "method.request.querystring.page": False
-            },
-            method_responses=method_response
-        )
+        # ad_hoc_vehicles = ad_hoc_trips_resource.add_resource("vehicles")
+        # ad_hoc_vehicles.add_method(
+        #     "GET",
+        #     trips_lambda_integration,
+        #     request_validator=request_validator,
+        #     request_parameters={
+        #         "method.request.querystring.page": False
+        #     },
+        #     method_responses=method_response
+        # )
 
-        ad_hoc_locations = ad_hoc_trips_resource.add_resource("locations")
-        ad_hoc_locations.add_method(
-            "GET",
-            trips_lambda_integration,
-            request_validator=request_validator,
-            request_parameters={
-                "method.request.querystring.searchKey": False
-            },
-            method_responses=method_response
-        )
+        # ad_hoc_locations = ad_hoc_trips_resource.add_resource("locations")
+        # ad_hoc_locations.add_method(
+        #     "GET",
+        #     trips_lambda_integration,
+        #     request_validator=request_validator,
+        #     request_parameters={
+        #         "method.request.querystring.searchKey": False
+        #     },
+        #     method_responses=method_response
+        # )
 
-        create_ad_hoc_trip = ad_hoc_trips_resource.add_resource("create_ad_hoc_trip")
-        models = ad_hoc_trips_api_models(self, rest_api)
-        ad_hoc_trip_create_model = models["ad_hoc_trip_create"]
-        create_ad_hoc_trip.add_method(
-            "POST",
-            trips_lambda_integration,
-            request_validator=request_validator,
-            request_models={"application/json": ad_hoc_trip_create_model},
-            method_responses=method_response
-        )
+        # create_ad_hoc_trip = ad_hoc_trips_resource.add_resource("create_ad_hoc_trip")
+        # models = ad_hoc_trips_api_models(self, rest_api)
+        # ad_hoc_trip_create_model = models["ad_hoc_trip_create"]
+        # create_ad_hoc_trip.add_method(
+        #     "POST",
+        #     trips_lambda_integration,
+        #     request_validator=request_validator,
+        #     request_models={"application/json": ad_hoc_trip_create_model},
+        #     method_responses=method_response
+        # )
 
-        check_loc_in_trips = ad_hoc_trips_resource.add_resource("check_loc_in_trips")
-        check_loc_in_trips.add_method(
-            "GET",
-            trips_lambda_integration,
-            request_validator=request_validator,
-            request_parameters={
-                "method.request.querystring.locCode": True
-            },
-            method_responses=method_response
-        )
+        # check_loc_in_trips = ad_hoc_trips_resource.add_resource("check_loc_in_trips")
+        # check_loc_in_trips.add_method(
+        #     "GET",
+        #     trips_lambda_integration,
+        #     request_validator=request_validator,
+        #     request_parameters={
+        #         "method.request.querystring.locCode": True
+        #     },
+        #     method_responses=method_response
+        # )

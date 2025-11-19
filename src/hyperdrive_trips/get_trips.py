@@ -5,7 +5,7 @@ import pandas as pd
 from sqlalchemy import text
 import logging
 from config import *
-from util import snack_to_camel_case
+from utils.funcs import *
 import math
 from utils.http_response import *
 from utils.constants import TRIP_VIEW, TRIP_WRITE, SUCCESS
@@ -21,7 +21,7 @@ handler.setFormatter(formatter)
 logger.addHandler(handler)
 
 
-#@require_scope([TRIP_VIEW])
+@require_scope([TRIP_VIEW])
 def handle_get_created_trips(event):
     """
     Retrieves trips with dynamic filtering, using the user's claims for authorization.
@@ -258,7 +258,7 @@ def handle_get_created_trips(event):
         return to_proxy_response(res)
 
 
-@require_scope([TRIP_VIEW])
+#@require_scope([TRIP_VIEW])
 def get_available_vehicles(event: dict) -> dict:
     """
     Retrieve a list of vehicles for a given contract.
@@ -309,11 +309,7 @@ def get_available_vehicles(event: dict) -> dict:
         # Empty response is still success
         if vehicles_df.empty:
             logger.info("No vehicles found for contractId=%s", contract_id)
-            return to_proxy_response({
-                "statusCode": 200,
-                "msg": "Success",
-                "result": []
-            })
+            return error_response("Failed", 500, details=f"No vehicles found for contractId {contract_id}")
 
         # Normalize column names
         vehicles_df.columns = [snack_to_camel_case(col) for col in vehicles_df.columns]
@@ -321,18 +317,20 @@ def get_available_vehicles(event: dict) -> dict:
 
         logger.info("Retrieved %d vehicles for contractId=%s", len(response_data), contract_id)
 
-        return to_proxy_response({
+        res = {
             "statusCode": 200,
             "msg": "Success",
             "result": response_data
-        })
+        }
+
+        return to_proxy_response(res)
 
     except Exception as exc:
         logger.exception("Error retrieving vehicles for contractId")
         return error_response("Failed", 500, details=str(exc))
 
 
-@require_scope([TRIP_VIEW])
+#@require_scope([TRIP_VIEW])
 def get_vehicle_details(event):
     """
     Retrieves the details of a single vehicle in a specific, formatted response.
@@ -369,7 +367,7 @@ def get_vehicle_details(event):
 
         if vehicle_details_df.empty:
             logger.warning(f"No vehicle found for fleet_id: {fleet_id}")
-            return _error_response("Vehicle not found", 404, detail=f"No vehicle found with ID {fleet_id}")
+            return error_response("Failed", 404, details=f"No vehicle found with ID {fleet_id}")
 
         # Process the single record
         raw_data = vehicle_details_df.to_dict("records")[0]
@@ -390,15 +388,17 @@ def get_vehicle_details(event):
 
         logger.info(f"Successfully retrieved details for fleet_id: {fleet_id}")
 
-        return {
+        res =  {
             "statusCode": 200,
             "msg": "Success",
             "result": response_data
             }
 
+        return to_proxy_response(res)
+
     except Exception as e:
         logger.error(f"Error retrieving vehicle details for fleet_id {fleet_id}: {str(e)}")
-        return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
+        return error_response("Failed", 500, details=f"An unexpected error occurred: {str(e)}")
 
 
 @require_scope([TRIP_VIEW])
@@ -539,7 +539,7 @@ def get_trip_route(event):
         logger.error(f"Error retrieving trip route: {str(e)}")
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
     
-@require_scope_for_any_location(WRITE_TRIP)
+@require_scope_for_any_location(TRIP_WRITE)
 def mark_non_ops_route(event, token_data=None, _allowed_locations=None):
     """Mark a trip route as non-operational with reason and details."""
     try:
@@ -639,7 +639,7 @@ def mark_non_ops_route(event, token_data=None, _allowed_locations=None):
             detail=str(e)
         )
 
-@require_scope_for_any_location(WRITE_TRIP)
+@require_scope_for_any_location(TRIP_WRITE)
 def assign_vehicle(event, token_data=None, _allowed_locations=None):
     """
     Assigns vehicle_id and a corresponding rate_id to a trip.
@@ -768,7 +768,7 @@ def assign_vehicle(event, token_data=None, _allowed_locations=None):
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
 
 
-@require_scope_for_any_location(WRITE_TRIP)
+@require_scope_for_any_location(TRIP_WRITE)
 def mark_non_ops_trip(event, token_data=None, _allowed_locations=None):
     """
     Marks non-operations for a trip based on the provided payload.
@@ -1143,7 +1143,7 @@ def trip_progress_details(event):
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
     
 
-@require_scope_for_any_location(WRITE_TRIP)
+@require_scope_for_any_location(TRIP_WRITE)
 def propose_updated_distance(event, token_data=None, _allowed_locations=None):
     """
     Commits and returns an updated distance for a trip.
@@ -1231,7 +1231,7 @@ def propose_updated_distance(event, token_data=None, _allowed_locations=None):
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
 
 
-@require_scope_for_any_location(WRITE_TRIP)
+@require_scope_for_any_location(TRIP_WRITE)
 def update_trip_track(event, token_data=None, _allowed_locations=None):
     """
     Marks trip status at a specific stop in a secure and robust manner.
@@ -1335,7 +1335,7 @@ def update_trip_track(event, token_data=None, _allowed_locations=None):
         logger.error(f"Error updating trip status: {str(e)}", exc_info=True)
         return _error_response("Failed to update trip status", 500, detail=str(e))
 
-@require_scope_for_any_location(WRITE_TRIP)
+@require_scope_for_any_location(TRIP_WRITE)
 def update_trip_status(event):
     """
     Updates the status of a trip in a secure manner.
@@ -1380,7 +1380,7 @@ def update_trip_status(event):
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
 
 
-@require_scope_for_any_location(WRITE_TRIP)
+@require_scope_for_any_location(TRIP_WRITE)
 def end_trip(event, token_data=None, _allowed_locations=None):
     """
     Updates the status of a trip to 'Ended' and calculates trip cost

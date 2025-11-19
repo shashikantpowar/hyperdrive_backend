@@ -3,7 +3,7 @@ import logging
 import pandas as pd
 from sqlalchemy import text
 from config import *
-from util import snack_to_camel_case
+from utils.funcs import *
 from auth import require_scope_for_any_location, is_user_authorized_for_trip, require_scope
 from utils.constants import TRIP_VIEW, TRIP_WRITE, SUCCESS
 from utils.http_response import *
@@ -20,12 +20,12 @@ logger.addHandler(handler)
 session = boto3.session.Session()
 s3_client = boto3.client("s3", region_name="ap-south-1")
 
-
 @require_scope([TRIP_VIEW])
-def pre_signed_url_post(payload: dict) -> dict:
+def pre_signed_url_post(event: dict, token_data=None) -> dict:
     """
     Generate a pre-signed S3 POST URL for uploading a document image.
     """
+    payload = get_payload(event)
     logger.info("Generating presigned URL for image upload...")
     logger.info("Payload received: %s", payload)
 
@@ -86,11 +86,13 @@ def pre_signed_url_post(payload: dict) -> dict:
             ExpiresIn=1800,  # 30 minutes
         )
 
-        return to_proxy_response({
+        res = {
             "statusCode": 200,
             "msg": "Success",
             "result": response
-        })
+        }
+        return to_proxy_response(res)
+
 
     except Exception as exc:
         logger.exception("S3 presigned URL generation failed")

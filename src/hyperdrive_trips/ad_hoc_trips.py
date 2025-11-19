@@ -6,7 +6,7 @@ from sqlalchemy import text, insert, MetaData
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 import logging
 from config import *
-from util import snack_to_camel_case
+from utils.funcs import *
 import math
 
 # Setup logger

@@ -4,7 +4,7 @@ import pandas as pd
 from sqlalchemy import text
 import logging
 from config import *
-from util import snack_to_camel_case
+from utils.funcs import *
 
 # Setup logger
 logger = logging.getLogger(__name__)
