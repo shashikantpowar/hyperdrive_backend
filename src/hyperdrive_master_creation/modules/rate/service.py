@@ -137,13 +137,14 @@ class RateService:
         if payload_res.get("statusCode") == 200:
             doc_id = payload_res.get("body", {}).get("result", {}).get("doc_id", [None])[0]
         payload["doc_id"] = doc_id
+        payload["created_by"] = self.owner_user_id
         columns = [
             "contract_id", "pri_fleet_id",
             "payload_capacity_min", "payload_capacity_max",
             "trip_rate", "trip_rate_route_id", "per_km_rate",
             "min_guarantee_km", "mg_amount", "waiting_charge_per_hour",
             "effective_from", "effective_to", "is_active",
-            "updated_by", "doc_id", "name"
+            "updated_by", "doc_id", "name", "created_by"
         ]
 
         insertable_cols = [c for c in columns if c in payload and payload[c] is not None]
