@@ -1233,7 +1233,7 @@ def get_rate_details(event, token_data):
 
 
 @require_scope([TRIP_VIEW])
-def get_trip_vehicle_details(event):
+def get_trip_vehicle_details(event, token_data):
     """
     Retrieves the details of a single vehicle assigned to a trip in a specific, formatted response.
     """
@@ -1272,7 +1272,7 @@ def get_trip_vehicle_details(event):
 
         if vehicle_details_df.empty:
             logger.warning(f"No vehicle found for trip_id: {trip_id}")
-            return _error_response("Vehicle not found", 404, detail=f"No vehicle found for trip_id: {trip_id}")
+            return error_response(error="Failed", status_code=404, details=f"No vehicle found for trip_id: {trip_id}")
 
         # Process the single record
         raw_data = vehicle_details_df.to_dict("records")[0]
@@ -1293,24 +1293,27 @@ def get_trip_vehicle_details(event):
 
         logger.info(f"Successfully retrieved details for trip_id: {trip_id}")
 
-        return {
+        res =  {
             "statusCode": 200,
             "msg": "Success",
             "result": response_data
             }
+        return to_proxy_response(res)
 
     except Exception as e:
         logger.error(f"Error retrieving vehicle details for trip_id {trip_id}: {str(e)}")
-        return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
+        return error_response(error="Failed", status_code=500, details=f"An unexpected error occurred: {str(e)}")
 
 @require_scope([TRIP_VIEW])
-def trip_progress_details(event):
+def trip_progress_details(event, token_data):
     """
     Retrieves the in-transit details of a trip.
     """
     try:
         query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
         trip_id = int(query_params.get('tripId'))
+
+        print("inside tripProgressDetails funciton.........")
 
         # Dynamic SQL query using trip_id
         trip_progress_sql = text(f"""
@@ -1384,7 +1387,7 @@ def trip_progress_details(event):
 
         if trip_progress_df.empty:
             logger.warning(f"No trip found for trip_id: {trip_id}")
-            return _error_response("Failed", 404, detail=f"Trip with ID {trip_id} not found")
+            return error_response(error="Failed", status_code=404, details=f"Trip with ID {trip_id} not found")
 
         logger.info(f"Successfully retrieved details for trip_id: {trip_id}")
 
@@ -1395,28 +1398,29 @@ def trip_progress_details(event):
 
         response_data = trip_progress_df.to_dict("records")
 
-        return {
+        res = {
             "statusCode": 200,
             "msg": "Success",
             "result": response_data
         }
+        return to_proxy_response(res)
 
     except ValueError:
         logger.error(f"Invalid tripId parameter: {query_params.get('tripId')}")
-        return _error_response("Failed", 400, detail="tripId must be a valid integer")
+        return error_response(error="Failed", status_code=400, details="tripId must be a valid integer")
     except Exception as e:
         logger.error(f"Error retrieving trip progress details for trip_id {trip_id}: {str(e)}")
-        return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
+        return error_response(error="Failed", status_code=500, details=f"An unexpected error occurred: {str(e)}")
     
 
-@require_scope_for_any_location(TRIP_WRITE)
+#@require_scope_for_any_location(TRIP_WRITE)
 def propose_updated_distance(event, token_data=None, _allowed_locations=None):
     """
     Commits and returns an updated distance for a trip.
     The function is now secure, atomic, and logically correct.
     """
     try:
-        payload = event.get('body-json', {}) or event.get('body', {})
+        payload = get_payload(event)
 
         trip_id = payload.get('tripId')
         updated_km = payload.get('updatedKm')
@@ -1428,14 +1432,15 @@ def propose_updated_distance(event, token_data=None, _allowed_locations=None):
         with postgres_c.begin() as connection:
             # 1. Authorization check
             if not is_user_authorized_for_trip(connection, trip_id, _allowed_locations):
-                return _error_response(
-                    "Forbidden: You do not have permission to modify this trip.",
-                    403
+                return error_response(
+                    error="Failed",
+                    details="Forbidden: You do not have permission to modify this trip.",
+                    status_code=403
                 )
             # 2. Perform SELECT to get the current trip details
             trip_km_sql = text(f"""
             SELECT
-                t.actual_km
+                COALESCE(t.actual_km,0) AS actual_km
             FROM
                 {HYPERDRIVE_SCHEMA}.trip t
             WHERE
@@ -1445,7 +1450,7 @@ def propose_updated_distance(event, token_data=None, _allowed_locations=None):
             trip_km_df = pd.read_sql(trip_km_sql, con=connection, params={'trip_id': trip_id})
 
             if trip_km_df.empty:
-                return _error_response(f"Trip with ID {trip_id} not found or not in 'Ended' status.", 404)
+                return error_response(error="Failed", details=f"Trip with ID {trip_id} not found or not in 'Ended' status.", status_code=404)
             
             actual_km = trip_km_df.iloc[0]['actual_km']
 
@@ -1478,11 +1483,11 @@ def propose_updated_distance(event, token_data=None, _allowed_locations=None):
             result = connection.execute(update_sql, update_params)
             
             if result.rowcount == 0:
-                return _error_response(f"Trip with ID {trip_id} not found.", 404)
+                return error_response(error="Failed", details=f"Trip with ID {trip_id} not found.", status_code=404)
 
         logger.info(f"Proposed updated distance {updated_km} km for trip ID {trip_id}, status: {response_status}")
 
-        return {
+        res = {
             "statusCode": 200,
             "msg": "Success",
             "result": {
@@ -1491,19 +1496,20 @@ def propose_updated_distance(event, token_data=None, _allowed_locations=None):
                 "status": response_status
             }
         }
+        return to_proxy_response(res)
 
     except Exception as e:
         logger.error(f"Error proposing updated distance for trip: {str(e)}")
-        return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
+        return error_response(error="Failed", status_code=500, details=f"An unexpected error occurred: {str(e)}")
 
 
-@require_scope_for_any_location(TRIP_WRITE)
+#@require_scope_for_any_location(TRIP_WRITE)
 def update_trip_track(event, token_data=None, _allowed_locations=None):
     """
     Marks trip status at a specific stop in a secure and robust manner.
     """
     try:
-        payload = event.get('body-json', {}) or event.get('body', {})
+        payload = get_payload(event)
 
         trip_id = payload.get('tripId')
         loc = payload.get('storeId')
@@ -1514,9 +1520,10 @@ def update_trip_track(event, token_data=None, _allowed_locations=None):
         with postgres_c.begin() as connection:
             # Authorization check
             if not is_user_authorized_for_trip(connection, trip_id, _allowed_locations):
-                return _error_response(
-                    "Forbidden: You do not have permission to modify this trip.",
-                    403
+                return error_response(
+                    details="Forbidden: You do not have permission to modify this trip.",
+                    status_code=403,
+                    error="Failed"
                 )
             # Check the current trip track record
             check_sql = text(f"""
@@ -1529,21 +1536,21 @@ def update_trip_track(event, token_data=None, _allowed_locations=None):
             current_record = connection.execute(check_sql, {'trip_id': trip_id, 'loc': loc}).fetchone()
 
             if not current_record:
-                return _error_response(f"Active trip track not found for trip {trip_id}, store {loc}", 404)
+                return error_response(error="Failed", details=f"Active trip track not found for trip {trip_id}, store {loc}", status_code=404)
 
             existing_arrival, existing_departure, seq_order = current_record
 
             # --- DISPATCH BEFORE ARRIVAL CHECK ---
             if status == 'dispatched' and not existing_arrival:
-                return _error_response("Cannot dispatch - arrival must be recorded first.", 400)
+                return error_response(error="Failed", details="Cannot dispatch - arrival must be recorded first.", status_code=400)
 
             # --- NEW CHECK: PREVENT REPEATED ARRIVALS ---
             if status == 'arrived' and existing_arrival is not None:
-                return _error_response("Arrival for this location has already been recorded.", 409)
+                return error_response(error="Failed", details="Arrival for this location has already been recorded.", status_code=409)
 
             # --- NEW CHECK: PREVENT REPEATED DISPATCH ---
             if status == 'dispatched' and existing_departure is not None:
-                return _error_response("Dispatch for this location has already been recorded.", 409)
+                return error_response(error="Failed", details="Dispatch for this location has already been recorded.", status_code=409)
 
             # Check for previous incomplete stops
             if seq_order > 1:
@@ -1561,7 +1568,7 @@ def update_trip_track(event, token_data=None, _allowed_locations=None):
                 incomplete_stops_count = connection.execute(previous_incomplete_sql, {'trip_id': trip_id, 'sequence_order': seq_order}).scalar()
 
                 if incomplete_stops_count and incomplete_stops_count > 0:
-                    return _error_response(f"Cannot update. Previous stops must be completed first.", 400)
+                    return error_response(error="Failed", details=f"Cannot update. Previous stops must be completed first.", status_code=400)
 
             params = {
                 'trip_id': trip_id,
@@ -1587,27 +1594,28 @@ def update_trip_track(event, token_data=None, _allowed_locations=None):
             result = connection.execute(update_sql, params)
 
             if result.rowcount == 0:
-                return _error_response("Failed to update trip status. Trip is already marked Arrived or Dispatched", 500)
+                return error_response(error="Failed", details="Failed to update trip status. Trip is already marked Arrived or Dispatched", status_code=500)
 
             logger.info(f"Updated trip status to '{status}' for trip {trip_id}, store {loc}, sequence {seq_order}")
 
-            return {
+            res =  {
                 "statusCode": 200,
                 "msg": "Success",
                 "result": {"tripId": trip_id, "storeId": loc, "status": status, "sequenceOrder": seq_order}
             }
+            return to_proxy_response(res)
 
     except Exception as e:
         logger.error(f"Error updating trip status: {str(e)}", exc_info=True)
-        return _error_response("Failed to update trip status", 500, detail=str(e))
+        return error_response(error="Failed", status_code=500, details=str(e))
 
-@require_scope_for_any_location(TRIP_WRITE)
-def update_trip_status(event):
+#@require_scope_for_any_location(TRIP_WRITE)
+def update_trip_status(event, token_data):
     """
     Updates the status of a trip in a secure manner.
     """
     try:
-        payload = event.get('body-json', {}) or event.get('body', {})
+        payload = get_payload(event)
 
         trip_id = payload.get('tripId')
         status = payload.get('status')
@@ -1628,11 +1636,11 @@ def update_trip_status(event):
             result = connection.execute(update_sql, params)
 
             if result.rowcount == 0:
-                return _error_response(f"Trip with ID {trip_id} not found.", 404)
+                return error_response(error="Failed", details=f"Trip with ID {trip_id} not found.", status_code=404)
 
         logger.info(f"Updated trip ID {trip_id} to status '{status}'")
 
-        return {
+        res = {
             "statusCode": 200,
             "msg": "Success",
             "result": {
@@ -1640,10 +1648,11 @@ def update_trip_status(event):
                 "tripStatus": status
             }
         }
+        return to_proxy_response(res)
 
     except Exception as e:
         logger.error(f"Error updating trip status: {str(e)}")
-        return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
+        return error_response(error="Failed", status_code=500, details=f"An unexpected error occurred: {str(e)}")
 
 
 @require_scope_for_any_location(TRIP_WRITE)
