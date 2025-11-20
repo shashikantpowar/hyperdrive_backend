@@ -520,3 +520,18 @@ SUPPLIER_CONTRACTS={
   },
   "required": ["vendorId"]
 }
+
+DELETE_TRIP_IMAGE={
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "tripId": {
+      "type": "number"
+    },
+    "photoType": {
+      "type": "string",
+      "enum": ["preload", "postload"]
+    }
+  },
+  "required": ["tripId", "photoType"]
+}

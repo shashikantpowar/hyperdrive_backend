@@ -208,3 +208,166 @@ def update_s3_key(event: dict, token_data: dict | None = None, _allowed_location
             status_code=500,
             details=f"An unexpected error occurred: {exc}"
         )
+
+@require_scope_for_any_location(TRIP_WRITE)
+def delete_trip_image(event: dict, token_data: dict | None = None, _allowed_locations: list | None = None) -> dict:
+    """
+    Delete a trip image from S3 and update the database to remove the S3 path reference.
+    Expects payload with: tripId, photoType
+    """
+    trip_id = None  # Initialize for error handling
+    
+    try:
+        payload = get_payload(event)
+        logger.info("Processing image deletion request...")
+        logger.info("Payload received: %s", payload)
+
+        trip_id = payload.get("tripId")
+        photo_type = payload.get("photoType")
+
+        # Validate required fields
+        if not trip_id:
+            return error_response(
+                error="Failed",
+                status_code=400,
+                details="Missing required field: tripId"
+            )
+        
+        if not photo_type:
+            return error_response(
+                error="Failed",
+                status_code=400,
+                details="Missing required field: photoType"
+            )
+
+        # Validate photo_type value
+        valid_photo_types = ['preload', 'postload']
+        if photo_type not in valid_photo_types:
+            return error_response(
+                error="Failed",
+                status_code=400,
+                details=f"Invalid photoType. Must be one of: {', '.join(valid_photo_types)}"
+            )
+
+        # Extract user ID from token data
+        user_id = token_data.get('employee_id') if token_data else 'unknown'
+
+        logger.info(f"Deleting {photo_type} image for trip_id={trip_id}, user={user_id}")
+
+        with postgres_c.begin() as connection:
+            # Authorization check
+            if not is_user_authorized_for_trip(connection, trip_id, _allowed_locations):
+                return error_response(
+                    error="Failed",
+                    status_code=403,
+                    details="Forbidden: You do not have permission to modify this trip."
+                )
+
+            # Get current S3 path from database
+            get_path_sql = text("""
+                SELECT 
+                    trip_status,
+                    is_active,
+                    CASE 
+                        WHEN :photo_type = 'preload' THEN preload_s3_file_path
+                        WHEN :photo_type = 'postload' THEN postload_s3_file_path
+                    END as s3_path
+                FROM {schema}.trip
+                WHERE trip_id = :trip_id
+            """.format(schema=HYPERDRIVE_SCHEMA))
+            
+            trip_info = connection.execute(
+                get_path_sql, 
+                {"trip_id": trip_id, "photo_type": photo_type}
+            ).fetchone()
+            
+            if not trip_info:
+                return error_response(
+                    error="Failed",
+                    status_code=404,
+                    details=f"Trip with ID {trip_id} not found."
+                )
+
+            trip_status, is_active, s3_path = trip_info
+
+            # Check if trip is active
+            if not is_active:
+                return error_response(
+                    error="Failed",
+                    status_code=400,
+                    details=f"Cannot delete image for inactive trip {trip_id}."
+                )
+
+            # Check if image exists
+            if not s3_path:
+                return error_response(
+                    error="Failed",
+                    status_code=404,
+                    details=f"No {photo_type} image found for trip {trip_id}."
+                )
+
+            # Delete from S3
+            try:
+                s3_client.delete_object(Bucket=S3_BUCKET, Key=s3_path)
+                logger.info(f"Successfully deleted S3 object: {s3_path}")
+            except Exception as s3_exc:
+                logger.warning(f"Failed to delete S3 object {s3_path}: {s3_exc}")
+                # Continue with database update even if S3 deletion fails
+                # The file might already be deleted or path might be invalid
+
+            # Update database to remove S3 path
+            update_sql = text("""
+                UPDATE {schema}.trip
+                SET
+                    preload_s3_file_path = CASE 
+                        WHEN :photo_type = 'preload' THEN NULL 
+                        ELSE preload_s3_file_path 
+                    END,
+                    postload_s3_file_path = CASE 
+                        WHEN :photo_type = 'postload' THEN NULL 
+                        ELSE postload_s3_file_path 
+                    END,
+                    updated_by = :user_id,
+                    updated_at = NOW()
+                WHERE
+                    trip_id = :trip_id
+                    AND is_active IS TRUE
+            """.format(schema=HYPERDRIVE_SCHEMA))
+
+            result = connection.execute(
+                update_sql,
+                {
+                    "trip_id": trip_id,
+                    "photo_type": photo_type,
+                    "user_id": user_id
+                }
+            )
+
+            if result.rowcount == 0:
+                return error_response(
+                    error="Failed",
+                    status_code=500,
+                    details=f"Failed to update database for trip {trip_id}. Trip may have been modified."
+                )
+
+            logger.info(f"Successfully deleted {photo_type} image for trip {trip_id} by user {user_id}")
+
+        return to_proxy_response({
+            "statusCode": 200,
+            "msg": "Success",
+            "result": {
+                "tripId": trip_id,
+                "photoType": photo_type,
+                "deletedS3Path": s3_path,
+                "deletedBy": user_id,
+                "message": f"{photo_type} image successfully deleted"
+            }
+        })
+
+    except Exception as exc:
+        logger.error(f"Error deleting image for trip {trip_id}: {str(exc)}", exc_info=True)
+        return error_response(
+            error="Failed",
+            status_code=500,
+            details=f"Failed to delete image: {str(exc)}"
+        )

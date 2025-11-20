@@ -802,10 +802,10 @@ def assign_vehicle(event, token_data=None, _allowed_locations=None):
                 SELECT rate_id
                 FROM
                     {schema}.rate_mast
-                WHERE
-                    (pri_fleet_id = :vehicle_id OR sec_fleet_id = :vehicle_id)
-                    AND CURRENT_DATE BETWEEN effective_from AND effective_to
-                LIMIT 1
+                --WHERE
+                --    (pri_fleet_id = :vehicle_id OR sec_fleet_id = :vehicle_id)
+                --    AND CURRENT_DATE BETWEEN effective_from AND effective_to
+                --LIMIT 1
             """.format(schema=HYPERDRIVE_SCHEMA))
 
             rate_id_check_params = {
