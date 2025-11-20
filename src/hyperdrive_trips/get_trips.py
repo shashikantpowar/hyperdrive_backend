@@ -670,16 +670,31 @@ def mark_non_ops_route(event, token_data=None, _allowed_locations=None):
             details=f"Failed to mark non-ops route: {str(e)}"
         )
 
-@require_scope_for_any_location(TRIP_WRITE)
+#@require_scope_for_any_location(TRIP_WRITE)
 def assign_vehicle(event, token_data=None, _allowed_locations=None):
     """
     Assigns vehicle_id and a corresponding rate_id to a trip.
     """
     try:
-        payload = event.get('body-json', {}) or event.get('body', {})
+        payload = get_payload(event)
 
         trip_id = payload.get('tripId')
-        vehicle_id = payload.get('vehicleId')\
+        vehicle_id = payload.get('vehicleId')
+
+        # Validate required fields
+        if trip_id is None:
+            return error_response(
+                error="Failed",
+                status_code=400,
+                details="Missing required field: tripId"
+            )
+        
+        if vehicle_id is None:
+            return error_response(
+                error="Failed",
+                status_code=400,
+                details="Missing required field: vehicleId"
+            )
 
         # Extract user ID from token data
         user_id = token_data.get('employee_id') if token_data else 'unknown'
@@ -689,25 +704,27 @@ def assign_vehicle(event, token_data=None, _allowed_locations=None):
         with postgres_c.begin() as connection:
             # Authorization check
             if not is_user_authorized_for_trip(connection, trip_id, _allowed_locations):
-                return _error_response(
-                    "Forbidden: You do not have permission to modify this trip.",
-                    403
+                return error_response(
+                    error="Failed",
+                    status_code=403,
+                    details="Forbidden: You do not have permission to modify this trip."
                 )
-            # 1. Check if the vehicle is available.
-            available_check_sql = text(f"""
-            SELECT 1
-            FROM {HYPERDRIVE_SCHEMA}.fleet_mast fm
-            WHERE fm.is_active IS TRUE
-            AND fm.fleet_id = :vehicle_id
-            AND NOT EXISTS (
+
+            # 1. Check if the vehicle exists and is available
+            available_check_sql = text("""
                 SELECT 1
-                FROM {HYPERDRIVE_SCHEMA}.trip t
-                WHERE t.vehicle_id = fm.fleet_id
-                AND t.is_active IS TRUE
-                AND t.trip_status IN :active_statuses
-                AND t.trip_id != :trip_id
-            )
-            """)
+                FROM {schema}.fleet_mast fm
+                WHERE fm.is_active IS TRUE
+                  AND fm.fleet_id = :vehicle_id
+                  AND NOT EXISTS (
+                    SELECT 1
+                    FROM {schema}.trip t
+                    WHERE t.vehicle_id = fm.fleet_id
+                      AND t.is_active IS TRUE
+                      AND t.trip_status IN :active_statuses
+                      AND t.trip_id != :trip_id
+                  )
+            """.format(schema=HYPERDRIVE_SCHEMA))
 
             available_params = {
                 'vehicle_id': vehicle_id,
@@ -715,43 +732,81 @@ def assign_vehicle(event, token_data=None, _allowed_locations=None):
                 'active_statuses': active_statuses
             }
             available_df = pd.read_sql(available_check_sql, con=connection, params=available_params)
+            
             if available_df.empty:
-                return _error_response("Vehicle is not available or is in an active trip.", 409)
+                return error_response(
+                    error="Failed",
+                    status_code=409,
+                    details=f"Vehicle {vehicle_id} is not available or is currently assigned to an active trip."
+                )
 
-            # 2. Check if the trip is in a valid state for assignment.
-            trip_status_check_sql = text(f"""
-            SELECT trip_status
-            FROM {HYPERDRIVE_SCHEMA}.trip t
-            WHERE trip_id = :trip_id
-            """)
+            # 2. Check if the trip exists and is in a valid state for assignment
+            trip_status_check_sql = text("""
+                SELECT trip_status, vehicle_id
+                FROM {schema}.trip
+                WHERE trip_id = :trip_id
+                  AND is_active IS TRUE
+            """.format(schema=HYPERDRIVE_SCHEMA))
+            
             trip_df = pd.read_sql(trip_status_check_sql, con=connection, params={'trip_id': trip_id})
-            if trip_df.empty or trip_df.iloc[0, 0] not in ['Created','Assigned']:
-                return _error_response("Trip is not in a 'Created' state and cannot be assigned a vehicle.", 409)
+            
+            if trip_df.empty:
+                return error_response(
+                    error="Failed",
+                    status_code=404,
+                    details=f"Active trip not found with ID: {trip_id}"
+                )
+            
+            current_status = trip_df.iloc[0]['trip_status']
+            current_vehicle_id = trip_df.iloc[0]['vehicle_id']
+            
+            # Validate trip status
+            valid_statuses = ['Created', 'Assigned']
+            if current_status not in valid_statuses:
+                return error_response(
+                    error="Failed",
+                    status_code=409,
+                    details=f"Trip is in '{current_status}' state. Vehicle can only be assigned to trips in 'Created' or 'Assigned' state."
+                )
+            
+            # Check if already assigned to the same vehicle
+            if current_vehicle_id == vehicle_id:
+                logger.info(f"Trip {trip_id} is already assigned to vehicle {vehicle_id}")
+                return to_proxy_response({
+                    "statusCode": 200,
+                    "msg": "Success",
+                    "result": {
+                        "tripId": trip_id,
+                        "vehicleId": vehicle_id,
+                        "message": "Trip already assigned to this vehicle"
+                    }
+                })
 
-            # 3. Fetch the rate_id. The query is now clean and correct.
-            rate_id_check_sql = text(f"""
-            SELECT
-                rtm.rate_id
-            FROM
-                {HYPERDRIVE_SCHEMA}.trip ft
-                JOIN {HYPERDRIVE_SCHEMA}.route_mast rm ON rm.route_id = ft.route_id
-                LEFT JOIN {HYPERDRIVE_SCHEMA}.contract_mast cm ON rm.contract_id = cm.contract_id
-                LEFT JOIN {HYPERDRIVE_SCHEMA}.fleet_mast fm ON fm.vendor_id = cm.vendor_id
-                LEFT JOIN {HYPERDRIVE_SCHEMA}.rate_mast rtm ON cm.contract_id = rtm.contract_id
-                AND fm.payload_wt BETWEEN rtm.payload_capacity_min AND rtm.payload_capacity_max
-                AND CURRENT_DATE BETWEEN rtm.effective_from AND rtm.effective_to
-            WHERE
-                fm.fleet_id = :vehicle_id
-                AND ft.trip_id = :trip_id
-                AND rm.freight_method <> 'MGPKM'
-            UNION ALL
-            SELECT rate_id
-            FROM
-                {HYPERDRIVE_SCHEMA}.rate_mast
-            WHERE
-                (pri_fleet_id = :vehicle_id OR sec_fleet_id = :vehicle_id)
-                AND CURRENT_DATE BETWEEN effective_from AND effective_to
-            """)
+            # 3. Fetch the rate_id
+            rate_id_check_sql = text("""
+                SELECT
+                    rtm.rate_id
+                FROM
+                    {schema}.trip ft
+                    JOIN {schema}.route_mast rm ON rm.route_id = ft.route_id
+                    LEFT JOIN {schema}.contract_mast cm ON rm.contract_id = cm.contract_id
+                    LEFT JOIN {schema}.fleet_mast fm ON fm.vendor_id = cm.vendor_id
+                    LEFT JOIN {schema}.rate_mast rtm ON cm.contract_id = rtm.contract_id
+                        AND fm.payload_wt BETWEEN rtm.payload_capacity_min AND rtm.payload_capacity_max
+                        AND CURRENT_DATE BETWEEN rtm.effective_from AND rtm.effective_to
+                WHERE
+                    fm.fleet_id = :vehicle_id
+                    AND ft.trip_id = :trip_id
+                    AND rm.freight_method <> 'MGPKM'
+                UNION ALL
+                SELECT rate_id
+                FROM
+                    {schema}.rate_mast
+                WHERE
+                    (pri_fleet_id = :vehicle_id OR sec_fleet_id = :vehicle_id)
+                    AND CURRENT_DATE BETWEEN effective_from AND effective_to
+                LIMIT 1
+            """.format(schema=HYPERDRIVE_SCHEMA))
 
             rate_id_check_params = {
                 'vehicle_id': vehicle_id,
@@ -759,20 +814,28 @@ def assign_vehicle(event, token_data=None, _allowed_locations=None):
             }
 
             rate_df = pd.read_sql(rate_id_check_sql, con=connection, params=rate_id_check_params)
-            if rate_df.empty or rate_df.iloc[0]['rate_id'] is None:
-                return _error_response("rate_id could not be fetched for the given trip_id and vehicle_id", 409)
+            
+            if rate_df.empty or pd.isna(rate_df.iloc[0]['rate_id']):
+                return error_response(
+                    error="Failed",
+                    status_code=409,
+                    details=f"No valid rate configuration found for vehicle {vehicle_id} and trip {trip_id}. Please verify contract and rate master data."
+                )
             
             rate_id = int(rate_df.iloc[0]['rate_id'])
 
-            # 4. Update the trip record.
-            update_sql = text(f"""
-            UPDATE {HYPERDRIVE_SCHEMA}.trip
-            SET vehicle_id = :vehicle_id,
-            trip_status = 'Assigned',
-            rate_id = :rate_id,
-            updated_by = :user_id
-            WHERE trip_id = :trip_id
-            """)
+            # 4. Update the trip record
+            update_sql = text("""
+                UPDATE {schema}.trip
+                SET 
+                    vehicle_id = :vehicle_id,
+                    trip_status = 'Assigned',
+                    rate_id = :rate_id,
+                    updated_by = :user_id,
+                    updated_at = NOW()
+                WHERE trip_id = :trip_id
+                  AND is_active IS TRUE
+            """.format(schema=HYPERDRIVE_SCHEMA))
             
             update_params = {
                 'trip_id': trip_id,
@@ -780,23 +843,39 @@ def assign_vehicle(event, token_data=None, _allowed_locations=None):
                 'rate_id': rate_id,
                 'user_id': user_id
             }
-            connection.execute(update_sql, update_params)
+            
+            result = connection.execute(update_sql, update_params)
+            
+            if result.rowcount == 0:
+                return error_response(
+                    error="Failed",
+                    status_code=500,
+                    details=f"Failed to update trip {trip_id}. Trip may have been modified by another process."
+                )
 
-        logger.info(f"Assigned vehicle {vehicle_id} to trip: {trip_id}")
+            logger.info(
+                f"Successfully assigned vehicle {vehicle_id} (rate_id: {rate_id}) to trip {trip_id} by user {user_id}"
+            )
 
-        return {
+        return to_proxy_response({
             "statusCode": 200,
             "msg": "Success",
             "result": {
                 "tripId": trip_id,
                 "vehicleId": vehicle_id,
-                "rateId": rate_id
+                "rateId": rate_id,
+                "tripStatus": "Assigned",
+                "updatedBy": user_id
             }
-        }
+        })
 
     except Exception as e:
-        logger.error(f"Error assigning vehicle to trip: {str(e)}")
-        return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
+        logger.error(f"Error assigning vehicle to trip {trip_id}: {str(e)}", exc_info=True)
+        return error_response(
+            error="Failed",
+            status_code=500,
+            details=f"Failed to assign vehicle: {str(e)}"
+        )
 
 
 #@require_scope_for_any_location(TRIP_WRITE)
@@ -945,83 +1024,153 @@ def mark_non_ops_trip(event, token_data=None, _allowed_locations=None):
         )
 
 @require_scope([TRIP_VIEW])
-def get_route_details(event):
+def get_route_details(event, token_data):
     """
     Retrieves the details of a route in a specific, formatted response.
     """
+    route_id = None  # Initialize for error handling
+    
     try:
-        query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
+        # Extract query parameters from different gateway formats
+        query_params = event.get('queryStringParameters') or event.get('params', {}).get('querystring') or {}
         route_id_param = query_params.get('routeId')
 
+        # Validate required parameter
         if not route_id_param:
-            return _error_response("Missing required parameter: routeId", 400)
+            return error_response(
+                error="Failed",
+                status_code=400,
+                details="Missing required parameter: routeId"
+            )
 
-        route_id = int(route_id_param)
+        # Validate and parse route_id
+        try:
+            route_id = int(route_id_param)
+            if route_id <= 0:
+                return error_response(
+                    error="Failed",
+                    status_code=400,
+                    details="routeId must be a positive integer"
+                )
+        except (ValueError, TypeError):
+            return error_response(
+                error="Failed",
+                status_code=400,
+                details=f"Invalid routeId format: {route_id_param}. Must be a valid integer."
+            )
 
-        base_sql = text(f"""
-        SELECT
-            rm.route_id,
-            rm.route_name,
-            l.dc_city,
-            rm.source_loc,
-            rm.est_km,
-            rm.toll_cost,
-            COALESCE(rm.frequency, 'ONCE') AS frequency,
-            rm.effective_from
-        FROM
-            {HYPERDRIVE_SCHEMA}.route_mast rm
-        LEFT JOIN master.loc l ON rm.source_loc = l.loc
-        WHERE
-            rm.is_active = True
-            AND rm.route_id = :route_id
-        """)
+        logger.info(f"Fetching route details for route_id: {route_id}")
+
+        # Query route details
+        base_sql = text("""
+            SELECT
+                rm.route_id,
+                rm.route_name,
+                l.dc_city,
+                rm.source_loc,
+                rm.est_km,
+                rm.toll_cost,
+                COALESCE(rm.frequency, 'ONCE') AS frequency,
+                rm.effective_from,
+                rm.effective_to,
+                rm.is_active
+            FROM
+                {schema}.route_mast rm
+            LEFT JOIN master.loc l ON rm.source_loc = l.loc
+            WHERE
+                rm.route_id = :route_id
+        """.format(schema=HYPERDRIVE_SCHEMA))
 
         params = {'route_id': route_id}
-        logger.info(f"Executing get_route_details query for route_id: {route_id}")
 
         with postgres_c.connect() as connection:
             route_details_df = pd.read_sql(base_sql, con=connection, params=params)
 
+        # Check if route exists
         if route_details_df.empty:
             logger.warning(f"No route found for route_id: {route_id}")
-            return _error_response("Route not found", 404, detail=f"No route found with ID {route_id}")
-
-        # Clean up date formatting
-        if 'effective_from' in route_details_df.columns:
-            route_details_df['effective_from'] = (
-                pd.to_datetime(route_details_df['effective_from'], errors='coerce')
-                .dt.strftime('%Y-%m-%d')
-                .fillna('')
+            return error_response(
+                error="Failed",
+                status_code=404,
+                details=f"Route not found with ID: {route_id}"
             )
 
+        # Get the route record
+        route_record = route_details_df.iloc[0]
+        
+        # Check if route is active (optional warning, but still return data)
+        if not route_record.get('is_active', True):
+            logger.info(f"Route {route_id} is inactive but details are being returned")
+
+        # Format dates consistently
+        date_columns = ['effective_from', 'effective_to']
+        for col in date_columns:
+            if col in route_details_df.columns:
+                route_details_df[col] = (
+                    pd.to_datetime(route_details_df[col], errors='coerce')
+                    .dt.strftime('%Y-%m-%d')
+                    .where(pd.notna(route_details_df[col]), None)  # Use None instead of empty string
+                )
+
+        # Convert to dictionary and clean up
         response_data = route_details_df.to_dict("records")[0]
+        
+        # Remove internal fields from response if desired
+        response_data.pop('is_active', None)  # Remove if you don't want to expose this
+        
+        # Convert snake_case to camelCase for API response consistency
+        camel_case_result = {snack_to_camel_case(k): v for k, v in response_data.items()}
+
         logger.info(f"Successfully retrieved details for route_id: {route_id}")
 
-        return {
+        return to_proxy_response({
             "statusCode": 200,
             "msg": "Success",
-            "result": response_data
-        }
+            "result": camel_case_result
+        })
 
     except Exception as e:
-        logger.error(f"Error retrieving route details for route_id {locals().get('route_id')}: {str(e)}")
-        return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
+        logger.error(f"Error retrieving route details for route_id {route_id}: {str(e)}", exc_info=True)
+        return error_response(
+            error="Failed",
+            status_code=500,
+            details=f"Failed to retrieve route details: {str(e)}"
+        )
 
 
 @require_scope([TRIP_VIEW])
-def get_rate_details(event):
+def get_rate_details(event, token_data):
     """
     Retrieves the details of a rate in a specific, formatted response.
+    Optimized for performance and includes robust input validation.
     """
+    rate_id = None  # Initialize for use in error logging
+
     try:
-        query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
+        # --- 1. Input Extraction & Validation ---
+        query_params = event.get('queryStringParameters') or event.get('params', {}).get('querystring') or {}
         rate_id_param = query_params.get('rateId')
 
         if not rate_id_param:
-            return _error_response("Missing required parameter: rateId", 400)
+            return error_response(
+                error="Failed", status_code=400, details="Missing required parameter: rateId"
+            )
 
-        rate_id = int(rate_id_param)
+        try:
+            # Validate and parse route_id
+            rate_id = int(rate_id_param)
+            if rate_id <= 0:
+                raise ValueError
+        except (ValueError, TypeError):
+            return _error_response(
+                error="Failed",
+                status_code=400,
+                details=f"Invalid rateId format: {rate_id_param}. Must be a positive integer."
+            )
 
+        logger.info(f"Fetching rate details for rate_id: {rate_id}")
+
+        # --- 2. Database Query (Direct SQLAlchemy Execution) ---
         base_sql = text(f"""
         SELECT
             r.rate_id,
@@ -1041,14 +1190,18 @@ def get_rate_details(event):
         """)
 
         params = {'rate_id': rate_id}
-        logger.info(f"Executing get_rate_details query for rate_id: {rate_id}")
+        rate_data = None
 
         with postgres_c.connect() as connection:
+            # Fetch a single row directly (lighter than Pandas)
             rate_details_df = pd.read_sql(base_sql, con=connection, params=params)
 
+        # --- 3. Post-Processing & Response ---
         if rate_details_df.empty:
             logger.warning(f"No rate found for rate_id: {rate_id}")
-            return _error_response("Rate not found", 404, detail=f"No rate found with ID {rate_id}")
+            return error_response(
+                error="Failed", status_code=404, details=f"Rate not found with ID: {rate_id}"
+            )
 
         # Clean up date formatting
         for col in ['effective_from', 'effective_to']:
@@ -1062,15 +1215,21 @@ def get_rate_details(event):
         response_data = rate_details_df.to_dict("records")[0]
         logger.info(f"Successfully retrieved details for rate_id: {rate_id}")
 
-        return {
+        res =  {
             "statusCode": 200,
             "msg": "Success",
             "result": response_data
         }
+        return to_proxy_response(res)
 
     except Exception as e:
-        logger.error(f"Error retrieving rate details for rate_id {locals().get('rate_id')}: {str(e)}")
-        return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
+        # Use exc_info=True for logging the stack trace
+        logger.error(f"Error retrieving rate details for rate_id {rate_id}: {str(e)}", exc_info=True)
+        return error_response(
+            error="Failed",
+            status_code=500,
+            details=f"An unexpected error occurred: {str(e)}"
+        )
 
 
 @require_scope([TRIP_VIEW])

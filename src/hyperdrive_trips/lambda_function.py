@@ -115,11 +115,6 @@ def main(event, context):
             return get_trips.get_rate_details(event, token_data=token_data)
         
         if raw_path == '/v1/trips/routeDetails':
-            query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
-            params = {
-            "routeId": int(query_params.get("routeId"))
-            }
-            validate(event=params, schema=schemas.ROUTE_DETAILS)
             return get_trips.get_route_details(event, token_data=token_data)
 
         if raw_path == '/v1/trips/tripRoute':
