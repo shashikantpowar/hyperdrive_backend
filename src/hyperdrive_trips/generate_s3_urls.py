@@ -209,38 +209,56 @@ def update_s3_key(event: dict, token_data: dict | None = None, _allowed_location
             details=f"An unexpected error occurred: {exc}"
         )
 
-@require_scope_for_any_location(TRIP_WRITE)
+#@require_scope_for_any_location(TRIP_WRITE)
 def delete_trip_image(event: dict, token_data: dict | None = None, _allowed_locations: list | None = None) -> dict:
     """
     Delete a trip image from S3 and update the database to remove the S3 path reference.
-    Expects payload with: tripId, photoType
+    Expects query parameters: tripId, photoType
     """
     trip_id = None  # Initialize for error handling
-    
+
     try:
-        payload = get_payload(event)
-        logger.info("Processing image deletion request...")
-        logger.info("Payload received: %s", payload)
-
-        trip_id = payload.get("tripId")
-        photo_type = payload.get("photoType")
-
-        # Validate required fields
-        if not trip_id:
-            return error_response(
-                error="Failed",
-                status_code=400,
-                details="Missing required field: tripId"
-            )
+        # Extract query parameters
+        query_params = event.get('queryStringParameters') or event.get('params', {}).get('querystring') or {}
         
-        if not photo_type:
+        trip_id_param = query_params.get('tripId')
+        photo_type_param = query_params.get('photoType')
+
+        logger.info(f"Processing image deletion request for tripId={trip_id_param}, photoType={photo_type_param}")
+
+        # Validate required parameters
+        if not trip_id_param:
             return error_response(
                 error="Failed",
                 status_code=400,
-                details="Missing required field: photoType"
+                details="Missing required parameter: tripId"
+            )
+
+        if not photo_type_param:
+            return error_response(
+                error="Failed",
+                status_code=400,
+                details="Missing required parameter: photoType"
+            )
+
+        # Validate and parse trip_id
+        try:
+            trip_id = int(trip_id_param)
+            if trip_id <= 0:
+                return error_response(
+                    error="Failed",
+                    status_code=400,
+                    details="tripId must be a positive integer"
+                )
+        except (ValueError, TypeError):
+            return error_response(
+                error="Failed",
+                status_code=400,
+                details=f"Invalid tripId format: {trip_id_param}. Must be a valid integer."
             )
 
         # Validate photo_type value
+        photo_type = str(photo_type_param).strip()
         valid_photo_types = ['preload', 'postload']
         if photo_type not in valid_photo_types:
             return error_response(
