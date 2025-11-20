@@ -290,3 +290,15 @@ class TripsApi(Construct):
             },
             method_responses=method_response
         )
+
+        delete_trip_image_resource = trips_resource.add_resource("deleteTripImage")
+        delete_trip_image_resource.add_method(
+            "DELETE",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            request_parameters={
+                "method.request.querystring.tripId": True,
+                "method.request.querystring.photoType": True
+            },
+            method_responses=method_response
+        )

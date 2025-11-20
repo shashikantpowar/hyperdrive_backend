@@ -282,6 +282,11 @@ def main(event, context):
             }
             validate(event=params, schema=schemas.IS_DOC_GEN_REQUIRED)
             return get_trips.is_doc_gen_required(event, token_data=token_data)
+        
+        if raw_path == '/v1/trips/deleteTripImage':
+            payload = get_payload(event)
+            validate(event=payload, schema=schemas.DELETE_TRIP_IMAGE)
+            return generate_s3_urls.delete_trip_image(event, token_data=token_data)
 
         if raw_path == '/v1/trips/fmsVendorList':
             return get_trips.fms_vendor_list(event, token_data=token_data)
