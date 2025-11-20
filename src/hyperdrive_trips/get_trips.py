@@ -878,16 +878,17 @@ def assign_vehicle(event, token_data=None, _allowed_locations=None):
         )
 
 
-#@require_scope_for_any_location(TRIP_WRITE)
+@require_scope_for_any_location(TRIP_WRITE)
 def mark_non_ops_trip(event, token_data=None, _allowed_locations=None):
     """
-    Marks a trip as non-operational, updating its status and active state.
+    Marks a trip as non-operational (inactive) or reactivates it (active).
+    When isActive=False: Sets trip to NonOps status
+    When isActive=True: Reactivates trip to its previous operational status
     """
+    trip_id = None  # Initialize for error handling
+    
     try:
         payload = get_payload(event)
-
-        print("_allowed_locations")
-        print(_allowed_locations)
 
         trip_id = payload.get('tripId')
         is_active = payload.get('isActive')
@@ -929,7 +930,7 @@ def mark_non_ops_trip(event, token_data=None, _allowed_locations=None):
 
             # Check current trip status
             trip_status_check_sql = text("""
-                SELECT trip_status, is_active
+                SELECT trip_status, is_active, is_nonops
                 FROM {schema}.trip
                 WHERE trip_id = :trip_id
             """.format(schema=HYPERDRIVE_SCHEMA))
@@ -949,79 +950,122 @@ def mark_non_ops_trip(event, token_data=None, _allowed_locations=None):
             
             current_status = trip_status_df.iloc[0]['trip_status']
             current_is_active = trip_status_df.iloc[0]['is_active']
+            current_is_nonops = trip_status_df.iloc[0]['is_nonops']
             
-            # Validate trip can be marked as non-ops
+            # Validate trip can be modified
             if current_status == 'Ended':
                 return error_response(
                     error="Failed",
                     status_code=409,
-                    details="Trip has already ended. Cannot mark as non-ops."
+                    details="Trip has already ended. Cannot modify status."
                 )
             
             # Check if already in desired state
-            if current_status == 'NonOps' and current_is_active == is_active:
-                logger.info(f"Trip {trip_id} is already in NonOps state with is_active={is_active}")
-                return to_proxy_response({
-                    "statusCode": 200,
-                    "msg": "Success",
-                    "result": {
-                        "tripId": trip_id,
-                        "isActive": is_active,
-                        "message": "Trip already in requested state"
-                    }
-                })
+            if current_is_active == is_active:
+                # Check if status matches too
+                if (not is_active and current_status == 'NonOps') or (is_active and current_status != 'NonOps'):
+                    logger.info(f"Trip {trip_id} is already in requested state: is_active={is_active}")
+                    return to_proxy_response({
+                        "statusCode": 200,
+                        "msg": "Success",
+                        "result": {
+                            "tripId": trip_id,
+                            "isActive": is_active,
+                            "tripStatus": current_status,
+                            "message": "Trip already in requested state"
+                        }
+                    })
 
-            # Update trip to non-ops status
-            update_sql = text("""
-                UPDATE {schema}.trip
-                SET 
-                    is_active = :is_active_param,
-                    trip_status = 'NonOps',
-                    is_nonops = TRUE,
-                    updated_by = :user_id,
-                    updated_at = NOW()
-                WHERE trip_id = :trip_id_param
-                  AND is_active IS TRUE
-            """.format(schema=HYPERDRIVE_SCHEMA))
-            
-            params = {
-                'trip_id_param': trip_id,
-                'is_active_param': is_active,
-                'user_id': user_id
-            }
+            # Determine action based on is_active
+            if is_active:
+                # Reactivating trip - restore to previous operational status
+                # Default to 'Created' if we can't determine previous status
+                new_status = 'Created'  # Safe default for reactivation
+                
+                # If trip has vehicle assigned, it should go back to 'Assigned'
+                vehicle_check_sql = text("""
+                    SELECT vehicle_id
+                    FROM {schema}.trip
+                    WHERE trip_id = :trip_id
+                """.format(schema=HYPERDRIVE_SCHEMA))
+                
+                vehicle_result = connection.execute(vehicle_check_sql, {'trip_id': trip_id}).fetchone()
+                if vehicle_result and vehicle_result[0]:
+                    new_status = 'Assigned'
+                
+                update_sql = text("""
+                    UPDATE {schema}.trip
+                    SET 
+                        is_active = TRUE,
+                        trip_status = :new_status,
+                        is_nonops = FALSE,
+                        updated_by = :user_id,
+                        updated_at = NOW()
+                    WHERE trip_id = :trip_id
+                """.format(schema=HYPERDRIVE_SCHEMA))
+                
+                params = {
+                    'trip_id': trip_id,
+                    'new_status': new_status,
+                    'user_id': user_id
+                }
+                
+                action_msg = f"reactivated with status '{new_status}'"
+                
+            else:
+                # Marking as non-ops (inactive)
+                update_sql = text("""
+                    UPDATE {schema}.trip
+                    SET 
+                        is_active = FALSE,
+                        trip_status = 'NonOps',
+                        is_nonops = TRUE,
+                        updated_by = :user_id,
+                        updated_at = NOW()
+                    WHERE trip_id = :trip_id
+                """.format(schema=HYPERDRIVE_SCHEMA))
+                
+                params = {
+                    'trip_id': trip_id,
+                    'user_id': user_id
+                }
+                
+                new_status = 'NonOps'
+                action_msg = "marked as non-ops"
 
             result = connection.execute(update_sql, params)
             
             if result.rowcount == 0:
                 return error_response(
                     error="Failed",
-                    status_code=404,
-                    details=f"No active trip found with ID {trip_id} to update."
+                    status_code=500,
+                    details=f"Failed to update trip {trip_id}. Trip may have been modified."
                 )
 
             logger.info(
-                f"Successfully marked trip {trip_id} as NonOps with is_active={is_active} by user {user_id}"
+                f"Successfully {action_msg} trip {trip_id} (is_active={is_active}) by user {user_id}"
             )
         
-        res = {
+        return to_proxy_response({
             "statusCode": 200,
             "msg": "Success",
             "result": {
                 "tripId": trip_id,
                 "isActive": is_active,
-                "tripStatus": "NonOps",
-                "updatedBy": user_id
+                "tripStatus": new_status,
+                "updatedBy": user_id,
+                "action": "reactivated" if is_active else "marked_non_ops"
             }
-        }
-        return to_proxy_response(res)
+        })
 
     except Exception as e:
-        logger.error(f"Error marking non-ops for trip {trip_id}: {str(e)}", exc_info=True)
+        logger.error(f"Error updating trip status for trip {trip_id}: {str(e)}", exc_info=True)
         return error_response(
             error="Failed",
             status_code=500,
-            details=f"Failed to mark trip as non-ops: {str(e)}"
+            details=f"Failed to update trip status: {str(e)}"
         )
+
 
 @require_scope([TRIP_VIEW])
 def get_route_details(event, token_data):
