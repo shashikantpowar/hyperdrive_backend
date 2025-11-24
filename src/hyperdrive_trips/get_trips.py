@@ -1899,7 +1899,7 @@ def doc_gen_status(event, token_data=None, _allowed_locations=None):
         logger.error(f"Error retrieving document generation status for trip_id {trip_id}: {str(e)}")
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
 
-@require_scope_for_any_location(TRIP_VIEW)
+#@require_scope_for_any_location(TRIP_VIEW)
 def is_doc_gen_required(event, token_data=None, _allowed_locations=None):
     """
     Checks if document generation is required for a specific trip,
@@ -1915,7 +1915,7 @@ def is_doc_gen_required(event, token_data=None, _allowed_locations=None):
         if _allowed_locations is not None:
             if int(loc) not in _allowed_locations:
                 logger.warning(f"AuthZ FAIL: User tried to access loc {loc} without permission.")
-                return _error_response("Forbidden: You do not have permission to access this location.", 403)
+                return error_response(error="Failed", details="Forbidden: You do not have permission to access this location.", status_code=403)
 
         # 3. Secure SQL Query
         base_sql = text("""
@@ -1949,15 +1949,16 @@ def is_doc_gen_required(event, token_data=None, _allowed_locations=None):
 
         logger.info(f"Successfully checked doc gen status for trip_id: {trip_id}")
 
-        return {
+        res =  {
             "statusCode": 200,
             "msg": "Success",
             "result": result_data
         }
+        return to_proxy_response(res)
 
     except Exception as e:
         logger.error(f"Error checking location shipment for trip_id {trip_id}: {str(e)}")
-        return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
+        return error_response(error="Failed", status_code=500, details=f"An unexpected error occurred: {str(e)}")
 
 @require_scope([TRIP_VIEW])
 def fms_vendor_list(event: dict, token_data: dict | None = None, _allowed_locations: list | None = None) -> dict:
