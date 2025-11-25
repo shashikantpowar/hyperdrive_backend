@@ -26,6 +26,7 @@ from more_sso import auth_required, init_sso_config, root_auth_required
 from utils.http_response import *
 from utils.funcs import *
 from modules.breakdown.handler import update_trip_breakdown_vehicle
+import update_trips
 
 init_sso_config(
  public_key_uri=MORE_SSO_PUBLIC_KEY_URI,
@@ -293,6 +294,11 @@ def main(event, context=None):
             payload = {camel_to_snake_case(k): v for k, v in json_body.items()}            
             response = update_trip_breakdown_vehicle(event=payload, token_data=token_data)
             return to_proxy_response(response)
+        
+        if raw_path == '/v1/trips/updateSequence':
+            payload = get_payload(event)
+            validate(event=payload, schema=schemas.UPDATE_TRIP_SEQUENCE)
+            return update_trips.update_trip_stop_sequence(event, token_data=token_data)
 
         else:
             return error_response(status_code=404, details="Endpoint not found", error="Failed")

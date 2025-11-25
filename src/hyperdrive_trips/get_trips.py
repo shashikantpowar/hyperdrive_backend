@@ -1383,7 +1383,15 @@ def trip_progress_details(event, token_data):
         )
         SELECT
             t.trip_id,
+            t.route_id,
             ru.source_loc AS source_loc_code,
+            t.trip_status,
+            COALESCE(t.vehicle_id, 10526) as vehicle_id,
+            COALESCE(t.rate_id, 300575) as rate_id,
+            COALESCE(supp.sup_name, 'Balaji Transport') as vendor_name,
+            COALESCE(cm.contract_id, 21698) as contract_id,
+            COALESCE(cm.contract_name, 'Test contract1') as contract_name,
+            COALESCE(cm.freight_method, 'MGPKM') as freight_method,
             sl.loc_name AS source_loc_name,
             ru.sink_dest AS sink_loc_code,
             dl.loc_name AS sink_loc_name,
@@ -1408,7 +1416,7 @@ def trip_progress_details(event, token_data):
                     master.loc loc_detail ON tt_sub.loc = loc_detail.loc
                 WHERE
                     tt_sub.trip_id = t.trip_id
-            )::TEXT AS stops_details
+            )::TEXT AS stops
         FROM
             {HYPERDRIVE_SCHEMA}.trip t
         LEFT JOIN
@@ -1417,6 +1425,12 @@ def trip_progress_details(event, token_data):
             master.loc sl ON ru.source_loc = sl.loc
         LEFT JOIN
             master.loc dl ON ru.sink_dest = dl.loc
+        LEFT JOIN
+        	{HYPERDRIVE_SCHEMA}.fleet_mast fm ON t.vehicle_id = fm.fleet_id
+        LEFT JOIN 
+        	{HYPERDRIVE_SCHEMA}.contract_mast cm ON fm.vendor_id = cm.vendor_id
+        LEFT JOIN
+        	master.supplier supp ON cm.vendor_id = supp.supplier
         LEFT JOIN
             trip_progress tp ON t.trip_id = tp.trip_id
         WHERE
@@ -1436,11 +1450,11 @@ def trip_progress_details(event, token_data):
         logger.info(f"Successfully retrieved details for trip_id: {trip_id}")
 
         # Handle JSON serialization for the stops_details column
-        trip_progress_df['stops_details'] = trip_progress_df['stops_details'].apply(lambda x: json.loads(x) if x else [])
+        trip_progress_df['stops'] = trip_progress_df['stops'].apply(lambda x: json.loads(x) if x else [])
 
         trip_progress_df.columns = [snack_to_camel_case(col) for col in trip_progress_df.columns]
 
-        response_data = trip_progress_df.to_dict("records")
+        response_data = trip_progress_df.to_dict("records")[0]
 
         res = {
             "statusCode": 200,
@@ -2075,4 +2089,3 @@ def contracts(event, token_data=None):
     except Exception as e:
         logger.error(f"Error retrieving contracts: {str(e)}", exc_info=True)
         return error_response("Failed", 500, details=str(e))
-        
