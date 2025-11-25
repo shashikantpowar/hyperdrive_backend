@@ -15,10 +15,10 @@ from auth import require_scope, require_scope_or_location
 from .service import PadlockProcess
 
 @require_scope_or_location([TRIP_WRITE])
-def assign_padlock(event, token_data):
-
+def assign_padlock(**kwargs):
+    token_data = kwargs.get("token_data")
+    payload = kwargs.get("event")
     user_id = token_data.get("user_id")
-    payload = event.get("body")
     asset_id = payload.get("asset_id")
     trip_id = payload.get("trip_id")
 
@@ -31,10 +31,10 @@ def assign_padlock(event, token_data):
         return error_response(error=str(error))
 
 @require_scope_or_location([TRIP_WRITE])
-def open_padlock(event, token_data):
-
+def open_padlock(**kwargs):
+    token_data = kwargs.get("token_data")
+    payload = kwargs.get("event")
     user_id = token_data.get("user_id")
-    payload = event.get("body")
 
     try:
         with DBSession() as session:
