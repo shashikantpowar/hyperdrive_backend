@@ -3,17 +3,47 @@ import boto3
 import os
 from sqlalchemy import create_engine, NullPool
 from urllib.parse import quote_plus
+from sqlalchemy.orm import sessionmaker
+from contextlib import contextmanager
+
+
+def create_sso_session():
+    boto3.setup_default_session(profile_name='Tech_L1@SSOAccess-174241535978')
+    sts = boto3.client('sts')
+    try:
+        assumed_role = sts.assume_role(
+            RoleArn='arn:aws:iam::174241535978:role/OMNI_UAT_V2',
+            RoleSessionName='omni-access'
+        )
+        new_session = boto3.Session(aws_access_key_id=assumed_role['Credentials']['AccessKeyId'],
+                      aws_secret_access_key=assumed_role['Credentials']['SecretAccessKey'],
+                      aws_session_token=assumed_role['Credentials']['SessionToken'])        
+    except ClientError as e:
+        print("\nError assuming role:")
+        print(json.dumps(e.response['Error'], indent=2))
+        new_session = None
+    return new_session
+
+
 
 APP_NAME = os.environ.get("APP_NAME")
 HYPERDRIVE_SCHEMA = os.environ.get("HYPERDRIVE_SCHEMA")
 WMS_SCHEMA = os.environ.get("WMS_SCHEMA")
-SECRET_NAME = os.environ.get("SECRET_NAME")
+SECRET_NAME = os.environ.get("SECRET_NAME","hyperdrive_uat")
 S3_FOLDER = os.environ.get("S3_FOLDER")
 S3_BUCKET = os.environ.get("S3_BUCKET")
 SUPERTAX_LAMBDA = os.environ.get("SUPERTAX_LAMBDA")
-MORE_SSO_AUDIENCE = os.environ.get("MORE_SSO_AUDIENCE")
+MORE_SSO_AUDIENCE = os.environ.get("MORE_SSO_AUDIENCE","fleet_uat")
+ENV = os.environ.get("MORE_SSO_AUDIENCE","local")
 
-hyperdrive_secret_json = json.loads(boto3.client("secretsmanager", region_name='ap-south-1').get_secret_value(SecretId=SECRET_NAME)['SecretString'])
+    # Secret variables.
+if ENV != "local":
+    session = boto3.session.Session()
+else:
+    session = create_sso_session()
+
+hyperdrive_secret_json = json.loads(session.client("secretsmanager", region_name='ap-south-1').get_secret_value(SecretId=SECRET_NAME)['SecretString'])
+
 
 DB_USER=hyperdrive_secret_json["DB_USER"]
 DB_PASS=hyperdrive_secret_json["DB_PASS"]
@@ -26,6 +56,20 @@ MORE_SSO_PUBLIC_KEY_URI = hyperdrive_secret_json["SSO_PUBLIC_KEY_URI"]
 
 encoded_password = quote_plus(DB_PASS)
 postgres_c = create_engine(f"postgresql://{DB_USER}:{encoded_password}@{DB_HOST}:{DB_PORT}/{DB_NAME}", echo=False,connect_args={"application_name": f"{APP_NAME}"}, poolclass=NullPool)
+
+DBSession = sessionmaker(bind=postgres_c)
+
+@contextmanager
+def session_scope():
+    s = DBSession()
+    try:
+        yield s
+        s.commit()
+    except Exception:
+        s.rollback()
+        raise
+    finally:
+        s.close()
 
 s3_client = boto3.client("s3", region_name="ap-south-1")
 

@@ -302,3 +302,14 @@ class TripsApi(Construct):
             },
             method_responses=method_response
         )
+
+
+        update_trip_breakdown_vehicle_resource = trips_resource.add_resource("updateTripBreakdownVehicle")
+        update_trip_breakdown_vehicle_model = models["update_trip_breakdown_vehicle_model"]
+        update_trip_breakdown_vehicle_resource.add_method(
+            "POST",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            request_models={"application/json": update_trip_breakdown_vehicle_model},
+            method_responses=method_response
+        )

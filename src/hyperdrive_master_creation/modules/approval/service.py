@@ -58,6 +58,16 @@ class ApprovalService:
         if isinstance(obj, list):
             return [self._prune_nones(v) for v in obj if v is not None]
         return obj
+    
+    def _get_route_name(self, route_id: int | None):
+        if not route_id:
+            return None
+        row = self.c.execute(
+            text(f"SELECT route_name FROM {secrets.SCHEMA}.route_mast WHERE route_id = :rid"),
+            {"rid": int(route_id)}
+        ).mappings().first()
+        return row["route_name"] if row else None
+        
     def _enrich_route_geo_and_frequency(self, block: dict):
         """Add lat/lng to stops, sink/source (both snake and camel), and normalize frequency list."""
         if not block:
@@ -992,6 +1002,7 @@ class ApprovalService:
             elif et == "rate":
                 record["rate_id"] = eid
                 cid = updated.get("contract_id") or original.get("contract_id")
+                route_id = updated.get("trip_rate_route_id") or original.get("trip_rate_route_id")
                 if cid:
                     record["contract_id"] = cid
                     if "contract_name" not in updated and "contract_name" not in original:
@@ -1005,7 +1016,6 @@ class ApprovalService:
                         updated["freight_method"] = cname_row["freight_method"] 
                     else:
                         record["contract_name"] = updated.get("contract_name") or original.get("contract_name")
-                    
 
                 rate_name = updated.get("name") or original.get("name")
                 if not rate_name:
@@ -1026,6 +1036,7 @@ class ApprovalService:
                     fm = row_fm["freight_method"] if row_fm else None
                 if fm:
                     record["freight_method"] = fm
+                    updated["freight_method"] = fm
                 if not record.get("freight_method"):
                     cname_row = self.c.execute(
                         text(f"""SELECT contract_name, freight_method FROM {secrets.SCHEMA}.rate_mast rm
@@ -1037,7 +1048,8 @@ class ApprovalService:
                         record["contract_name"] = cname_row["contract_name"]     
                         record["freight_method"] = cname_row["freight_method"]                    
 
-
+                if route_id:
+                    updated["route_name"] = self._get_route_name(route_id)
                 # record["contract_name"] = updated.get("contract_name") or original.get("contract_name")
                 vendor_id_for_name = (
                     updated.get("vendor_id")
