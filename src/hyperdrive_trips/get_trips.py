@@ -267,12 +267,12 @@ def get_available_vehicles(event: dict, token_data) -> dict:
         logger.info("Fetching vehicles for contractId=%s", contract_id)
 
         sql = text(
-            """
+            f"""
             SELECT
                 fm.fleet_id AS value,
                 fm.vehicle_num AS label
-            FROM hyperdrive_dev.fleet_mast fm
-            JOIN hyperdrive_dev.contract_mast cm
+            FROM {HYPERDRIVE_SCHEMA}.fleet_mast fm
+            JOIN {HYPERDRIVE_SCHEMA}.contract_mast cm
               ON fm.vendor_id = cm.vendor_id
             WHERE cm.contract_id = :contract_id
             """
@@ -1508,40 +1508,36 @@ def trip_progress_details(event, token_data):
         # Dynamic SQL query using trip_id
         trip_progress_sql = text(f"""
         WITH trip_progress AS (
-            -- This CTE calculates progress based on the unified trip_track table
             SELECT
-                t.trip_id,
-                -- A stop is "planned" if it's active in the trip_track
+                tt.trip_id,
                 COUNT(DISTINCT CASE WHEN tt.is_active IS TRUE THEN tt.loc END) AS total_planned_stops,
-                -- A stop is "completed" if dispatched, skipped, or cancelled
                 COUNT(DISTINCT CASE
-                    WHEN (tt.loc_dep_act IS NOT NULL) AND tt.is_active IS TRUE
+                    WHEN (tt.loc_arr_act IS NOT NULL) AND tt.is_active IS TRUE
                     THEN tt.loc
                 END) AS completed_stops
             FROM
-                {HYPERDRIVE_SCHEMA}.trip t
-            LEFT JOIN
-                {HYPERDRIVE_SCHEMA}.trip_track tt ON t.trip_id = tt.trip_id
+                {HYPERDRIVE_SCHEMA}.trip_track tt
             WHERE
-                t.trip_id = :trip_id
+                loc_type <> 'source'
+                AND tt.trip_id = :trip_id
             GROUP BY
-                t.trip_id
+                tt.trip_id
         )
         SELECT
             t.trip_id,
             t.route_id,
-            ru.source_loc AS source_loc_code,
+            t.rate_id,
             t.trip_status,
-            COALESCE(t.vehicle_id, 10526) as vehicle_id,
-            COALESCE(t.rate_id, 300575) as rate_id,
-            COALESCE(supp.sup_name, 'Balaji Transport') as vendor_name,
-            COALESCE(cm.contract_id, 21698) as contract_id,
-            COALESCE(cm.contract_name, 'Test contract1') as contract_name,
-            COALESCE(cm.freight_method, 'MGPKM') as freight_method,
+            t.vehicle_id,
+            supp.sup_name as vendor_name,
+            cm.contract_id,
+            cm.contract_name,
+            cm.freight_method,
+            ru.source_loc AS source_loc_code,
             sl.loc_name AS source_loc_name,
             ru.sink_dest AS sink_loc_code,
             dl.loc_name AS sink_loc_name,
-            -- Calculate percentage from the CTE
+            ---Calculate percentage from the CTE
             (tp.completed_stops::NUMERIC / NULLIF(tp.total_planned_stops, 0)::NUMERIC * 100)::INT AS progress_percentage,
             (
                 SELECT json_agg(jsonb_build_object(
@@ -1554,7 +1550,8 @@ def trip_progress_details(event, token_data):
                     'actualDepartureTime', tt_sub.loc_dep_act,
                     'status', tt_sub.status,
                     'nonOpsReason', tt_sub.nonops_reason,
-                    'isActive', tt_sub.is_active
+                    'isActive', tt_sub.is_active,
+                    'lockOpen',tt_sub.pl_open
                 ) ORDER BY tt_sub.sequence_order)
                 FROM
                     {HYPERDRIVE_SCHEMA}.trip_track tt_sub
@@ -1572,11 +1569,11 @@ def trip_progress_details(event, token_data):
         LEFT JOIN
             master.loc dl ON ru.sink_dest = dl.loc
         LEFT JOIN
-        	{HYPERDRIVE_SCHEMA}.fleet_mast fm ON t.vehicle_id = fm.fleet_id
+            {HYPERDRIVE_SCHEMA}.fleet_mast fm ON t.vehicle_id = fm.fleet_id
         LEFT JOIN 
-        	{HYPERDRIVE_SCHEMA}.contract_mast cm ON fm.vendor_id = cm.vendor_id
+            {HYPERDRIVE_SCHEMA}.contract_mast cm ON t.contract_id = cm.contract_id
         LEFT JOIN
-        	master.supplier supp ON cm.vendor_id = supp.supplier
+            master.supplier supp ON cm.vendor_id = supp.supplier
         LEFT JOIN
             trip_progress tp ON t.trip_id = tp.trip_id
         WHERE
@@ -1902,7 +1899,7 @@ def end_trip(event, token_data=None, _allowed_locations=None):
 
             # 1. UPDATE the trip status
             update_sql = text("""
-            UPDATE hyperdrive_dev.trip
+            UPDATE {HYPERDRIVE_SCHEMA}.trip
             SET trip_status = :status,
             updated_by = :user_id
             WHERE trip_id = :trip_id
@@ -1931,10 +1928,10 @@ def end_trip(event, token_data=None, _allowed_locations=None):
                     ELSE ((rtm.mg_amount / rtm.min_guarantee_km) * tp.nonops_rev_km) + rm.toll_cost
                 END::FLOAT AS total_cost
             FROM
-                hyperdrive_dev.trip tp
-                LEFT JOIN hyperdrive_dev.route_mast rm ON rm.route_id = tp.route_id
-                LEFT JOIN hyperdrive_dev.contract_mast cm ON cm.contract_id = rm.contract_id
-                LEFT JOIN hyperdrive_dev.rate_mast rtm ON rtm.rate_id = tp.rate_id
+                {HYPERDRIVE_SCHEMA}.trip tp
+                LEFT JOIN {HYPERDRIVE_SCHEMA}.route_mast rm ON rm.route_id = tp.route_id
+                LEFT JOIN {HYPERDRIVE_SCHEMA}.contract_mast cm ON cm.contract_id = rm.contract_id
+                LEFT JOIN {HYPERDRIVE_SCHEMA}.rate_mast rtm ON rtm.rate_id = tp.rate_id
             WHERE
                 tp.trip_status = 'Ended'
                 AND tp.trip_id = :trip_id
