@@ -13,17 +13,20 @@ from auth import require_scope, require_scope_or_location
 from .service import BreakdownProcess, PadlockProcess
 
 
-@require_scope_or_location(["view_route"])
-def update_trip_breakdown_vehicle(event, token_data):
+@require_scope_or_location([TRIP_WRITE])
+def update_trip_breakdown_vehicle(**kwargs):
+    print("🐍 File: breakdown/handler.py | Line: 18 | undefined ~ kwargs",kwargs)
+    payload = kwargs.get("event")
+    token_data = kwargs.get("token_data")
     user_id = token_data.get("user_id")
-    payload = event.get("body")
     fleet_id = payload.get("vehicle_id")
     trip_id = payload.get("trip_id")
     action = payload.get("action")
+    allowed_locations = kwargs.get("_allowed_locations")
 
     try:
         with DBSession() as session:
-            bdp = BreakdownProcess(session, user_id)
+            bdp = BreakdownProcess(session, user_id, allowed_locations)
             if action == "assign":
                 result = bdp.assign(fleet_id, trip_id)
             elif action == "remove":
