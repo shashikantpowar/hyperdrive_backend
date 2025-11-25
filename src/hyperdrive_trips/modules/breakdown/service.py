@@ -22,7 +22,7 @@ class BreakdownProcess():
     
     def _get_trip(self, trip_id):
         q = text(f"""
-            SELECT trip_id, vehicle_id, breakdown_vehicle_id, t.is_active, ARRAY_AGG(ssm.loc ORDER BY ssm.sequence_order) as routes
+            SELECT trip_id, vehicle_id, breakdown_vehicle_id, t.is_active, ARRAY_AGG(ssm.loc ORDER BY ssm.sequence_order) as routes, trip_status
             FROM {HYPERDRIVE_SCHEMA}.trip t
             INNER JOIN hyperdrive_dev.store_sequence_mast ssm on ssm.route_id = t.route_id
             WHERE trip_id = :t
@@ -30,6 +30,16 @@ class BreakdownProcess():
         """)
         print("🐍 File: breakdown/service.py | Line: 28 | _get_trip ~ q",q)
         return self.session.execute(q, {"t": trip_id}).mappings().fetchone()
+
+    
+    def _get_contract(self, contract_id):
+        q = text(f"""
+            SELECT contract_name, freight_method
+            FROM {HYPERDRIVE_SCHEMA}.contract 
+            WHERE contract_id = :c and is_active = True and approval_status = 'approved'
+        """)
+        print("🐍 File: breakdown/service.py | Line: 28 | _get_trip ~ q",q)
+        return self.session.execute(q, {"c": contract_id}).mappings().fetchone()    
 
     def _get_fleet(self, fleet_id):
         q = text(f"""
@@ -39,7 +49,7 @@ class BreakdownProcess():
         """)
         return self.session.execute(q, {"f": fleet_id}).mappings().fetchone()
 
-    def assign(self, fleet_id, trip_id):
+    def assign(self, fleet_id, trip_id, contract_id):
         
         trip = self._get_trip(trip_id)
         print("🐍 File: breakdown/service.py | Line: 41 | assign ~ trip",trip.get("routes")[0])
@@ -47,10 +57,16 @@ class BreakdownProcess():
             raise Exception("Trip does not exist.")
         if trip.get("routes") and str(trip.get("routes")[0]) not in self.allowed_locations:
             raise Exception("Permission denied for assigning breakdown vehicle")
+        
         if not trip.get("is_active"):
             raise Exception("Trip is inactive; cannot assign breakdown vehicle.")
-        if trip.get("vehicle_id") is None:
-            raise Exception("Primary vehicle not yet assigned.")
+        
+        # if trip.get("vehicle_id") is None:
+        #     raise Exception("Primary vehicle not yet assigned.")
+       
+        if trip.get("status").upper() not in ["CREATED", "ASSIGNED"]:
+            raise Exception(f"""Cannot process breakdown now. Trip status - {trip.get("status")}""")
+
         if trip.get("breakdown_vehicle_id") is not None:
             raise Exception("Breakdown vehicle already assigned for this trip.")
         if trip.get("vehicle_id") == fleet_id:
@@ -61,6 +77,12 @@ class BreakdownProcess():
             raise Exception("Breakdown vehicle does not exist.")
         if not fleet.is_active:
             raise Exception("Breakdown vehicle is inactive.")
+        
+        contract = self._get_contract(contract_id)
+        if not contract:
+            raise Exception("Contract does not exist.")        
+        if contract.get("freight_method").upper() != "MGPKM":
+            raise Exception(f"""Contract - {contract.get("contract_name")} does not allow breakdown.""")        
 
         update_q = text(f"""
             UPDATE {HYPERDRIVE_SCHEMA}.trip 
@@ -73,7 +95,7 @@ class BreakdownProcess():
         self.session.commit()
         return dict(row) if row else None
 
-    def remove(self, trip_id):
+    def remove(self, trip_id, contract_id):
 
         trip = self._get_trip(trip_id)
         if not trip:
@@ -82,8 +104,16 @@ class BreakdownProcess():
             raise Exception("Permission denied for removing breakdown vehicle")        
         if not trip.get("is_active"):
             raise Exception("Trip is inactive; cannot remove breakdown vehicle.")
+        if trip.get("status").upper() not in ["CREATED", "ASSIGNED"]:
+            raise Exception(f"""Cannot process removal of breakdown now. Trip status - {trip.get("status")}""")        
         if trip.get("breakdown_vehicle_id") is None:
             raise Exception("No breakdown vehicle assigned to this trip.")
+
+        contract = self._get_contract(contract_id)
+        if not contract:
+            raise Exception("Contract does not exist.")        
+        if contract.get("freight_method").upper() != "MGPKM":
+            raise Exception(f"""Contract - {contract.get("contract_name")} does not allow breakdown removal""")        
 
         update_q = text(f"""
             UPDATE {HYPERDRIVE_SCHEMA}.trip
