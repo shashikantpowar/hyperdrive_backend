@@ -89,7 +89,8 @@ class HyperdriveUatStack(Stack):
                 "S3_FOLDER": "hyperdrive_uat",
                 "APP_NAME": "hyperdrive_trips_uat",
                 "WMS_SCHEMA": "wmsplus_dev",
-                "MORE_SSO_AUDIENCE": "fleet_uat"
+                "MORE_SSO_AUDIENCE": "fleet_uat",
+                "ENV": "UAT"
             }
         )
 
