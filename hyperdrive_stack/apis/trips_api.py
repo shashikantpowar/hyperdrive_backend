@@ -91,7 +91,7 @@ class TripsApi(Construct):
             trips_lambda_integration,
             request_validator=request_validator,
             request_parameters={
-                "method.request.querystring.fleet_id": True
+                "method.request.querystring.fleetId": True
             },
             method_responses=method_response
         )
