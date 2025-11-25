@@ -25,6 +25,7 @@ from utils.constants import TOKEN_EXPIRED,INVALID_TOKEN,SOMETHING_WENT_WRONG,SUC
 from more_sso import auth_required, init_sso_config, root_auth_required
 from utils.http_response import *
 from utils.funcs import *
+from modules.breakdown.handler import update_trip_breakdown_vehicle
 
 init_sso_config(
  public_key_uri=MORE_SSO_PUBLIC_KEY_URI,
@@ -45,7 +46,7 @@ session = boto3.session.Session()
 s3 = boto3.resource('s3')
 
 
-def main(event, context):
+def main(event, context=None):
     logger.info("Event received: %s", event)
     raw_path = event.get("resource")
     # Extract token from headers
@@ -291,6 +292,10 @@ def main(event, context):
 
         if raw_path == '/v1/trips/contracts':
             return get_trips.contracts(event, token_data=token_data)
+
+        if raw_path == '/v1/trips/updateTripBreakdownVehicle':
+            response = update_trip_breakdown_vehicle(event, token_data=token_data)
+            return to_proxy_response(response)
 
         else:
             return error_response(status_code=404, details="Endpoint not found", error="Failed")
