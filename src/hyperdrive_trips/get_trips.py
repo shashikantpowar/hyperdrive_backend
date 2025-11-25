@@ -10,6 +10,7 @@ import math
 from utils.http_response import *
 from utils.constants import TRIP_VIEW, TRIP_WRITE, SUCCESS
 from auth import require_scope, require_scope_for_any_location, is_user_authorized_for_trip
+from decimal import Decimal
 
 
 # Setup logger
@@ -312,7 +313,7 @@ def get_vehicle_details(event, token_data):
     """
     try:
         query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
-        fleet_id_str = query_params.get('fleet_id')
+        fleet_id_str = query_params.get('fleetId')
 
         if not fleet_id_str:
             return error_response("Failed", 400, details=f"Missing required parameter: fleetId")
@@ -534,9 +535,13 @@ def get_trip_route(event, token_data):
         logger.error(f"Error retrieving trip route: {str(e)}")
         return error_response("Failed", 500, details=f"An unexpected error occurred: {str(e)}")
     
-#@require_scope_for_any_location(TRIP_WRITE)
+from decimal import Decimal
+
+@require_scope_for_any_location(TRIP_WRITE)
 def mark_non_ops_route(event, token_data=None, _allowed_locations=None):
     """Mark a trip route as non-operational with reason and details."""
+    trip_id = None  # Initialize for error handling
+    
     try:
         # 1. Extract and validate payload
         payload = get_payload(event)
@@ -609,9 +614,143 @@ def mark_non_ops_route(event, token_data=None, _allowed_locations=None):
                     status_code=400,
                     details=f"Non-ops cannot be marked for trip {trip_id}. Trip must be in 'Created' state, currently '{trip_status}'."
                 )
+            
+            # 5. Fetch previous and next stops
+            prev_stop_sql = text("""
+                SELECT loc
+                FROM {schema}.trip_track
+                WHERE trip_id = :trip_id 
+                  AND sequence_order = :prev_sequence 
+                  AND is_active IS TRUE
+            """.format(schema=HYPERDRIVE_SCHEMA))
 
-            # 5. Update trip track with non-ops information
-            update_sql = text("""
+            prev_stop_result = connection.execute(
+                prev_stop_sql, 
+                {'trip_id': trip_id, 'prev_sequence': sequence_order - 1}
+            ).fetchone()
+            
+            next_stop_sql = text("""
+                SELECT loc
+                FROM {schema}.trip_track
+                WHERE trip_id = :trip_id 
+                  AND sequence_order = :next_sequence 
+                  AND is_active IS TRUE
+            """.format(schema=HYPERDRIVE_SCHEMA))
+
+            next_stop_result = connection.execute(
+                next_stop_sql, 
+                {'trip_id': trip_id, 'next_sequence': sequence_order + 1}
+            ).fetchone()
+            
+            # 6. Calculate distance adjustments only if both prev and next stops exist
+            updated_distance = None
+            
+            if prev_stop_result and next_stop_result:
+                prev_stop = prev_stop_result[0]
+                next_stop = next_stop_result[0]
+                
+                # Fetch distance from prev to nonops stop
+                prev_nonops_distance_sql = text("""
+                    SELECT CAST(distance_google AS NUMERIC)
+                    FROM {schema}.distance_matrix
+                    WHERE from_loc = :prev_stop AND to_loc = :store_id
+                """.format(schema=HYPERDRIVE_SCHEMA))
+
+                prev_nonops_result = connection.execute(
+                    prev_nonops_distance_sql, 
+                    {'prev_stop': prev_stop, 'store_id': store_id}
+                ).fetchone()
+                
+                # Fetch distance from nonops stop to next
+                next_nonops_distance_sql = text("""
+                    SELECT CAST(distance_google AS NUMERIC)
+                    FROM {schema}.distance_matrix
+                    WHERE from_loc = :store_id AND to_loc = :next_stop
+                """.format(schema=HYPERDRIVE_SCHEMA))
+
+                next_nonops_result = connection.execute(
+                    next_nonops_distance_sql, 
+                    {'store_id': store_id, 'next_stop': next_stop}
+                ).fetchone()
+                
+                # Fetch distance from prev to next (direct)
+                prev_next_distance_sql = text("""
+                    SELECT CAST(distance_google AS NUMERIC)
+                    FROM {schema}.distance_matrix
+                    WHERE from_loc = :prev_stop AND to_loc = :next_stop
+                """.format(schema=HYPERDRIVE_SCHEMA))
+
+                prev_next_result = connection.execute(
+                    prev_next_distance_sql, 
+                    {'prev_stop': prev_stop, 'next_stop': next_stop}
+                ).fetchone()
+                
+                # Get current trip distance
+                trip_distance_sql = text("""
+                    SELECT CAST(COALESCE(nonops_rev_km, actual_km, 0) AS NUMERIC) as trip_distance
+                    FROM {schema}.trip
+                    WHERE trip_id = :trip_id
+                """.format(schema=HYPERDRIVE_SCHEMA))
+
+                trip_distance_result = connection.execute(
+                    trip_distance_sql, 
+                    {'trip_id': trip_id}
+                ).fetchone()
+                
+                # Validate all distances are available
+                if not prev_nonops_result or not next_nonops_result or not prev_next_result or not trip_distance_result:
+                    logger.warning(
+                        f"Missing distance data for trip {trip_id}, store {store_id}. "
+                        "Skipping distance calculation."
+                    )
+                else:
+                    # Convert to Decimal for consistent arithmetic
+                    prev_nonops_distance = Decimal(str(prev_nonops_result[0] or 0))
+                    next_nonops_distance = Decimal(str(next_nonops_result[0] or 0))
+                    prev_next_distance = Decimal(str(prev_next_result[0] or 0))
+                    trip_distance = Decimal(str(trip_distance_result[0] or 0))
+                    
+                    # Calculate new distance: remove detour, add direct route
+                    if is_active:
+                        updated_distance = trip_distance + (prev_nonops_distance + next_nonops_distance) - prev_next_distance
+                    else:
+                        updated_distance = trip_distance - (prev_nonops_distance + next_nonops_distance) + prev_next_distance
+                    
+                    logger.info(
+                        f"Distance calculation for trip {trip_id}: "
+                        f"original={trip_distance}, "
+                        f"prev_to_nonops={prev_nonops_distance}, "
+                        f"nonops_to_next={next_nonops_distance}, "
+                        f"prev_to_next={prev_next_distance}, "
+                        f"updated={updated_distance}"
+                    )
+                
+                # Update trip distance if calculated
+                if updated_distance is not None:
+                    update_trip_sql = text("""
+                        UPDATE {schema}.trip
+                        SET
+                            nonops_rev_km = :updated_distance,
+                            updated_by = :user_id
+                        WHERE trip_id = :trip_id 
+                    """.format(schema=HYPERDRIVE_SCHEMA))
+
+                    connection.execute(update_trip_sql, {
+                        'updated_distance': float(updated_distance),  # Convert back to float for DB
+                        'trip_id': trip_id,
+                        'user_id': user_id
+                    })
+                    
+                    logger.info(f"Successfully updated nonops_rev_km to {updated_distance} for trip {trip_id}")
+            else:
+                logger.info(
+                    f"Skipping distance calculation for trip {trip_id} - "
+                    f"prev_stop={'found' if prev_stop_result else 'missing'}, "
+                    f"next_stop={'found' if next_stop_result else 'missing'}"
+                )
+
+            # 7. Update trip track with non-ops information
+            update_track_sql = text("""
                 UPDATE {schema}.trip_track
                 SET
                     is_active = :is_active,
@@ -622,10 +761,9 @@ def mark_non_ops_route(event, token_data=None, _allowed_locations=None):
                 WHERE trip_id = :trip_id 
                   AND loc = :store_id 
                   AND sequence_order = :sequence_order
-                  AND is_active IS TRUE
             """.format(schema=HYPERDRIVE_SCHEMA))
 
-            params = {
+            track_params = {
                 'trip_id': trip_id,
                 'store_id': store_id,
                 'sequence_order': sequence_order,
@@ -635,7 +773,7 @@ def mark_non_ops_route(event, token_data=None, _allowed_locations=None):
                 'user_id': user_id
             }
 
-            result = connection.execute(update_sql, params)
+            result = connection.execute(update_track_sql, track_params)
 
             if result.rowcount == 0:
                 return error_response(
@@ -645,30 +783,38 @@ def mark_non_ops_route(event, token_data=None, _allowed_locations=None):
                 )
 
             logger.info(
-                f"Successfully marked non-ops for trip {trip_id}, store {store_id}, sequence {sequence_order} by user {user_id}"
+                f"Successfully marked non-ops for trip {trip_id}, store {store_id}, "
+                f"sequence {sequence_order} by user {user_id}"
             )
+
+            response_result = {
+                "tripId": trip_id,
+                "storeId": store_id,
+                "sequenceOrder": sequence_order,
+                "reason": reason,
+                "details": details,
+                "isActive": is_active,
+                "updatedBy": user_id
+            }
+            
+            # Add distance info if calculated
+            if updated_distance is not None:
+                response_result["updatedDistance"] = float(updated_distance)
 
             return to_proxy_response({
                 "statusCode": 200,
                 "msg": "Success",
-                "result": {
-                    "tripId": trip_id,
-                    "storeId": store_id,
-                    "sequenceOrder": sequence_order,
-                    "reason": reason,
-                    "details": details,
-                    "isActive": is_active,
-                    "updatedBy": user_id
-                }
+                "result": response_result
             })
 
     except Exception as e:
-        logger.error(f"Error marking non-ops route for trip: {str(e)}", exc_info=True)
+        logger.error(f"Error marking non-ops route for trip {trip_id}: {str(e)}", exc_info=True)
         return error_response(
             error="Failed",
             status_code=500,
             details=f"Failed to mark non-ops route: {str(e)}"
         )
+
 
 #@require_scope_for_any_location(TRIP_WRITE)
 def assign_vehicle(event, token_data=None, _allowed_locations=None):
