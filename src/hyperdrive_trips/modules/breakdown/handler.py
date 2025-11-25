@@ -21,6 +21,7 @@ def update_trip_breakdown_vehicle(**kwargs):
     user_id = token_data.get("user_id")
     fleet_id = payload.get("vehicle_id")
     trip_id = payload.get("trip_id")
+    contract_id = payload.get("contract_id")
     action = payload.get("action")
     allowed_locations = kwargs.get("_allowed_locations")
 
@@ -28,9 +29,9 @@ def update_trip_breakdown_vehicle(**kwargs):
         with DBSession() as session:
             bdp = BreakdownProcess(session, user_id, allowed_locations)
             if action == "assign":
-                result = bdp.assign(fleet_id, trip_id)
+                result = bdp.assign(fleet_id, trip_id, contract_id)
             elif action == "remove":
-                result = bdp.remove(fleet_id, trip_id)                
+                result = bdp.remove(trip_id, contract_id)
         return success_response(msg="Updated successfully",result=result)
     except Exception as error:
         return error_response(error=str(error))
