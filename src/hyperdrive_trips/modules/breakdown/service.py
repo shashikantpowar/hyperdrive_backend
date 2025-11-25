@@ -45,7 +45,7 @@ class BreakdownProcess():
         print("🐍 File: breakdown/service.py | Line: 41 | assign ~ trip",trip.get("routes")[0])
         if not trip:
             raise Exception("Trip does not exist.")
-        if trip.get("routes") and  trip.get("routes")[0] not in self.allowed_locations:
+        if trip.get("routes") and str(trip.get("routes")[0]) not in self.allowed_locations:
             raise Exception("Permission denied for assigning breakdown vehicle")
         if not trip.get("is_active"):
             raise Exception("Trip is inactive; cannot assign breakdown vehicle.")
@@ -76,7 +76,7 @@ class BreakdownProcess():
         trip = self._get_trip(trip_id)
         if not trip:
             raise Exception("Trip does not exist.")
-        if trip.get("routes") and trip.get("routes")[0] not in self.allowed_locations:
+        if trip.get("routes") and str(trip.get("routes")[0]) not in self.allowed_locations:
             raise Exception("Permission denied for removing breakdown vehicle")        
         if not trip.get("is_active"):
             raise Exception("Trip is inactive; cannot remove breakdown vehicle.")
