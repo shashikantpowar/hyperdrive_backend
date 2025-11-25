@@ -276,12 +276,6 @@ def main(event, context=None):
             return get_trips.doc_gen_status(event, token_data=token_data)
         
         if raw_path == '/v1/trips/isDocGenRequired':
-            query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
-            params = {
-            "tripId": query_params.get("tripId"),
-            "locCode": query_params.get("locCode")
-            }
-            validate(event=params, schema=schemas.IS_DOC_GEN_REQUIRED)
             return get_trips.is_doc_gen_required(event, token_data=token_data)
         
         if raw_path == '/v1/trips/deleteTripImage':
