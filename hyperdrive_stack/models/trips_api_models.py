@@ -128,6 +128,32 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
         )
     )
     
+    update_sequence_model = apigw.Model(
+        scope, "UpdateSequenceModel",
+        rest_api=rest_api,
+        content_type="application/json",
+        schema=apigw.JsonSchema(
+            type=apigw.JsonSchemaType.OBJECT,
+            required=["tripId", "stopUpdates"],
+            properties={
+                "tripId": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER),
+                "stopUpdates": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.ARRAY,
+                    min_items=1,
+                    items=apigw.JsonSchema(
+                        type=apigw.JsonSchemaType.OBJECT,
+                        required=["stopCode", "currentSequence", "newSequence"],
+                        properties={
+                            "stopCode": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER),
+                            "currentSequence": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER),
+                            "newSequence": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER)
+                        }
+                    )
+                )
+            }
+        )
+    )
+    
 
     return {
         "presigned_url": presigned_url_model,
@@ -137,5 +163,6 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
         "update_trip_track": update_trip_track_model,
         "update_trip_status": update_trip_status_model,
         "end_trip": end_trip_model,
-        "update_trip_breakdown_vehicle_model": update_trip_breakdown_vehicle_model
+        "update_trip_breakdown_vehicle_model": update_trip_breakdown_vehicle_model,
+        "update_sequence": update_sequence_model
     }

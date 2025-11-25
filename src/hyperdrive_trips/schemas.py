@@ -535,3 +535,27 @@ DELETE_TRIP_IMAGE={
   },
   "required": ["tripId", "photoType"]
 }
+
+UPDATE_TRIP_SEQUENCE = {
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "tripId": {
+      "type": "number"
+    },
+    "stopUpdates": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "properties": {
+          "stopCode": {"type": "number"},
+          "currentSequence": {"type": "number"},
+          "newSequence": {"type": "number"}
+        },
+        "required": ["stopCode", "currentSequence", "newSequence"]
+      }
+    }
+  },
+  "required": ["tripId", "stopUpdates"]
+}
