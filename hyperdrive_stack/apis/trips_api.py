@@ -325,7 +325,7 @@ class TripsApi(Construct):
         )
 
         assign_padlock_resource = trips_resource.add_resource("assignPadlock")
-        assign_padlock_model = models["assign_padlock"]
+        assign_padlock_model = models["assign_padlock_model"]
         assign_padlock_resource.add_method(
             "POST",
             trips_lambda_integration,
