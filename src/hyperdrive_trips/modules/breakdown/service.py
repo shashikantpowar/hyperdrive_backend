@@ -85,15 +85,15 @@ class BreakdownProcess():
         if trip.get("breakdown_vehicle_id") is None:
             raise Exception("No breakdown vehicle assigned to this trip.")
 
-        update_q = f"""
+        update_q = text(f"""
             UPDATE {HYPERDRIVE_SCHEMA}.trip
             SET breakdown_vehicle_id = NULL,
             updated_by = :u, updated_at = NOW()      
             WHERE trip_id = :t AND is_active = TRUE
-        """
-        row = self.session.execute(update_q,{"t": trip_id, "u": str(self.user_id)})
+        """)
+        self.session.execute(update_q,{"t": trip_id, "u": str(self.user_id)})
         self.session.commit()
-        return dict(row) if row else None   
+        return {"trip_id": trip_id,"removed": True,"previous_breakdown_vehicle": trip.get("breakdown_vehicle_id")}
 
     
 
