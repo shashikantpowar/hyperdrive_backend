@@ -53,6 +53,8 @@ class BreakdownProcess():
             raise Exception("Primary vehicle not yet assigned.")
         if trip.get("breakdown_vehicle_id") is not None:
             raise Exception("Breakdown vehicle already assigned for this trip.")
+        if trip.get("vehicle_id") == fleet_id:
+            raise Exception("Already selected as primary vehicle")
 
         fleet = self._get_fleet(fleet_id)
         if not fleet:
@@ -65,7 +67,7 @@ class BreakdownProcess():
             SET breakdown_vehicle_id = :f,
             updated_by = :u, updated_at = NOW()            
             WHERE trip_id = :t AND is_active = TRUE
-            RETURNING trip_id, vehicle_id, breakdown_vehicle_id, updated_at;
+            RETURNING trip_id, vehicle_id, breakdown_vehicle_id, updated_at::varchar;
         """)
         row = self.session.execute(update_q,{"f": fleet_id, "t": trip_id,"u": str(self.user_id)}).mappings().fetchone()
         self.session.commit()
