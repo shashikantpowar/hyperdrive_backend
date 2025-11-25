@@ -10,7 +10,7 @@ import math
 from utils.http_response import *
 from utils.constants import TRIP_VIEW, TRIP_WRITE, SUCCESS
 from auth import require_scope, require_scope_or_location
-from .service import BreakdownProcess, PadlockProcess
+from .service import BreakdownProcess
 
 
 @require_scope_or_location([TRIP_WRITE])
