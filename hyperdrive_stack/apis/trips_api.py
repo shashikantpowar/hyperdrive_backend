@@ -313,3 +313,13 @@ class TripsApi(Construct):
             request_models={"application/json": update_trip_breakdown_vehicle_model},
             method_responses=method_response
         )
+        
+        update_seq_resource = trips_resource.add_resource("updateSequence")
+        update_sequence_model = models["update_sequence"]
+        update_seq_resource.add_method(
+            "POST",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            request_models={"application/json": update_sequence_model},
+            method_responses=method_response
+        )
