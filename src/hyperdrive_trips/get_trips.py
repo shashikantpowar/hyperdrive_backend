@@ -1383,7 +1383,15 @@ def trip_progress_details(event, token_data):
         )
         SELECT
             t.trip_id,
+            t.route_id,
             ru.source_loc AS source_loc_code,
+            t.trip_status,
+            t.vehicle_id,
+            t.rate_id,
+            supp.sup_name as vendor_name,
+            cm.contract_id,
+            cm.contract_name,
+            cm.freight_method,
             sl.loc_name AS source_loc_name,
             ru.sink_dest AS sink_loc_code,
             dl.loc_name AS sink_loc_name,
@@ -1418,6 +1426,12 @@ def trip_progress_details(event, token_data):
         LEFT JOIN
             master.loc dl ON ru.sink_dest = dl.loc
         LEFT JOIN
+        	{HYPERDRIVE_SCHEMA}.fleet_mast fm ON t.vehicle_id = fm.fleet_id
+        LEFT JOIN 
+        	{HYPERDRIVE_SCHEMA}.contract_mast cm ON fm.vendor_id = cm.vendor_id
+        LEFT JOIN
+        	master.supplier supp ON cm.vendor_id = supp.supplier
+        LEFT JOIN
             trip_progress tp ON t.trip_id = tp.trip_id
         WHERE
             t.trip_id = :trip_id;
@@ -1440,7 +1454,7 @@ def trip_progress_details(event, token_data):
 
         trip_progress_df.columns = [snack_to_camel_case(col) for col in trip_progress_df.columns]
 
-        response_data = trip_progress_df.to_dict("records")
+        response_data = trip_progress_df.to_dict("records")[0]
 
         res = {
             "statusCode": 200,
