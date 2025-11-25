@@ -323,3 +323,23 @@ class TripsApi(Construct):
             request_models={"application/json": update_sequence_model},
             method_responses=method_response
         )
+
+        assign_padlock_resource = trips_resource.add_resource("assignPadlock")
+        assign_padlock_model = models["assign_padlock"]
+        assign_padlock_resource.add_method(
+            "POST",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            request_models={"application/json": assign_padlock_model},
+            method_responses=method_response
+        )  
+
+        open_padlock_resource = trips_resource.add_resource("openPadlock")
+        open_padlock_model = models["open_padlock_model"]
+        open_padlock_resource.add_method(
+            "POST",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            request_models={"application/json": open_padlock_model},
+            method_responses=method_response
+        )                
