@@ -27,7 +27,7 @@ def create_sso_session():
 
 
 APP_NAME = os.environ.get("APP_NAME")
-HYPERDRIVE_SCHEMA = os.environ.get("HYPERDRIVE_SCHEMA")
+HYPERDRIVE_SCHEMA = os.environ.get("HYPERDRIVE_SCHEMA", "hyperdrive_dev")
 WMS_SCHEMA = os.environ.get("WMS_SCHEMA")
 SECRET_NAME = os.environ.get("SECRET_NAME","hyperdrive_uat")
 S3_FOLDER = os.environ.get("S3_FOLDER")

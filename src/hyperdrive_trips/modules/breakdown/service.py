@@ -15,34 +15,43 @@ from math import radians, sin, cos, sqrt, atan2
 
 class BreakdownProcess():
     
-    def __init__(self, session, user_id):
+    def __init__(self, session, user_id, allowed_locations=None):
         self.session = session
         self.user_id = user_id
+        self.allowed_locations = allowed_locations or []
     
     def _get_trip(self, trip_id):
         q = text(f"""
-            SELECT trip_id, fleet_id, breakdown_vehicle_id, status, is_active
-            FROM {HYPERDRIVE_SCHEMA}.trip
+            SELECT trip_id, vehicle_id, breakdown_vehicle_id, t.is_active, ARRAY_AGG(ssm.loc ORDER BY ssm.sequence_order) as routes
+            FROM {HYPERDRIVE_SCHEMA}.trip t
+            INNER JOIN hyperdrive_dev.store_sequence_mast ssm on ssm.route_id = t.route_id
             WHERE trip_id = :t
+            GROUP BY 1,2,3,4
         """)
-        return self.session.execute(q, {"t": trip_id}).fetchone()
+        print("🐍 File: breakdown/service.py | Line: 28 | _get_trip ~ q",q)
+        return self.session.execute(q, {"t": trip_id}).mappings().fetchone()
 
     def _get_fleet(self, fleet_id):
         q = text(f"""
-            SELECT fleet_id, vehicle_no, is_active
-            FROM {HYPERDRIVE_SCHEMA}.fleet
+            SELECT fleet_id, vehicle_num, is_active
+            FROM {HYPERDRIVE_SCHEMA}.fleet_mast
             WHERE fleet_id = :f
         """)
-        return self.session.execute(q, {"f": fleet_id}).fetchone()
+        return self.session.execute(q, {"f": fleet_id}).mappings().fetchone()
 
     def assign(self, fleet_id, trip_id):
         
         trip = self._get_trip(trip_id)
+        print("🐍 File: breakdown/service.py | Line: 41 | assign ~ trip",trip.get("routes")[0])
         if not trip:
             raise Exception("Trip does not exist.")
-        if not trip.is_active:
+        if trip.get("routes") and  trip.get("routes")[0] not in self.allowed_locations:
+            raise Exception("Permission denied for assigning breakdown vehicle")
+        if not trip.get("is_active"):
             raise Exception("Trip is inactive; cannot assign breakdown vehicle.")
-        if trip.breakdown_vehicle_id is not None:
+        if trip.get("vehicle_id") is None:
+            raise Exception("Primary vehicle not yet assigned.")
+        if trip.get("breakdown_vehicle_id") is not None:
             raise Exception("Breakdown vehicle already assigned for this trip.")
 
         fleet = self._get_fleet(fleet_id)
@@ -51,14 +60,14 @@ class BreakdownProcess():
         if not fleet.is_active:
             raise Exception("Breakdown vehicle is inactive.")
 
-        update_q = f"""
+        update_q = text(f"""
             UPDATE {HYPERDRIVE_SCHEMA}.trip 
             SET breakdown_vehicle_id = :f,
             updated_by = :u, updated_at = NOW()            
             WHERE trip_id = :t AND is_active = TRUE
-            RETURNING trip_id, fleet_id, breakdown_vehicle_id, status, updated_at;
-        """
-        row = self.session.execute(update_q,{"f": fleet_id, "t": trip_id,"u": str(self.user_id)}).fetchone()
+            RETURNING trip_id, vehicle_id, breakdown_vehicle_id, updated_at;
+        """)
+        row = self.session.execute(update_q,{"f": fleet_id, "t": trip_id,"u": str(self.user_id)}).mappings().fetchone()
         self.session.commit()
         return dict(row) if row else None
 
@@ -67,9 +76,11 @@ class BreakdownProcess():
         trip = self._get_trip(trip_id)
         if not trip:
             raise Exception("Trip does not exist.")
-        if not trip.is_active:
+        if trip.get("routes") and trip.get("routes")[0] not in self.allowed_locations:
+            raise Exception("Permission denied for removing breakdown vehicle")        
+        if not trip.get("is_active"):
             raise Exception("Trip is inactive; cannot remove breakdown vehicle.")
-        if trip.breakdown_vehicle_id is None:
+        if trip.get("breakdown_vehicle_id") is None:
             raise Exception("No breakdown vehicle assigned to this trip.")
 
         update_q = f"""

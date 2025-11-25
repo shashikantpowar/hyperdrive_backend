@@ -22,3 +22,15 @@ def get_payload(event):
             return {}
     except Exception as e:
         raise ValueError(f"Error parsing JSON body: {str(e)}")
+    
+def camel_to_snake_case(text: str):
+    """
+    Function created to convert camel case into snake case.
+    """
+    return "".join(
+        [
+            f"_{char.lower()}" if (char.isupper() and idx != 0) else char.lower()
+            for idx, char in enumerate(text)
+        ]
+    ).replace("/", "")
+
