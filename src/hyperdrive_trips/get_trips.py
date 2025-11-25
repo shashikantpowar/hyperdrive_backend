@@ -711,7 +711,10 @@ def mark_non_ops_route(event, token_data=None, _allowed_locations=None):
                     trip_distance = Decimal(str(trip_distance_result[0] or 0))
                     
                     # Calculate new distance: remove detour, add direct route
-                    updated_distance = trip_distance - (prev_nonops_distance + next_nonops_distance) + prev_next_distance
+                    if is_active:
+                        updated_distance = trip_distance + (prev_nonops_distance + next_nonops_distance) - prev_next_distance
+                    else:
+                        updated_distance = trip_distance - (prev_nonops_distance + next_nonops_distance) + prev_next_distance
                     
                     logger.info(
                         f"Distance calculation for trip {trip_id}: "
@@ -728,8 +731,7 @@ def mark_non_ops_route(event, token_data=None, _allowed_locations=None):
                         UPDATE {schema}.trip
                         SET
                             nonops_rev_km = :updated_distance,
-                            updated_by = :user_id,
-                            updated_at = NOW()
+                            updated_by = :user_id
                         WHERE trip_id = :trip_id 
                     """.format(schema=HYPERDRIVE_SCHEMA))
 
@@ -759,7 +761,6 @@ def mark_non_ops_route(event, token_data=None, _allowed_locations=None):
                 WHERE trip_id = :trip_id 
                   AND loc = :store_id 
                   AND sequence_order = :sequence_order
-                  AND is_active IS TRUE
             """.format(schema=HYPERDRIVE_SCHEMA))
 
             track_params = {
