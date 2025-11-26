@@ -328,6 +328,6 @@ class GeneralApplicationApi(Construct):
             "POST",
             master_lambda_integration,
             request_validator=request_validator,
-            equest_models={"application/json": models["upload_documents_model"]},
+            request_models={"application/json": models["upload_documents_model"]},
             method_responses=method_response
         )        
