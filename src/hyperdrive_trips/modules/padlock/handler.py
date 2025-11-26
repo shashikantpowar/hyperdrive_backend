@@ -21,10 +21,11 @@ def assign_padlock(**kwargs):
     user_id = token_data.get("user_id")
     asset_id = payload.get("asset_id")
     trip_id = payload.get("trip_id")
+    allowed_locations = kwargs.get("_allowed_locations")
 
     try:
         with DBSession() as session:
-            pp = PadlockProcess(session, user_id)
+            pp = PadlockProcess(session, user_id, allowed_locations)
             result = pp.assign(trip_id, asset_id)
         return success_response(msg="Assigned successfully",result=result)
     except Exception as error:
@@ -35,10 +36,10 @@ def open_padlock(**kwargs):
     token_data = kwargs.get("token_data")
     payload = kwargs.get("event")
     user_id = token_data.get("user_id")
-
+    allowed_locations = kwargs.get("_allowed_locations")
     try:
         with DBSession() as session:
-            pp = PadlockProcess(session, user_id)
+            pp = PadlockProcess(session, user_id, allowed_locations)
             result = pp.open(payload)
 
         return success_response(msg="Success", result=result)
