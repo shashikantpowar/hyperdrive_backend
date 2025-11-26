@@ -43,6 +43,7 @@ HANDLER_MAP = {
     "process"                       :   "modules.approval.handler",
     "sidebar"                       :   "modules.sidebar.summary",
     "refresh_vehicle_status"        :   "modules.fleet.handler",
+    "upload_documents"              :   "modules.fleet.handler",
 }
 
 

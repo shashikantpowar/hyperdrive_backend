@@ -7,7 +7,6 @@ from sqlalchemy import text
 import logging
 from config import *
 from utils.funcs import *
-import math
 from utils.http_response import *
 from utils.constants import TRIP_VIEW, TRIP_WRITE, SUCCESS
 from auth import require_scope, require_scope_for_any_location, is_user_authorized_for_trip
