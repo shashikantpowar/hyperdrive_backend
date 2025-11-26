@@ -1379,7 +1379,7 @@ def get_rate_details(event, token_data):
             cm.freight_method
         FROM
             {HYPERDRIVE_SCHEMA}.rate_mast r
-        LEFT JOIN hyperdrive_dev.contract_mast cm ON r.contract_id=cm.contract_id
+        LEFT JOIN {HYPERDRIVE_SCHEMA}.contract_mast cm ON r.contract_id=cm.contract_id
         WHERE
             r.rate_id = :rate_id
         """)
