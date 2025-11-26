@@ -201,6 +201,16 @@ class TripsApi(Construct):
             },
             method_responses=method_response
         )
+        
+        bulk_doc_gen_resource = doc_generation_resource.add_resource("bulk")
+        doc_gen_model = models["end_trip"]
+        bulk_doc_gen_resource.add_method(
+            "POST",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            request_models={"application/json": doc_gen_model},
+            method_responses=method_response
+        )
 
         wms_trips_resource = trips_resource.add_resource("wms_trips")
         wms_trips_resource.add_method(
