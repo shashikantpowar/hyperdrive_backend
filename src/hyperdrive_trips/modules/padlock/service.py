@@ -141,11 +141,12 @@ class PadlockProcess():
             raise Exception(f"Location too far: {int(distance_m)} metres")
         return {"tripId": trip_id, "padlock_id": trip.get("padlock_id"), "plOpen": True}
 
-    def update_pdlock_status(self, payload):
+    def update(self, payload):
         trip_id = payload.get("trip_id")
         store_id = payload.get("loc")
         sdk_response = payload.get("sdk_response")
         status = payload.get("status", False)
+        print("🐍 File: padlock/service.py | Line: 148 | update ~ sdk_response",sdk_response)
 
         trip = self._get_trip(trip_id)
 
