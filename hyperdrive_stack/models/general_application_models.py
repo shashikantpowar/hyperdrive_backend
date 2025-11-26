@@ -8,11 +8,11 @@ def general_application_models(scope: Construct, rest_api: apigw.RestApi) -> dic
     """Defines and returns all API Gateway request models."""
 
     upload_documents_model = apigw.Model(
-        scope, "ProcessApprovalModel",
+        scope, "UploadDocumentsModel",
         rest_api=rest_api,
         content_type="application/json",
         schema=apigw.JsonSchema(
-            title="ProcessApproval",
+            title="UploadDocuments",
             type=apigw.JsonSchemaType.OBJECT,
             required=["entity", "s3FileName"],
             properties={
