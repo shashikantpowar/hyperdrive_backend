@@ -184,6 +184,22 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
         )
     )
 
+    update_padlock_status_model = apigw.Model(
+        scope, "openPadlockModel",
+        rest_api=rest_api,
+        content_type="application/json",
+        schema=apigw.JsonSchema(
+            type=apigw.JsonSchemaType.OBJECT,
+            required=["loc", "tripId", "sdkResponse", "status"],
+            properties={
+                "loc": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "tripId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "sdkResponse": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "status": apigw.JsonSchema(type=apigw.JsonSchemaType.BOOLEAN)
+            }
+        )
+    )
+
     return {
         "presigned_url": presigned_url_model,
         "mark_non_ops": mark_non_ops_model,
@@ -195,5 +211,6 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
         "update_trip_breakdown_vehicle_model": update_trip_breakdown_vehicle_model,
         "update_sequence": update_sequence_model,
         "assign_padlock_model": assign_padlock_model,
-        "open_padlock_model": open_padlock_model
+        "open_padlock_model": open_padlock_model,
+        "update_padlock_status_model": update_padlock_status_model
     }
