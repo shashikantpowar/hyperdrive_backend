@@ -17,9 +17,10 @@ from math import radians, sin, cos, sqrt, atan2
 
 class PadlockProcess():
     
-    def __init__(self, session, user_id):
+    def __init__(self, session, user_id, allowed_locations):
         self.session = session
         self.user_id = user_id
+        self.allowed_locations = allowed_locations
     
     def _get_trip(self, trip_id):
         q = text(f"""
@@ -57,6 +58,10 @@ class PadlockProcess():
         trip = self._get_trip(trip_id)
         if not trip:
             raise Exception("Trip does not exist.")
+        if self.allowed_locations:
+            if trip.get("routes") and str(trip.get("routes")[0]) not in self.allowed_locations:
+                raise Exception("You do not have enough permissions to assign the padlock for this trip.")
+
         if not trip.get("is_active"):
             raise Exception("Trip is inactive; cannot assign padlock")
     
@@ -111,11 +116,13 @@ class PadlockProcess():
         store_id = payload.get("loc")
 
         trip = self._get_trip(trip_id)
+
+        if self.allowed_locations and int(store_id) not in self.allowed_locations:
+            raise Exception("You do not have enough permissions to open the padlock for this store.")
         if not trip:
             raise Exception("Trip does not exist.")
         if not trip.is_active:
-            raise Exception("Trip is inactive; cannot open padlock now.")
-            
+            raise Exception("Trip is inactive; cannot open padlock now.")            
         if not trip.get("padlock_id"):
             raise Exception("No padlock assigned to the following trip")
 
@@ -132,7 +139,7 @@ class PadlockProcess():
         distance_m = self.haversine(float(lat), float(lng), store.get("latitude"), store.get("longitude")) * 1000
 
         if distance_m > 5000:
-            raise Exception(f"Location too far: {int(distance_m)}m")
+            raise Exception(f"Location too far: {int(distance_m)} metres")
 
         update_q = text(f"""
             UPDATE {HYPERDRIVE_SCHEMA}.trip_track
