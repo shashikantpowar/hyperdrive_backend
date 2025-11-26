@@ -1372,9 +1372,14 @@ def get_rate_details(event, token_data):
             r.trip_rate,
             r.effective_from,
             r.effective_to,
-            r.waiting_charge_per_hour
+            r.waiting_charge_per_hour,
+            r.payload_capacity_min,
+            r.payload_capacity_max,
+            cm.contract_id,
+            cm.freight_method
         FROM
             {HYPERDRIVE_SCHEMA}.rate_mast r
+        LEFT JOIN hyperdrive_dev.contract_mast cm ON r.contract_id=cm.contract_id
         WHERE
             r.rate_id = :rate_id
         """)
