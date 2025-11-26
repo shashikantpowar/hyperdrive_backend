@@ -203,12 +203,12 @@ class TripsApi(Construct):
         )
         
         bulk_doc_gen_resource = doc_generation_resource.add_resource("bulk")
-        
+        doc_gen_model = models["end_trip"]
         bulk_doc_gen_resource.add_method(
             "POST",
             trips_lambda_integration,
             request_validator=request_validator,
-            request_models={"application/json": end_trip_model},
+            request_models={"application/json": doc_gen_model},
             method_responses=method_response
         )
 
