@@ -6,5 +6,39 @@ from constructs import Construct
 
 def general_application_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
     """Defines and returns all API Gateway request models."""
-    pass
+
+    upload_documents_model = apigw.Model(
+        scope, "ProcessApprovalModel",
+        rest_api=rest_api,
+        content_type="application/json",
+        schema=apigw.JsonSchema(
+            title="ProcessApproval",
+            type=apigw.JsonSchemaType.OBJECT,
+            required=["entity", "s3FileName"],
+            properties={
+                "entity": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.STRING,
+                    description="Entity name to which the document is associated with",
+                    enum=["trip_docs"]
+                ),
+                "s3FileName": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.STRING,
+                    description="S3 path where the document is uploaded"
+                ),
+                "tripId": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.INTEGER,
+                    description="Trip ID"
+                ),  
+                "bolNo": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.STRING,
+                    description="Bol No"
+                )       
+            }
+        )
+    )
+   
+    return {
+        "upload_documents_model": upload_documents_model
+
+    }
 
