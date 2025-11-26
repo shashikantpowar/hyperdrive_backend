@@ -196,7 +196,7 @@ UPDATE_S3_KEY={
     },
     "photoType": {
       "type": "string",
-      "enum": ["preload", "postload"]
+      "enum": ["preload", "postload", "padlock"]
     }
   },
   "required": [ "tripId", "s3Key", "photoType"]
