@@ -139,15 +139,42 @@ class PadlockProcess():
 
         if distance_m > 5000:
             raise Exception(f"Location too far: {int(distance_m)} metres")
+        return {"tripId": trip_id, "padlock_id": trip.get("padlock_id"), "plOpen": True}
 
+    def update_pdlock_status(self, payload):
+        trip_id = payload.get("trip_id")
+        store_id = payload.get("loc")
+        sdk_response = payload.get("sdk_response")
+        status = payload.get("status", False)
+
+        trip = self._get_trip(trip_id)
+
+        if self.allowed_locations and int(store_id) not in self.allowed_locations:
+            raise Exception("You do not have enough permissions to open the padlock for this store.")
+        if not trip:
+            raise Exception("Trip does not exist.")
+        if not trip.is_active:
+            raise Exception("Trip is inactive; cannot open padlock now.")            
+        if not trip.get("padlock_id"):
+            raise Exception("No padlock assigned to the following trip")
+
+        assigned = self._get_padlock_assigned_trip(trip.get("padlock_id"))
+        if not assigned:
+            raise Exception("Padlock is not assigned to any active trip.")
+        if assigned.trip_id != trip_id:
+            raise Exception(f"Padlock is attached to another trip: {assigned.get('trip_reference')}")                
+        
+        if not status:
+            raise Exception(f"No devices found nearby")
+        
         update_q = text(f"""
             UPDATE {HYPERDRIVE_SCHEMA}.trip_track
-            SET loc_arr_act = NOW(), pl_open = True,
+            SET loc_arr_act = NOW(), pl_open = :s,
             updated_by = :u, updated_at = NOW()
             WHERE trip_id = :t AND is_active = TRUE and loc = :l
             RETURNING trip_id, {trip.get("padlock_id")} as padlock_id, pl_open, loc_arr_act::varchar, updated_at::varchar;
         """)
-        row = self.session.execute(update_q,{"t": trip_id,"l": store_id, "u": str(self.user_id)}).mappings().fetchone()
+        row = self.session.execute(update_q,{"t": trip_id,"l": store_id, "u": str(self.user_id), "s": status}).mappings().fetchone()
         self.session.commit()
         return dict(row) if row else None
 

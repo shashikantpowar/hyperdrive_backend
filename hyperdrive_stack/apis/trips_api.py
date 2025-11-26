@@ -343,3 +343,13 @@ class TripsApi(Construct):
             request_models={"application/json": open_padlock_model},
             method_responses=method_response
         )                
+
+        update_padlock_status_resource = trips_resource.add_resource("updatePadlockStatus")
+        update_padlock_status_model = models["update_padlock_status_model"]
+        update_padlock_status_resource.add_method(
+            "POST",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            request_models={"application/json": update_padlock_status_model},
+            method_responses=method_response
+        )             
