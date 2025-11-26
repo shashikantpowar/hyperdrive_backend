@@ -1405,10 +1405,12 @@ def get_rate_details(event, token_data):
         response_data = rate_details_df.to_dict("records")[0]
         logger.info(f"Successfully retrieved details for rate_id: {rate_id}")
 
+        camel_case_result = {snack_to_camel_case(k): v for k, v in response_data.items()}
+
         res =  {
             "statusCode": 200,
             "msg": "Success",
-            "result": response_data
+            "result": camel_case_result
         }
         return to_proxy_response(res)
 
