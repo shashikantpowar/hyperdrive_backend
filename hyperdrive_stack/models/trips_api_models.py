@@ -185,7 +185,7 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
     )
 
     update_padlock_status_model = apigw.Model(
-        scope, "openPadlockModel",
+        scope, "updatePadlockStatusModel",
         rest_api=rest_api,
         content_type="application/json",
         schema=apigw.JsonSchema(
