@@ -94,7 +94,6 @@ def contract_create(**kwargs):
     }
     """
     body = kwargs.get("payload")
-    print("🐍 File: contract/handler.py | Line: 18 | contract_create ~ body", body)
     vendor_id = body.get("vendor_id")
     freight_method = (body.get("freight_method") or "").upper()
     s3_file_name = body.get("s3_file_name")
@@ -193,7 +192,6 @@ def contract_create(**kwargs):
 
         return success_response(status_code=status_code, msg=msg, result=res)
 
-# @require_scope_for_any_location(CONTRACT_VIEW)
 @require_scope_or_location([CONTRACT_VIEW, CONTRACT_WRITE],module="Contract Management")
 def list_contracts(**kwargs):
     params = (kwargs.get("params") or {})
