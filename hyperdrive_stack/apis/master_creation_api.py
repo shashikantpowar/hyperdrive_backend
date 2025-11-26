@@ -322,3 +322,12 @@ class GeneralApplicationApi(Construct):
             request_validator=request_validator,
             method_responses=method_response
         )
+
+        upload_documents = version.add_resource("uploadDocuments")
+        upload_documents.add_method(
+            "POST",
+            master_lambda_integration,
+            request_validator=request_validator,
+            request_models={"application/json": models["upload_documents_model"]},
+            method_responses=method_response
+        )        
