@@ -199,6 +199,20 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
             }
         )
     )
+    
+    trip_status_webhook_model = apigw.Model(
+        scope, "TripStatusWebhookModel",
+        rest_api=rest_api,
+        content_type="application/json",
+        schema=apigw.JsonSchema(
+            type=apigw.JsonSchemaType.OBJECT,
+            required=["tripId", "newStatus"],
+            properties={
+                "tripId": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER),
+                "newStatus": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING)
+            }
+        )
+    )
 
     return {
         "presigned_url": presigned_url_model,
@@ -212,5 +226,6 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
         "update_sequence": update_sequence_model,
         "assign_padlock_model": assign_padlock_model,
         "open_padlock_model": open_padlock_model,
-        "update_padlock_status_model": update_padlock_status_model
+        "update_padlock_status_model": update_padlock_status_model,
+        "trip_status_webhook": trip_status_webhook_model
     }
