@@ -1,36 +1,38 @@
-# bitbucket-pipelines.yaml
-
-image: robertd/alpine-aws-cdk:latest
-
 pipelines:
-  custom:
-    hyperdrive_deployment:
-      - variables:
-          - name: app
-            default: HyperdriveUatStack
-            allowed-values:
-              - HyperdriveUatStack
-              - HyperdriveProdStack
-          - name: approv_flag
-            default: never
-            allowed-values:
-              - never
-              - once
-      - step:
-          name: Run Hyperdrive CDK Deployment
-          oidc: true
-          services:
-            - docker
-          caches:
-            - pip
-          script:
-            - export AWS_REGION="${REGION}"
-            - export AWS_ROLE_ARN="${IAM_ROLE}"
-            - export AWS_WEB_IDENTITY_TOKEN_FILE=$(pwd)/web-identity-token
-            - echo $BITBUCKET_STEP_OIDC_TOKEN > $(pwd)/web-identity-token
-            - python3 -m venv .venv
-            - source .venv/bin/activate
-            - python3 -m pip install -r requirements.txt
-            - npm install -g aws-cdk@latest
-            - cdk --version
-            - cdk deploy $app -r "${HYPERDRIVE_ROLE}" --require-approval never
+  default:
+    - step:
+        image: amazon/aws-cli:latest
+        runtime:
+          cloud:
+            arch: arm
+        oidc: true
+        name: Build and Push Docker image to AWS ECR
+        services:
+                - docker
+        caches:
+                - docker
+        script:
+                - export AWS_REGION=$AWS_REGION
+                - export AWS_ROLE_ARN=$AWS_ROLE
+                - export AWS_WEB_IDENTITY_TOKEN_FILE=$(pwd)/web-identity-token
+                - echo $BITBUCKET_STEP_OIDC_TOKEN > $(pwd)/web-identity-token
+                
+                - export IMAGE_NAME=${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_DEFAULT_REGION}.amazonaws.com/${ECR_REPOSITORY}
+                - export TAG=${BITBUCKET_COMMIT}
+
+                # AWS ECR login
+                - aws ecr get-login-password --region $AWS_DEFAULT_REGION | docker login --username AWS --password-stdin $AWS_ACCOUNT_ID.dkr.ecr.$AWS_DEFAULT_REGION.amazonaws.com
+
+                # Build the Docker image using Dockerfile
+                - docker build -t $IMAGE_NAME:$TAG -f Dockerfile .
+                - docker tag $IMAGE_NAME:$TAG $IMAGE_NAME:latest
+
+                # Push the Docker image with both commit ID and 'latest' tag
+                - docker push $IMAGE_NAME:$TAG
+                - docker push $IMAGE_NAME:latest
+
+                - aws ecs update-service \
+                    --cluster "${ECS_CLUSTER_NAME}" \
+                    --service "${ECS_SERVICE_NAME}" \
+                    --force-new-deployment \
+                    --region "${AWS_DEFAULT_REGION}"
