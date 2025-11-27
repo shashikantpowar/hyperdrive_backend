@@ -362,4 +362,19 @@ class TripsApi(Construct):
             request_validator=request_validator,
             request_models={"application/json": update_padlock_status_model},
             method_responses=method_response
-        )             
+        )
+        
+        # ---WMS Webhook Resource ---
+        webhook_resource = trips_resource.add_resource("webhook")
+        status_webhook_resource = webhook_resource.add_resource("status")
+        models = trips_api_models(self, rest_api)
+        webhook_model = models["trip_status_webhook"]
+
+        status_webhook_resource.add_method(
+            "POST",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            api_key_required=True,
+            request_models={"application/json": webhook_model},
+            method_responses=method_response
+        )

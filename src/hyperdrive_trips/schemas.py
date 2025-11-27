@@ -559,3 +559,21 @@ UPDATE_TRIP_SEQUENCE = {
   },
   "required": ["tripId", "stopUpdates"]
 }
+
+TRIP_STATUS_WEBHOOK = {
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "tripId": {
+      "type": "number"
+    },
+    "newStatus": {
+      "type": "string",
+      "enum": ["R2D"] 
+    },
+    "source": {
+      "type": "string"
+    }
+  },
+  "required": ["tripId", "newStatus", "source"]
+}
