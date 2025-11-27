@@ -406,72 +406,57 @@ def get_trip_route(event, token_data):
             return error_response("Failed", 400, details=f"Invalid trip_id: '{trip_id_str}'. Must be a valid number.")
 
         base_sql = text(f"""
-        SELECT 
-            COALESCE(s.supplier, 546781) AS vendor_id,
-            COALESCE(s.sup_name, 'Balaji Transport') AS vendor_name,
-            COALESCE(c.contract_id, 21698) AS contract_id,
-            COALESCE(c.contract_details, 'Test contract details') AS contract_details,
+        SELECT
+            cm.vendor_id,
+            s.sup_name AS vendor_name,
+            cm.contract_id,
+            cm.contract_details,
             t.trip_id,
-            t.trip_reference,
             t.vehicle_id,
             t.breakdown_vehicle_id,
             t.is_active,
             t.trip_status,
             t.preload_s3_file_path,
             t.postload_s3_file_path,
-            c.freight_method,
-            ru.route_id,
-            ru.route_name,
-            ru.source_loc AS source_loc_code,
-            sl.loc_name AS source_loc_name,
-            sl.latitude AS source_loc_latitude,
-            sl.longitude AS source_loc_longitude,
-            sl.dc_city AS dc_name,
-            ru.sink_dest AS sink_loc_code,
-            dl.loc_name AS sink_loc_name,
-            dl.latitude AS sink_loc_latitude,
-            dl.longitude AS sink_loc_longitude,
-            ru.est_km,
-            COALESCE(ru.frequency, 'ONCE') AS frequency,
-            ru.toll_cost,
-            ru.effective_from,
+            cm.freight_method,
+            rm.route_id,
+            rm.route_name,
+            sloc.loc AS source_loc_name,
+            sloc.latitude AS source_loc_latitude,
+            sloc.longitude AS source_loc_longitude,
+            cm.dc_city AS dc_name,
+            kloc.loc AS sink_loc_name,
+            kloc.latitude AS sink_loc_latitude,
+            kloc.longitude AS sink_loc_longitude,
+            est_km,
+            frequency,
+            rm.toll_cost,
+            rm.effective_from,
             (
-                SELECT json_agg(jsonb_build_object(
-                    'sequenceId', ssm.sequence_id,
-                    'stopCode', ssm.loc,
-                    'stopName', ssml.loc_name,
-                    'sequenceOrder', ssm.sequence_order,
-                    'latitude', ssml.latitude,
-                    'longitude', ssml.longitude,
-                    'status', tt.status,
-                    'isActive', tt.is_active,
-                    'nonOpsReason', tt.nonops_reason,
-                    'arrivalActual', tt.loc_arr_act,
-                    'departureActual', tt.loc_dep_act
-                ) ORDER BY tt.sequence_order)
-                FROM {HYPERDRIVE_SCHEMA}.store_sequence_mast ssm
-                INNER JOIN master.loc ssml ON ssm.loc = ssml.loc
-                LEFT JOIN (
-                    SELECT DISTINCT ON (trip_id, loc, sequence_order) *
-                    FROM {HYPERDRIVE_SCHEMA}.trip_track
-                    WHERE trip_id = :trip_id
-                    ORDER BY trip_id, loc, sequence_order DESC
-                ) tt ON (tt.trip_id = t.trip_id AND tt.loc = ssm.loc)
-                WHERE ssm.route_id = ru.route_id
-            )::TEXT AS stops
-        FROM {HYPERDRIVE_SCHEMA}.trip t
-        LEFT JOIN {HYPERDRIVE_SCHEMA}.route_mast ru ON t.route_id = ru.route_id
-        LEFT JOIN master.loc sl ON ru.source_loc = sl.loc
-        LEFT JOIN master.loc dl ON ru.sink_dest = dl.loc
-        LEFT JOIN {HYPERDRIVE_SCHEMA}.contract_mast c ON ru.contract_id = c.contract_id
-        LEFT JOIN master.supplier s ON c.vendor_id = s.supplier
-        WHERE t.trip_id = :trip_id
-        GROUP BY 
-            s.supplier, s.sup_name, c.contract_id, c.contract_details,
-            t.trip_id, t.trip_reference, t.vehicle_id, t.breakdown_vehicle_id, t.is_active, t.trip_status, t.preload_s3_file_path, t.postload_s3_file_path,
-            c.freight_method, ru.route_id, ru.route_name, ru.source_loc, sl.loc_name, sl.latitude, sl.longitude,
-            sl.dc_city, ru.sink_dest, dl.loc_name, dl.latitude, dl.longitude, ru.est_km,
-            ru.frequency, ru.toll_cost, ru.effective_from
+                        SELECT json_agg(jsonb_build_object(
+                            'trackId', tt.track_id,
+                            'stopCode', tt.loc,
+                            'stopName', ssml.loc_name,
+                            'sequenceOrder', tt.sequence_order,
+                            'latitude', ssml.latitude,
+                            'longitude', ssml.longitude,
+                            'status', tt.status,
+                            'isActive', tt.is_active,
+                            'nonOpsReason', tt.nonops_reason,
+                            'arrivalActual', tt.loc_arr_act,
+                            'departureActual', tt.loc_dep_act
+                        ) ORDER BY tt.sequence_order)
+                        FROM {HYPERDRIVE_SCHEMA}.trip_track tt
+                        INNER JOIN master.loc ssml ON tt.loc = ssml.loc
+                        WHERE trip_id = :trip_id)::TEXT AS stops
+        FROM
+            {HYPERDRIVE_SCHEMA}.trip t 
+            LEFT JOIN {HYPERDRIVE_SCHEMA}.route_mast rm ON rm.route_id = t.route_id
+            LEFT JOIN {HYPERDRIVE_SCHEMA}.contract_mast cm ON cm.contract_id = t.contract_id
+            LEFT JOIN master.loc sloc ON sloc.loc = rm.source_loc 
+            LEFT JOIN master.loc kloc ON kloc.loc = rm.sink_dest 
+            LEFT JOIN master.supplier s ON cm.vendor_id = s.supplier
+            WHERE t.trip_id = :trip_id
         """) 
 
         params = {'trip_id': trip_id}
