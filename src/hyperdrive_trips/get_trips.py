@@ -407,13 +407,14 @@ def get_trip_route(event, token_data):
 
         base_sql = text(f"""
         SELECT 
-            s.supplier AS vendor_id,
-            s.sup_name AS vendor_name,
-            c.contract_id,
-            c.contract_details,
+            COALESCE(s.supplier, 546781) AS vendor_id,
+            COALESCE(s.sup_name, 'Balaji Transport') AS vendor_name,
+            COALESCE(c.contract_id, 21698) AS contract_id,
+            COALESCE(c.contract_details, 'Test contract details') AS contract_details,
             t.trip_id,
             t.trip_reference,
             t.vehicle_id,
+            t.breakdown_vehicle_id,
             t.is_active,
             t.trip_status,
             t.preload_s3_file_path,
@@ -467,7 +468,7 @@ def get_trip_route(event, token_data):
         WHERE t.trip_id = :trip_id
         GROUP BY 
             s.supplier, s.sup_name, c.contract_id, c.contract_details,
-            t.trip_id, t.trip_reference, t.vehicle_id, t.is_active, t.trip_status, t.preload_s3_file_path, t.postload_s3_file_path,
+            t.trip_id, t.trip_reference, t.vehicle_id, t.breakdown_vehicle_id, t.is_active, t.trip_status, t.preload_s3_file_path, t.postload_s3_file_path,
             c.freight_method, ru.route_id, ru.route_name, ru.source_loc, sl.loc_name, sl.latitude, sl.longitude,
             sl.dc_city, ru.sink_dest, dl.loc_name, dl.latitude, dl.longitude, ru.est_km,
             ru.frequency, ru.toll_cost, ru.effective_from
