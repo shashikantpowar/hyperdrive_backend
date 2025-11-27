@@ -140,7 +140,7 @@ def update_s3_key(event: dict, token_data: dict | None = None, _allowed_location
             SET
                 preload_s3_file_path = CASE WHEN :photo_type = 'preload' THEN :s3_key ELSE preload_s3_file_path END,
                 postload_s3_file_path = CASE WHEN :photo_type = 'postload' THEN :s3_key ELSE postload_s3_file_path END,
-                padlock_veh_image = CASE WHEN :photo_type = 'padlock' THEN :s3_key ELSE padlock_veh_image END,
+                padlock_veh_image = CASE WHEN :photo_type = 'padlock' THEN :s3_key ELSE padlock_veh_img END,
                 updated_by = :user_id
             WHERE
                 trip_id = :trip_id
