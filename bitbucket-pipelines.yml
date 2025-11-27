@@ -12,16 +12,16 @@ pipelines:
         caches:
                 - docker
         script:
-                - export AWS_REGION=$AWS_REGION
+                - export AWS_REGION=$CDK_DEFAULT_REGION
                 - export AWS_ROLE_ARN=$AWS_ROLE
                 - export AWS_WEB_IDENTITY_TOKEN_FILE=$(pwd)/web-identity-token
                 - echo $BITBUCKET_STEP_OIDC_TOKEN > $(pwd)/web-identity-token
                 
-                - export IMAGE_NAME=${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_DEFAULT_REGION}.amazonaws.com/${ECR_REPOSITORY}
+                - export IMAGE_NAME=${CDK_DEFAULT_ACCOUNT}.dkr.ecr.${CDK_DEFAULT_REGION}.amazonaws.com/${ECR_REPOSITORY}
                 - export TAG=${BITBUCKET_COMMIT}
 
                 # AWS ECR login
-                - aws ecr get-login-password --region $AWS_DEFAULT_REGION | docker login --username AWS --password-stdin $AWS_ACCOUNT_ID.dkr.ecr.$AWS_DEFAULT_REGION.amazonaws.com
+                - aws ecr get-login-password --region $CDK_DEFAULT_REGION | docker login --username AWS --password-stdin $CDK_DEFAULT_ACCOUNT.dkr.ecr.$AWS_DEFAULT_REGION.amazonaws.com
 
                 # Build the Docker image using Dockerfile
                 - docker build -t $IMAGE_NAME:$TAG -f Dockerfile .
