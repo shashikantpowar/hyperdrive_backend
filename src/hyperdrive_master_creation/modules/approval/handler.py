@@ -126,7 +126,7 @@ def lists(**kwargs):
     has_approver_scope = len(approver_entities) > 0
     permissions = token.get("permissions") or {}
     if permissions.get("allAccess"):
-        approver_entities = {"contract", "rate", "route", "fleet"}
+        approver_entities = {"contract", "rate", "route", "fleet", "trip"}
         has_approver_scope = True
 
     if entity_type and has_approver_scope and (entity_type not in approver_entities):
