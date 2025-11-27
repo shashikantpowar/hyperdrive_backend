@@ -64,9 +64,9 @@ class BreakdownProcess():
         
         # if trip.get("vehicle_id") is None:
         #     raise Exception("Primary vehicle not yet assigned.")
-       
-        if trip.get("status").upper() not in ["CREATED", "ASSIGNED"]:
-            raise Exception(f"""Cannot process breakdown now. Trip status - {trip.get("status")}""")
+
+        if trip.get("trip_status").upper() not in ["CREATED", "ASSIGNED"]:
+            raise Exception(f"""Cannot process breakdown now. Trip status - {trip.get("trip_status")}""")
 
         if trip.get("breakdown_vehicle_id") is not None:
             raise Exception("Breakdown vehicle already assigned for this trip.")
@@ -106,8 +106,8 @@ class BreakdownProcess():
                 raise Exception("Permission denied for removing breakdown vehicle")        
         if not trip.get("is_active"):
             raise Exception("Trip is inactive; cannot remove breakdown vehicle.")
-        if trip.get("status").upper() not in ["CREATED", "ASSIGNED"]:
-            raise Exception(f"""Cannot process removal of breakdown now. Trip status - {trip.get("status")}""")        
+        if trip.get("trip_status").upper() not in ["CREATED", "ASSIGNED"]:
+            raise Exception(f"""Cannot process removal of breakdown now. Trip status - {trip.get("trip_status")}""")        
         if trip.get("breakdown_vehicle_id") is None:
             raise Exception("No breakdown vehicle assigned to this trip.")
 
