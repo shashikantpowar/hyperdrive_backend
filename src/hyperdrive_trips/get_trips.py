@@ -11,7 +11,7 @@ from utils.http_response import *
 from utils.constants import TRIP_VIEW, TRIP_WRITE, SUCCESS
 from auth import require_scope, require_scope_for_any_location, is_user_authorized_for_trip
 from decimal import Decimal
-
+from modules.approval.service import ApprovalService
 
 # Setup logger
 logger = logging.getLogger(__name__)
@@ -1672,6 +1672,15 @@ def propose_updated_distance(event, token_data=None, _allowed_locations=None):
                 approval_status = 'Pending'
                 response_status = 'Pending Approval' # Changed for consistent response
 
+                approval_svc = ApprovalService(connection, user_id)
+                approval_payload = {"final_km": updated_km, "manual_rev_km_reason": reason}
+                approval_svc.raise_approval(
+                    entity_type="trip",
+                    entity_id=trip_id,
+                    action_type="update",
+                    payload_json=approval_payload,
+                    approver_id=None
+                ) 
             # 4. FIX: Use a single, clean UPDATE query
             update_sql = text(f"""
             UPDATE {HYPERDRIVE_SCHEMA}.trip
@@ -1689,6 +1698,7 @@ def propose_updated_distance(event, token_data=None, _allowed_locations=None):
                 'approval_status': approval_status, # Use the correct ENUM value
                 'user_id': user_id
             }
+            print("5555")
             
             result = connection.execute(update_sql, update_params)
             
