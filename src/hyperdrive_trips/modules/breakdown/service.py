@@ -35,7 +35,7 @@ class BreakdownProcess():
     def _get_contract(self, contract_id):
         q = text(f"""
             SELECT contract_name, freight_method
-            FROM {HYPERDRIVE_SCHEMA}.contract 
+            FROM {HYPERDRIVE_SCHEMA}.contract_mast 
             WHERE contract_id = :c and is_active = True and approval_status = 'approved'
         """)
         print("🐍 File: breakdown/service.py | Line: 28 | _get_trip ~ q",q)
