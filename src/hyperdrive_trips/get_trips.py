@@ -421,11 +421,13 @@ def get_trip_route(event, token_data):
             cm.freight_method,
             rm.route_id,
             rm.route_name,
-            sloc.loc AS source_loc_name,
+            sloc.loc AS source_loc_code,
+            sloc.loc_name AS source_loc_name,
             sloc.latitude AS source_loc_latitude,
             sloc.longitude AS source_loc_longitude,
             cm.dc_city AS dc_name,
-            kloc.loc AS sink_loc_name,
+            kloc.loc AS sink_loc_code,
+            kloc.loc_name AS sink_loc_name,
             kloc.latitude AS sink_loc_latitude,
             kloc.longitude AS sink_loc_longitude,
             est_km,
@@ -594,7 +596,7 @@ def mark_non_ops_route(event, token_data=None, _allowed_locations=None):
                 )
 
             trip_status = current_record[0]
-            if trip_status != 'Created':
+            if trip_status not in ('Created', 'Assigned', 'R2D'):
                 return error_response(
                     error="Failed",
                     status_code=400,
@@ -934,10 +936,10 @@ def assign_vehicle(event, token_data=None, _allowed_locations=None):
                 SELECT rate_id
                 FROM
                     {schema}.rate_mast
-                --WHERE
-                --    (pri_fleet_id = :vehicle_id OR sec_fleet_id = :vehicle_id)
-                --    AND CURRENT_DATE BETWEEN effective_from AND effective_to
-                --LIMIT 1
+                WHERE
+                    (pri_fleet_id = :vehicle_id OR sec_fleet_id = :vehicle_id)
+                    AND CURRENT_DATE BETWEEN effective_from AND effective_to
+                LIMIT 1
             """.format(schema=HYPERDRIVE_SCHEMA))
 
             rate_id_check_params = {
