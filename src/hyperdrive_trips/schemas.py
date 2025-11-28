@@ -138,7 +138,7 @@ MARK_NON_OPS_ROUTE={
       "type": "boolean"
     }
   },
-  "required": [ "tripId", "sequenceOrder", "storeId", "type", "isActive"]
+  "required": [ "tripId", "sequenceOrder", "stopCode", "type", "isActive"]
 }
 
 MARK_NON_OPS_TRIP={
