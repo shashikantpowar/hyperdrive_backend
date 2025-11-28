@@ -73,8 +73,8 @@ class RouteService:
             # if new_stores.issubset(existing_stores) or new_stores == existing_stores:
             #     raise RouteAlreadyExist
             
-        source_loc = list(new_stores)[0]
-        sink_dest = list(new_stores)[-1]
+        source_loc = list(ordered_locs)[0]
+        sink_dest = list(ordered_locs)[-1]
 
         sql = text(f"""
             INSERT INTO {secrets.SCHEMA}.route_mast
