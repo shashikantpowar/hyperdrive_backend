@@ -28,6 +28,7 @@ from utils.funcs import *
 from modules.breakdown.handler import update_trip_breakdown_vehicle
 from modules.padlock.handler import assign_padlock, open_padlock, update_padlock_status
 import update_trips
+import webhook_handler
 
 init_sso_config(
  public_key_uri=MORE_SSO_PUBLIC_KEY_URI,
@@ -300,6 +301,12 @@ def main(event, context=None):
             payload = get_payload(event)
             validate(event=payload, schema=schemas.UPDATE_TRIP_SEQUENCE)
             return update_trips.update_trip_stop_sequence(event, token_data=token_data)
+        
+        if raw_path == '/v1/trips/docGeneration/bulk':
+            return eway_bill.generate_bulk_ewaybills(event, token_data=token_data)
+        
+        if raw_path == '/v1/trips/webhook/status':
+            return webhook_handler.handle_trip_status_webhook(event, token_data=token_data)
 
         if raw_path == '/v1/trips/assignPadlock':
             body = event.get("body")
