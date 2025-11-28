@@ -1674,8 +1674,29 @@ def propose_updated_distance(event, token_data=None, _allowed_locations=None):
                 approval_status = 'Pending'
                 response_status = 'Pending Approval' # Changed for consistent response
 
+                proposed_cost_cal_sql = text(f"""
+                SELECT
+                    CASE
+                        WHEN cm.freight_method = 'FR' THEN rtm.trip_rate + rm.toll_cost
+                        WHEN cm.freight_method = 'PKM' THEN (tp.nonops_rev_km * rtm.per_km_rate) + rm.toll_cost
+                        ELSE ((rtm.mg_amount / rtm.min_guarantee_km) * tp.nonops_rev_km) + rm.toll_cost
+                    END::FLOAT AS proposed_total_cost
+                FROM
+                    {HYPERDRIVE_SCHEMA}.trip tp
+                    LEFT JOIN {HYPERDRIVE_SCHEMA}.route_mast rm ON rm.route_id = tp.route_id
+                    LEFT JOIN hyperdrive_dev.rate_mast rtm ON rtm.rate_id = tp.rate_id
+                    LEFT JOIN hyperdrive_dev.contract_mast cm ON cm.contract_id = rtm.contract_id
+                WHERE
+                    AND tp.trip_id = :trip_id
+                """)
+
+                # 3. FETCH the proposed cost
+                cost_result = pd.read_sql(proposed_cost_cal_sql, con=connection, params={'trip_id': trip_id})
+                print("🐍 File: hyperdrive_trips/get_trips.py | Line: 1681 | propose_updated_distance ~ cost_result",cost_result)
+                proposed_total_cost = cost_result.iloc[0]['proposed_total_cost']
+
                 approval_svc = ApprovalService(connection, user_id)
-                approval_payload = {"final_km": updated_km, "manual_rev_km_reason": reason}
+                approval_payload = {"final_km": updated_km, "manual_rev_km_reason": reason, "final_cost":proposed_total_cost}
                 approval_svc.raise_approval(
                     entity_type="trip",
                     entity_id=trip_id,
@@ -1689,6 +1710,7 @@ def propose_updated_distance(event, token_data=None, _allowed_locations=None):
             SET manual_rev_km = :updated_km,
                 manual_rev_km_reason = :reason,
                 manual_rev_km_approval = :approval_status,
+                manual_rev_cost = :cost,
                 updated_by = :user_id
             WHERE trip_id = :trip_id
             """)
@@ -1698,7 +1720,8 @@ def propose_updated_distance(event, token_data=None, _allowed_locations=None):
                 'updated_km': updated_km,
                 'reason': reason,
                 'approval_status': approval_status, # Use the correct ENUM value
-                'user_id': user_id
+                'user_id': user_id,
+                'cost': proposed_total_cost
             }
             print("5555")
             
