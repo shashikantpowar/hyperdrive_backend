@@ -260,7 +260,7 @@ def delete_trip_image(event: dict, token_data: dict | None = None, _allowed_loca
 
         # Validate photo_type value
         photo_type = str(photo_type_param).strip()
-        valid_photo_types = ['preload', 'postload']
+        valid_photo_types = ['preload', 'postload', 'padlock']
         if photo_type not in valid_photo_types:
             return error_response(
                 error="Failed",
@@ -290,6 +290,7 @@ def delete_trip_image(event: dict, token_data: dict | None = None, _allowed_loca
                     CASE 
                         WHEN :photo_type = 'preload' THEN preload_s3_file_path
                         WHEN :photo_type = 'postload' THEN postload_s3_file_path
+                        WHEN :photo_type = 'padlock' THEN padlock_veh_img
                     END as s3_path
                 FROM {schema}.trip
                 WHERE trip_id = :trip_id
@@ -346,6 +347,10 @@ def delete_trip_image(event: dict, token_data: dict | None = None, _allowed_loca
                         WHEN :photo_type = 'postload' THEN NULL 
                         ELSE postload_s3_file_path 
                     END,
+                    padlock_veh_img = CASE 
+                        WHEN :photo_type = 'padlock' THEN NULL 
+                        ELSE padlock_veh_img 
+                    END,  
                     updated_by = :user_id,
                     updated_at = NOW()
                 WHERE
