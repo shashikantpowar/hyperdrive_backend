@@ -122,7 +122,7 @@ MARK_NON_OPS_ROUTE={
     "sequenceOrder": {
       "type": "number"
     },
-    "storeId": {
+    "stopCode": {
       "type": "number"
     },
     "nonopsReason": {
@@ -151,7 +151,7 @@ MARK_NON_OPS_TRIP={
     "sequenceOrder": {
       "type": "number"
     },
-    "storeId": {
+    "stopCode": {
       "type": "number"
     },
     "nonopsReason": {
