@@ -3,7 +3,8 @@ import json
 from sqlalchemy import text
 from datetime import datetime
 from config import *
-from util import to_proxy_response, error_response, get_payload
+from utils.http_response import *
+from utils.funcs import *
 
 # Setup logger
 logger = logging.getLogger(__name__)
