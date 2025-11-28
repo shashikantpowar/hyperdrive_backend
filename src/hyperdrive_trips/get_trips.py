@@ -814,6 +814,9 @@ def assign_vehicle(event, token_data=None, _allowed_locations=None):
 
         trip_id = payload.get('tripId')
         vehicle_id = payload.get('vehicleId')
+        contract_id = payload.get('contractId')
+        vendor_id = payload.get('vendorId')
+        route_id = payload.get('routeId')
 
         # Validate required fields
         if trip_id is None:
@@ -918,33 +921,29 @@ def assign_vehicle(event, token_data=None, _allowed_locations=None):
 
             # 3. Fetch the rate_id
             rate_id_check_sql = text("""
-                SELECT
-                    rtm.rate_id
-                FROM
-                    {schema}.trip ft
-                    JOIN {schema}.route_mast rm ON rm.route_id = ft.route_id
-                    LEFT JOIN {schema}.contract_mast cm ON rm.contract_id = cm.contract_id
-                    LEFT JOIN {schema}.fleet_mast fm ON fm.vendor_id = cm.vendor_id
-                    LEFT JOIN {schema}.rate_mast rtm ON cm.contract_id = rtm.contract_id
-                        AND fm.payload_wt BETWEEN rtm.payload_capacity_min AND rtm.payload_capacity_max
-                        AND CURRENT_DATE BETWEEN rtm.effective_from AND rtm.effective_to
-                WHERE
-                    fm.fleet_id = :vehicle_id
-                    AND ft.trip_id = :trip_id
-                    AND rm.freight_method <> 'MGPKM'
-                UNION ALL
-                SELECT rate_id
-                FROM
-                    {schema}.rate_mast
-                WHERE
-                    (pri_fleet_id = :vehicle_id OR sec_fleet_id = :vehicle_id)
-                    AND CURRENT_DATE BETWEEN effective_from AND effective_to
-                LIMIT 1
+            SELECT
+                rtm.rate_id
+            FROM
+                hyperdrive_dev.trip t
+                JOIN hyperdrive_dev.contract_mast cm ON cm.contract_id = t.contract_id
+                JOIN hyperdrive_dev.route_mast rm ON rm.route_id = t.route_id
+                JOIN hyperdrive_dev.fleet_mast fm ON fm.fleet_id = t.vehicle_id
+                JOIN hyperdrive_dev.rate_mast rtm ON rtm.contract_id = cm.contract_id
+            WHERE
+                trip_id = :trip_id
+                AND t.route_id = :route_id
+                AND t.contract_id = :contract_id
+                AND t.vehicle_id = :vehicle_id
+                AND ((rtm.trip_rate_route_id = t.route_id)
+                OR (fm.payload_wt BETWEEN rtm.payload_capacity_min AND rtm.payload_capacity_max))
+            AND rtm.is_active = 'TRUE'
             """.format(schema=HYPERDRIVE_SCHEMA))
 
             rate_id_check_params = {
                 'vehicle_id': vehicle_id,
                 'trip_id': trip_id,
+                'route_id': route_id,
+                'contract_id': contract_id
             }
 
             rate_df = pd.read_sql(rate_id_check_sql, con=connection, params=rate_id_check_params)
@@ -965,6 +964,8 @@ def assign_vehicle(event, token_data=None, _allowed_locations=None):
                     vehicle_id = :vehicle_id,
                     trip_status = 'Assigned',
                     rate_id = :rate_id,
+                    vendor_id = :vendor_id,
+                    contract_id = :contract_id,
                     updated_by = :user_id,
                     updated_at = NOW()
                 WHERE trip_id = :trip_id
@@ -975,6 +976,8 @@ def assign_vehicle(event, token_data=None, _allowed_locations=None):
                 'trip_id': trip_id,
                 'vehicle_id': vehicle_id,
                 'rate_id': rate_id,
+                'vendor_id': vendor_id,
+                'contract_id': contract_id,
                 'user_id': user_id
             }
             
