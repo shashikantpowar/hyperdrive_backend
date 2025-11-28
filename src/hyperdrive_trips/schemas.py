@@ -428,7 +428,10 @@ DOC_GENERATION={
     },
     "docType": {
       "type": "string"
-    }
+    },
+    "mode": {
+      "type": "string"
+    }    
   },
   "required": [ "bolNo", "docType"]
 }

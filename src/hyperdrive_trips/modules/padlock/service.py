@@ -80,7 +80,9 @@ class PadlockProcess():
         """)
         row = self.session.execute(update_q,{"f": padlock_id.get("id"), "t": trip_id,"u": str(self.user_id)}).mappings().fetchone()
         self.session.commit()
-        return dict(row) if row else None
+        result = {snack_to_camel_case(k): v for k, v in dict(row).items()} if row else {}
+        return result    
+
 
     def _get_store_latlng(self, store_id):
         q = text(f"""
@@ -139,7 +141,9 @@ class PadlockProcess():
 
         # if distance_m > 5000:
         #     raise Exception(f"Location too far: {int(distance_m)} metres")
-        return {"tripId": trip_id, "padlockId": trip.get("device_id"), "plOpen": True}
+        row = {"trip_id": trip_id, "padlock_id": trip.get("device_id"), "pl_open": True}
+        result = {snack_to_camel_case(k): v for k, v in dict(row).items()} if row else {}
+        return result    
 
     def update(self, payload):
         trip_id = payload.get("trip_id")
@@ -173,9 +177,13 @@ class PadlockProcess():
             SET loc_arr_act = NOW(), pl_open = :s,
             updated_by = :u, updated_at = NOW()
             WHERE trip_id = :t AND is_active = TRUE and loc = :l
-            RETURNING trip_id, {trip.get("padlock_id")} as padlock_id, pl_open, loc_arr_act::varchar, updated_at::varchar;
+            RETURNING trip_id as tripId, {trip.get("padlock_id")} as padlockId, pl_open as plOpen, loc_arr_act::varchar as locArrAct, updated_at::varchar as updatedAt;
         """)
         row = self.session.execute(update_q,{"t": trip_id,"l": store_id, "u": str(self.user_id), "s": status}).mappings().fetchone()
         self.session.commit()
-        return dict(row) if row else None
+
+        result = {snack_to_camel_case(k): v for k, v in dict(row).items()} if row else {}
+        return result
+
+
 

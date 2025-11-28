@@ -11,7 +11,7 @@ from utils.http_response import *
 from utils.constants import TRIP_VIEW, TRIP_WRITE, SUCCESS
 from auth import require_scope, require_scope_for_any_location, is_user_authorized_for_trip
 from math import radians, sin, cos, sqrt, atan2
-
+from utils.funcs import snack_to_camel_case
 
 class BreakdownProcess():
     
@@ -94,7 +94,10 @@ class BreakdownProcess():
         """)
         row = self.session.execute(update_q,{"f": fleet_id, "t": trip_id,"u": str(self.user_id)}).mappings().fetchone()
         self.session.commit()
-        return dict(row) if row else None
+
+        result = {snack_to_camel_case(k): v for k, v in dict(row).items()} if row else {}
+
+        return result
 
     def remove(self, trip_id, contract_id):
 
@@ -125,5 +128,7 @@ class BreakdownProcess():
         """)
         self.session.execute(update_q,{"t": trip_id, "u": str(self.user_id)})
         self.session.commit()
-        return {"trip_id": trip_id,"removed": True,"previous_breakdown_vehicle": trip.get("breakdown_vehicle_id")}
+        row = {"trip_id": trip_id,"removed": True,"previous_breakdown_vehicle": trip.get("breakdown_vehicle_id")}
+        result = {snack_to_camel_case(k): v for k, v in dict(row).items()} if row else {}
 
+        return result
