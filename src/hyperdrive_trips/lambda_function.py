@@ -227,7 +227,8 @@ def main(event, context=None):
             query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
             params = {
             "bolNo": int(query_params.get("bolNo")),
-            "docType": query_params.get("docType")
+            "docType": query_params.get("docType"),
+            "mode": query_params.get("mode")
             }
             validate(event=params, schema=schemas.DOC_GENERATION)
             if params.get("docType") == "invoice":
@@ -235,7 +236,10 @@ def main(event, context=None):
             elif params.get("docType") == "challan":
                 return delivery_challan.generate_challan(event)
             elif params.get("docType") == "ewaybill":
-                return eway_bill.generate_ewaybill(event)
+                if params.get("mode", "self") == "manual":
+                    return eway_bill.generate_manual_ewaybill(event)
+                else:
+                    return eway_bill.generate_ewaybill(event)
 
         if raw_path == '/v1/trips/wms_trips':
             query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
@@ -321,6 +325,7 @@ def main(event, context=None):
             payload = {camel_to_snake_case(k): v for k, v in json_body.items()}            
             response = update_padlock_status(event=payload, token_data=token_data)
             return to_proxy_response(response)
+        
         else:
             return error_response(status_code=404, details="Endpoint not found", error="Failed")
 
@@ -336,3 +341,7 @@ def main(event, context=None):
         logger.exception("Unhandled exception")
         return error_response(status_code=400, details=str(e), error="Failed")
     
+
+# a = eway_bill.generate_manual_ewaybill({"queryStringParameters":{'bolNo': 2001279249}})
+# print(a)
+
