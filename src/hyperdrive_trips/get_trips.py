@@ -536,7 +536,7 @@ def mark_non_ops_route(event, token_data=None, _allowed_locations=None):
 
         trip_id = payload.get('tripId')
         sequence_order = payload.get('sequenceOrder')
-        store_id = payload.get('storeId')
+        stop_code = payload.get('stopCode')
         reason = payload.get('nonopsReason')
         details = payload.get('nonopsDetails', '')
         is_active = payload.get('isActive')
@@ -545,7 +545,7 @@ def mark_non_ops_route(event, token_data=None, _allowed_locations=None):
         required_fields = {
             'tripId': trip_id,
             'sequenceOrder': sequence_order,
-            'storeId': store_id,
+            'stopCode': stop_code,
             'nonopsReason': reason,
             'isActive': is_active
         }
@@ -641,24 +641,24 @@ def mark_non_ops_route(event, token_data=None, _allowed_locations=None):
                 prev_nonops_distance_sql = text("""
                     SELECT CAST(distance_google AS NUMERIC)
                     FROM {schema}.distance_matrix
-                    WHERE from_loc = :prev_stop AND to_loc = :store_id
+                    WHERE from_loc = :prev_stop AND to_loc = :stop_code
                 """.format(schema=HYPERDRIVE_SCHEMA))
 
                 prev_nonops_result = connection.execute(
                     prev_nonops_distance_sql, 
-                    {'prev_stop': prev_stop, 'store_id': store_id}
+                    {'prev_stop': prev_stop, 'stop_code': stop_code}
                 ).fetchone()
                 
                 # Fetch distance from nonops stop to next
                 next_nonops_distance_sql = text("""
                     SELECT CAST(distance_google AS NUMERIC)
                     FROM {schema}.distance_matrix
-                    WHERE from_loc = :store_id AND to_loc = :next_stop
+                    WHERE from_loc = :stop_code AND to_loc = :next_stop
                 """.format(schema=HYPERDRIVE_SCHEMA))
 
                 next_nonops_result = connection.execute(
                     next_nonops_distance_sql, 
-                    {'store_id': store_id, 'next_stop': next_stop}
+                    {'stop_code': stop_code, 'next_stop': next_stop}
                 ).fetchone()
                 
                 # Fetch distance from prev to next (direct)
@@ -688,7 +688,7 @@ def mark_non_ops_route(event, token_data=None, _allowed_locations=None):
                 # Validate all distances are available
                 if not prev_nonops_result or not next_nonops_result or not prev_next_result or not trip_distance_result:
                     logger.warning(
-                        f"Missing distance data for trip {trip_id}, store {store_id}. "
+                        f"Missing distance data for trip {trip_id}, store {stop_code}. "
                         "Skipping distance calculation."
                     )
                 else:
@@ -747,13 +747,13 @@ def mark_non_ops_route(event, token_data=None, _allowed_locations=None):
                     updated_by = :user_id,
                     updated_at = NOW()
                 WHERE trip_id = :trip_id 
-                  AND loc = :store_id 
+                  AND loc = :stop_code 
                   AND sequence_order = :sequence_order
             """.format(schema=HYPERDRIVE_SCHEMA))
 
             track_params = {
                 'trip_id': trip_id,
-                'store_id': store_id,
+                'stop_code': stop_code,
                 'sequence_order': sequence_order,
                 'reason': reason,
                 'details': details,
@@ -767,17 +767,17 @@ def mark_non_ops_route(event, token_data=None, _allowed_locations=None):
                 return error_response(
                     error="Failed",
                     status_code=404,
-                    details=f"No matching active trip track found for trip {trip_id}, store {store_id}, sequence {sequence_order}."
+                    details=f"No matching active trip track found for trip {trip_id}, store {stop_code}, sequence {sequence_order}."
                 )
 
             logger.info(
-                f"Successfully marked non-ops for trip {trip_id}, store {store_id}, "
+                f"Successfully marked non-ops for trip {trip_id}, store {stop_code}, "
                 f"sequence {sequence_order} by user {user_id}"
             )
 
             response_result = {
                 "tripId": trip_id,
-                "storeId": store_id,
+                "stopCode": stop_code,
                 "sequenceOrder": sequence_order,
                 "reason": reason,
                 "details": details,
