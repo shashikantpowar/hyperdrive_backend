@@ -926,7 +926,7 @@ def assign_vehicle(event, token_data=None, _allowed_locations=None):
             FROM
                 {schema}.trip
             WHERE trip_id = :trip_id
-            """).format(schema=HYPERDRIVE_SCHEMA)
+            """.format(schema=HYPERDRIVE_SCHEMA))
 
             route_df = pd.read_sql(route_id_sql, con=connection, params={'trip_id': trip_id})
             route_id = int(route_df.iloc[0]['route_id'])
