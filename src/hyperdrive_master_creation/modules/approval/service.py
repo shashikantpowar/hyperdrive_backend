@@ -464,7 +464,7 @@ class ApprovalService:
         if status.lower() == "approved":
             try:
                 self.apply_diff(row)
-                # ✅ For CREATE approvals: mark master record as approved
+
                 if row["action_type"].lower() == "create":
                     entity_type = row["entity_type"]
                     entity_id = row["entity_id"]
@@ -512,6 +512,15 @@ class ApprovalService:
                     WHERE id = :id
                 """)
                 self.c.execute(upd, {"id": approval_id, "remarks": remarks, "approver_id": approver_id})
+
+                if row["entity_type"] == "trip" and row["action_type"].lower() == "update":
+                    update_trip_sql = text(f"""
+                        UPDATE {secrets.SCHEMA}.trip
+                        SET approver_id = :approver_id, manual_rev_km_approval = :a, manual_rev_km_approved_at = NOW()
+                        WHERE {entity_type}_id = :eid
+                    """)    
+                    self.c.execute(update_trip_sql, {"eid": row["entity_id"], "approver_id": approver_id,"a": 'Approved' })                
+
                 self.c.commit()
                 return {
                     "status": "approved",
@@ -530,10 +539,19 @@ class ApprovalService:
                 UPDATE {secrets.SCHEMA}.approval_queue
                 SET status = 'rejected',
                     remarks = :remarks,
-                    updated_at = NOW()
+                    updated_at = NOW(),
+                    approver_id = :approver_id
                 WHERE id = :id
             """)
-            self.c.execute(upd, {"id": approval_id, "remarks": remarks})
+            self.c.execute(upd, {"id": approval_id, "remarks": remarks,"approver_id": approver_id})
+
+            if row["entity_type"] == "trip" and row["action_type"].lower() == "update":
+                update_trip_sql = text(f"""
+                    UPDATE {secrets.SCHEMA}.trip
+                    SET approver_id = :approver_id, manual_rev_km_approval = :a, manual_rev_km_approved_at = NOW()
+                    WHERE {entity_type}_id = :eid
+                """)    
+                self.c.execute(update_trip_sql, {"eid": row["entity_id"], "approver_id": approver_id, "a": 'Rejected' })                
             self.c.commit()
             return {
                 "status": "rejected",
