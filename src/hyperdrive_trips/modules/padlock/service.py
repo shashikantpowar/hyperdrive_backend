@@ -24,13 +24,13 @@ class PadlockProcess():
     def _get_trip(self, trip_id):
         q = text(f"""
             SELECT trip_id, vehicle_id, breakdown_vehicle_id, 
-                 t.is_active, trip_status, pm.device_id, t.padlock_id, 
+                 t.is_active, trip_status, pm.device_id, t.padlock_id,  pm.device_id,
                  ARRAY_AGG(ssm.loc ORDER BY ssm.sequence_order) as routes
             FROM {HYPERDRIVE_SCHEMA}.trip t
             INNER JOIN {HYPERDRIVE_SCHEMA}.store_sequence_mast ssm on ssm.route_id = t.route_id
             LEFT JOIN {HYPERDRIVE_SCHEMA}.padlock_mast pm on pm.id = t.padlock_id
             WHERE trip_id = :t
-            GROUP BY 1,2,3,4,5,6,7
+            GROUP BY 1,2,3,4,5,6,7, 8
         """)
         print("🐍 File: breakdown/service.py | Line: 28 | _get_trip ~ q",q)
         return self.session.execute(q, {"t": trip_id}).mappings().fetchone()
@@ -137,9 +137,9 @@ class PadlockProcess():
                 
         distance_m = self.haversine(float(lat), float(lng), store.get("latitude"), store.get("longitude")) * 1000
 
-        if distance_m > 5000:
-            raise Exception(f"Location too far: {int(distance_m)} metres")
-        return {"tripId": trip_id, "padlock_id": trip.get("padlock_id"), "plOpen": True}
+        # if distance_m > 5000:
+        #     raise Exception(f"Location too far: {int(distance_m)} metres")
+        return {"tripId": trip_id, "padlockId": trip.get("device_id"), "plOpen": True}
 
     def update(self, payload):
         trip_id = payload.get("trip_id")
