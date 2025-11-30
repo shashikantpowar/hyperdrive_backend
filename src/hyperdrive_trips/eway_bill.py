@@ -1,10 +1,7 @@
 import json
 import pandas as pd
 import boto3
-import logging
-import boto3
 import json 
-import pandas as pd
 import logging
 from config import *
 from sqlalchemy import text
@@ -12,6 +9,9 @@ from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from utils.funcs import *
 from utils.http_response import *
+import io
+import json
+
 
 # Setup logger
 logger = logging.getLogger(__name__)
@@ -439,3 +439,216 @@ def generate_bulk_ewaybills(event, token_data=None):
             status_code=500, 
             details=f"Failed to process bulk e-way bills: {str(e)}"
         )
+    
+
+def generate_excel(json_data):
+
+    try:
+        s3 = boto3.client("s3")
+        BUCKET_NAME = "more-hyperdrive"
+
+        df = pd.DataFrame(json_data)
+        excel_stream = io.BytesIO()
+        df.to_excel(excel_stream, index=False)
+        excel_stream.seek(0)
+
+        file_name = f"exports/data_{datetime.utcnow().timestamp()}.xlsx"
+
+        s3.put_object(
+            Bucket=BUCKET_NAME,
+            Key=file_name,
+            Body=excel_stream.getvalue(),
+            ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        )
+
+        # Generate a presigned URL valid for 1 hour
+        url = s3.generate_presigned_url(
+            ClientMethod="get_object",
+            Params={"Bucket": BUCKET_NAME, "Key": file_name},
+            ExpiresIn=3600
+        )
+        return url
+    except Exception as error:
+        print("🐍 File: hyperdrive_trips/eway_bill.py | Line: 471 | generate_excel ~ error",error)
+        return None
+    
+
+    # return stream 
+
+
+def generate_manual_ewaybill(event):
+    print("🐍 File: hyperdrive_trips/eway_bill.py | Line: 445 | undefined ~ event",event.get('params'))
+
+    query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
+    print("🐍 File: hyperdrive_trips/eway_bill.py | Line: 448 | generate_manual_ewaybill ~ query_params",query_params)
+    bol_no = query_params.get('bolNo')
+    print("🐍 File: hyperdrive_trips/eway_bill.py | Line: 449 | generate_manual_ewaybill ~ bol_no",bol_no)
+
+    with postgres_c.begin() as connection:
+        rms_query = f"""select shipment,bol_no,ship_date,to_loc,from_loc, item,unit_cost,expected_qty from tran.shipment where bol_no = '{bol_no}' and expected_qty <> '0'"""
+        print("🐍 File: hyperdrive_trips/eway_bill.py | Line: 452 | generate_manual_ewaybill ~ rms_query",rms_query)
+        df = pd.read_sql_query(rms_query,con=connection)
+        print("🐍 File: hyperdrive_trips/eway_bill.py | Line: 454 | generate_manual_ewaybill ~ df",df)
+        df.columns = df.columns.str.upper()
+        df.rename(columns = {'EXPECTED_QTY':'QTY_EXPECTED'}, inplace = True)    
+
+        seller_loc = df['FROM_LOC'][0]
+        buyer_loc = df['TO_LOC'][0]
+
+        df['FROM_LOC'] = seller_loc
+        df['TO_LOC'] = buyer_loc
+
+        seller_details = f"""select gstin as seller_gstin,gst_region as seller_gst_region,bill_addr as seller_bill_addr ,bill_city as seller_bill_city ,bill_pincode as seller_bill_pincode,loc as FROM_LOC,gst_region_desc,ship_state,taxpayer_type from master.loc where loc = '{seller_loc}' """
+        buyer_details = f"""select gstin,gst_region,bill_addr,bill_city,bill_pincode, loc as TO_LOC,gst_region_desc,ship_state,taxpayer_type from master.loc where loc = '{buyer_loc}' """
+        seller_df = pd.read_sql_query(seller_details,con=connection)
+        buyer_df = pd.read_sql_query(buyer_details,con=connection)
+        state_details=f"""select * from fms_prod.state"""
+        state_df=pd.read_sql_query(state_details,con=connection)
+        seller_df1= pd.merge(seller_df, state_df, left_on="ship_state",right_on="state")
+        buyer_df1=pd.merge(buyer_df,state_df,left_on="ship_state",right_on="state")
+        seller_state = seller_df1['description'][0].upper()
+        buyer_state = buyer_df1['description'][0].upper()
+
+        if seller_state == buyer_state:
+            subtype = "Others"
+            doc_type = "Delivery Challan"
+        else:
+            subtype = "Supply"
+            doc_type = "Invoice"
+            
+
+        seller_df.rename(columns = {'from_loc':'FROM_LOC'}, inplace = True)
+        buyer_df.rename(columns = {'to_loc':'TO_LOC'}, inplace = True)
+
+        df2 = pd.merge(df,seller_df, how='left',on='FROM_LOC')
+        df3 = pd.merge(df2,buyer_df, how='left',on='TO_LOC')
+        datetime_object = datetime.date(df['SHIP_DATE'][0])
+        df3['Typ'] = "INV"
+        df3['SupTyp'] = "B2B"
+        df3["LglNm"] = "More Retail Private Limited"
+        df3["BUYER_POS"] = df3["gstin"][0][:2]
+        df3["Dt"] = datetime.date(df3['SHIP_DATE'][0])
+        df3["Seller_LglNm"] = "More Retail Private Limited"
+        df3["Buyer_LglNm"] = "More Retail Private Limited"
+
+        item_str = str(tuple(str(i) for i in df3.ITEM.unique())).replace(',)',')')
+
+        item_query = f"""select hsn as HSN , tax_cat as TAX_CAT ,uom as UOM ,item as ITEM from master.item where item in {item_str}"""    
+        item_df = pd.read_sql_query(item_query,con=connection)
+        item_cat_str=str(tuple(str(i) for i in item_df.tax_cat.unique())).replace(',)',')')
+        item_hsn_str=str(tuple(str(i) for i in item_df.hsn.unique())).replace(',)',')')
+
+        tax_item_query = f"""select igst AS IGST,
+                                        cgst AS CGST,
+                                        sgst  AS SGST ,cess as CESS ,vat as VAT ,ad_valorem as ADVLRM_AMOUNT,hsn as HSN,tax_cat as TAX_CAT 
+                                        from master.gst 
+                                        where tax_cat in {item_cat_str} and hsn in {item_hsn_str} and from_taxpayer_type = '{seller_df['taxpayer_type'][0]}'  and to_taxpayer_type= '{buyer_df['taxpayer_type'][0]}'"""
+
+
+        tax_df = pd.read_sql_query(tax_item_query,con=connection) # tax_df
+        tax_df = tax_df.fillna(0)
+        if seller_df['seller_gst_region'][0]  == buyer_df['gst_region'][0] : 
+            tax_df[['cgst', 'sgst', 'igst', 'cess', 'vat', 'ad_valorem']] = 0
+        if seller_df['seller_gst_region'][0]  != buyer_df['gst_region'][0] : 
+            tax_df[['cgst', 'sgst']] = 0
+
+        item_tax_df = pd.merge(item_df, tax_df, how="left", on=["hsn","tax_cat"]) 
+        item_tax_df = item_tax_df.fillna(0)
+        item_tax_df.columns = item_tax_df.columns.str.upper()
+        
+        final_df = pd.merge(df3,item_tax_df,how="left",on = 'ITEM')  # final_df
+        final_df.columns = final_df.columns.str.upper()
+        
+        final_df = final_df.assign(GST_RATE = lambda x: (x['SGST']+x['CGST']+x['IGST']))
+        final_df = final_df.assign(TOTAL_AMNT = lambda x: (x['UNIT_COST'] * x['QTY_EXPECTED']))
+        final_df = final_df.assign(SGST_AMNT = lambda x: ((x['SGST']/100)*x['TOTAL_AMNT']))
+        final_df = final_df.assign(CGST_AMNT = lambda x: ((x['CGST']/100)*x['TOTAL_AMNT']))
+        final_df = final_df.assign(IGST_AMNT = lambda x: ((x['IGST']/100)*x['TOTAL_AMNT']))
+        final_df = final_df.assign(CESS_AMNT = lambda x: ((x['CESS']/100)*x['TOTAL_AMNT']))
+        final_df = final_df.assign(ADVLRM_AMOUNT = lambda x: (x['ADVLRM_AMOUNT'] * x['QTY_EXPECTED']))
+
+        final_df['HSN_CODE']=final_df['HSN'].apply(lambda x: str(x).zfill(8))
+        # final_df['HSN_CODE'] = final_df['HSN_CODE'].str[:4]
+        final_df['HSN_CODE'] = final_df['HSN_CODE']
+
+        final_df = final_df.assign(ADVLRM_RATE = lambda x : (x['ADVLRM_AMOUNT']/x['TOTAL_AMNT'])*100)
+        final_df['TAX_RATE'] = final_df.apply(lambda x : rt_function(x['SGST'],x['CGST'],x['IGST'],x['CESS'],x['ADVLRM_RATE']), axis=1)
+
+        final_df.loc[final_df['UOM'] == "Kg", "UOM"] = "KILOGRAMS"
+        final_df.loc[final_df['UOM'] == "KG", "UOM"] = "KILOGRAMS"
+        final_df.loc[final_df['UOM'] == "EA", "UOM"] = "NUMBERS"
+        #final_df.to_csv('befor_1710.csv',index=False)
+        final_df = final_df.groupby(['HSN_CODE','BOL_NO','SHIP_DATE','SELLER_LGLNM','SELLER_GSTIN','SELLER_BILL_ADDR','SELLER_BILL_CITY','SELLER_BILL_PINCODE','BUYER_LGLNM','GSTIN','BILL_ADDR','BILL_CITY','BILL_PINCODE','TYP','SUPTYP','BUYER_POS','UOM','TAX_RATE','CESS','GST_RATE']).agg({'QTY_EXPECTED':'sum','TOTAL_AMNT':'sum','UNIT_COST':'sum','CESS_AMNT':'sum','SGST_AMNT':'sum','CGST_AMNT':'sum','IGST_AMNT':'sum','ADVLRM_AMOUNT':'sum'}).reset_index()
+
+        final_df['AssessibleValue'] = final_df['TOTAL_AMNT']
+    
+        final_df = final_df.assign(UNIT_PRICE = lambda x: (x['TOTAL_AMNT']/x['QTY_EXPECTED']))
+        final_df = final_df.assign(TOTAL_ITEM_VALUE = lambda x: ((x['TOTAL_AMNT'])+(((x['GST_RATE'])/100)*x['TOTAL_AMNT'])+x['ADVLRM_AMOUNT']+x['CESS_AMNT']))
+        final_df['FINAL_INVOICE_VALUE'] =  final_df['TOTAL_ITEM_VALUE'].sum()
+        final_df['TOTAL_ASSESSABLE_VALUE'] =  final_df['TOTAL_AMNT'].sum()
+        final_df['TOTAL_CESS_VALUE'] =  final_df['CESS_AMNT'].sum()
+        final_df['StateCesAmt'] = 0
+        final_item_df= final_df[['HSN_CODE','QTY_EXPECTED','UOM','UNIT_PRICE','TOTAL_AMNT','AssessibleValue','TAX_RATE','CESS','CESS_AMNT','ADVLRM_AMOUNT','StateCesAmt','TOTAL_ITEM_VALUE','SGST_AMNT','IGST_AMNT','CGST_AMNT']]
+
+        final_item_df.rename(columns = {'QTY_EXPECTED':'QTY',
+        'UOM':'UNITS','UNIT_PRICE':'UnitPrice','AssessibleValue':'ASSESSABLE_VALUE','CesRt':'CESS','CESS_AMNT':'CESS_AMOUNT','SGST_AMNT':'SGST_AMOUNT',
+        'CGST_AMNT':'CGST_AMOUNT','IGST_AMNT':'IGST_AMOUNT'}, inplace = True)
+
+        final_item_df["tmode"] = "Road"
+        final_item_df["tdistance"] = 0
+        final_item_df["ttin"] = ''
+        # final_item_df["tname"] = tName
+        final_item_df["tinum"] = bol_no
+        final_item_df["tdate"] = datetime.now().strftime("%d/%m/%Y")
+        final_item_df["product_name"] = "Test"
+        final_item_df["desc"] = "desc"
+        final_item_df["FROM_OTHERPARTYNAME"] = "More Retail Private Limited"
+        final_item_df["TO_OTHERPARTYNAME"] = "More Retail Private Limited"
+        final_item_df["SUPPLY_TYPE"] = "Outward"
+        final_item_df["SUB_TYPE"] = subtype
+        final_item_df["DOC_TYPE"] = doc_type
+        final_item_df["DOC_NO"] = bol_no
+        final_item_df["DOC_DATE"] = datetime_object.strftime('%d/%m/%Y')
+        final_item_df["TRANSACTION_TYPE"]="Regular"
+        final_item_df["TOTAL_INVOICE_VALUE"] =  round(final_df['FINAL_INVOICE_VALUE'][0], 2)
+        final_item_df["vname"] = "More Retail Private Limited"
+        final_item_df["FROM_ADDRESS1"] = final_df['SELLER_BILL_ADDR'][0]
+        final_item_df["FROM_ADDRESS2"] = ""
+        final_item_df["FROM_PLACE"] = final_df['SELLER_BILL_CITY'][0]
+        final_item_df["FROM_PIN_CODE"] = final_df['SELLER_BILL_PINCODE'][0]
+        final_item_df["FROM_STATE"] = seller_state
+        final_item_df["DISPATCH_STATE"]=seller_state
+        final_item_df["FROM_GSTIN"] = seller_df['seller_gstin'][0]
+        final_item_df["cname"] = "More Retail Private Limited"
+        final_item_df["TO_GSTIN"] = buyer_df['gstin'][0]
+        final_item_df["TO_ADDRESS1"] = buyer_df['bill_addr'][0][:99]
+        final_item_df["TO_ADDRESS2"] = ""
+        final_item_df["TO_PLACE"] = buyer_df['bill_city'][0]
+        final_item_df["TO_PIN_CODE"] = buyer_df['bill_pincode'][0]
+        final_item_df["TO_STATE"] = buyer_state
+        final_item_df["SHIP_TO_STATE"]=buyer_state
+        final_item_df["EINVOICE_APPLICABILITY"]="Not Applicable"
+        final_item_df["EINVOICE_GENERATED"]="Not Applicable"
+        final_item_df["IRN"]="Not Applicable"
+        final_item_df["EWAY_BILL_GENERATION_SOURCE"]="NIC Portal"
+        final_item_df=final_item_df.round(2)
+        ItemList = final_item_df.to_dict('records')
+        resultList = ItemList
+        if len(resultList):
+            for data in resultList:
+                data['PRODUCT']="null"
+                data['DESCRIPTION']="null"
+                data["FROM_ADDRESS1"] = data['FROM_ADDRESS1'].replace("&","").replace("$","").replace("#","").replace("à",'a').replace(":","").replace("'","").replace("?","").replace("+","").replace("=","").replace("{","").replace("[","").replace(" "" ","").replace("–","") if 'FROM_ADDRESS1' in resultList[0] else ""
+                data["FROM_ADDRESS2"] = data['FROM_ADDRESS2'].replace("&","").replace("$","").replace("#","").replace("à",'a').replace(":","").replace("'","").replace("?","").replace("+","").replace("=","").replace("{","").replace("[","").replace(" "" ","").replace("–","") if 'FROM_ADDRESS2' in resultList[0] else ""
+                data["TO_ADDRESS1"] = data['TO_ADDRESS1'].replace("&","").replace("$","").replace("#","").replace("à",'a').replace(":","").replace("'","").replace("?","").replace("+","").replace("=","").replace("{","").replace("[","").replace(" "" ","").replace("–","") if 'TO_ADDRESS1' in resultList[0] else ""
+                data["TO_ADDRESS2"] = data['TO_ADDRESS2'].replace("&","").replace("$","").replace("#","").replace("à",'a').replace(":","").replace("'","").replace("?","").replace("+","").replace("=","").replace("{","").replace("[","").replace(" "" ","").replace("–","") if 'TO_ADDRESS2' in resultList[0] else ""
+        if resultList:
+            url = generate_excel(resultList)
+            if url:
+                res = success_response(msg="Updated successfully",result={"url":url})
+            else:                
+                res = error_response("E-way bill generation failed.", 500)
+        else:
+            res = error_response("E-way bill generation failed.", 500)
+        
+        return to_proxy_response(res)
