@@ -966,23 +966,46 @@ def assign_vehicle(event, token_data=None, _allowed_locations=None):
 
             # 3. Fetch the rate_id
             rate_id_check_sql = text("""
-            SELECT
-                rtm.rate_id
-            FROM
-                {schema}.trip t
-                LEFT JOIN {schema}.contract_mast cm ON cm.contract_id = t.contract_id
-                LEFT JOIN  {schema}.route_mast rm ON rm.route_id = t.route_id
-                LEFT JOIN {schema}.fleet_mast fm ON fm.fleet_id = t.vehicle_id
-                LEFT JOIN {schema}.rate_mast rtm ON rtm.rate_id = t.rate_id
-            WHERE
-                trip_id = :trip_id
-                AND t.route_id = :route_id
-                -- AND t.contract_id = :contract_id
-                -- AND t.vehicle_id = :vehicle_id
-                -- AND ((rtm.trip_rate_route_id = t.route_id)
-                -- OR (fm.payload_wt BETWEEN rtm.payload_capacity_min AND rtm.payload_capacity_max))
-            AND rtm.is_active = 'TRUE'
+                SELECT 
+                    rtm.rate_id
+                FROM
+                    {schema}.trip ft
+                    JOIN {schema}.route_mast rm ON rm.route_id = ft.route_id
+                    LEFT JOIN {schema}.contract_mast cm ON rm.contract_id = cm.contract_id
+                    LEFT JOIN {schema}.fleet_mast fm ON fm.vendor_id = cm.vendor_id
+                    LEFT JOIN {schema}.rate_mast rtm ON cm.contract_id = rtm.contract_id
+                    AND fm.payload_wt BETWEEN rtm.payload_capacity_min AND rtm.payload_capacity_max
+                    AND CURRENT_DATE BETWEEN rtm.effective_from AND rtm.effective_to
+                WHERE
+                    fm.fleet_id = :vehicle_id
+                    AND ft.trip_id = :trip_id
+                    AND rm.freight_method <> 'MGPKM'
+                UNION ALL
+                SELECT rate_id 
+                FROM 
+                    {schema}.rate_mast 
+                WHERE (pri_fleet_id = :vehicle_id OR sec_fleet_id = :vehicle_id)
+                AND CURRENT_DATE BETWEEN effective_from AND effective_to;
             """.format(schema=HYPERDRIVE_SCHEMA))
+            
+            # rate_id_check_sql = text("""
+            # SELECT
+            #     rtm.rate_id
+            # FROM
+            #     {schema}.trip t
+            #     LEFT JOIN {schema}.contract_mast cm ON cm.contract_id = t.contract_id
+            #     LEFT JOIN  {schema}.route_mast rm ON rm.route_id = t.route_id
+            #     LEFT JOIN {schema}.fleet_mast fm ON fm.fleet_id = t.vehicle_id
+            #     LEFT JOIN {schema}.rate_mast rtm ON rtm.rate_id = t.rate_id
+            # WHERE
+            #     trip_id = :trip_id
+            #     AND t.route_id = :route_id
+            #     -- AND t.contract_id = :contract_id
+            #     -- AND t.vehicle_id = :vehicle_id
+            #     -- AND ((rtm.trip_rate_route_id = t.route_id)
+            #     -- OR (fm.payload_wt BETWEEN rtm.payload_capacity_min AND rtm.payload_capacity_max))
+            # AND rtm.is_active = 'TRUE'
+            # """.format(schema=HYPERDRIVE_SCHEMA))
 
             rate_id_check_params = {
                 'vehicle_id': vehicle_id,
@@ -994,24 +1017,23 @@ def assign_vehicle(event, token_data=None, _allowed_locations=None):
 
             rate_df = pd.read_sql(rate_id_check_sql, con=connection, params=rate_id_check_params)
             
-            # if rate_df.empty or pd.isna(rate_df.iloc[0]['rate_id']):
-            #     return error_response(
-            #         error="Failed",
-            #         status_code=409,
-            #         details=f"No valid rate configuration found for vehicle {vehicle_id} and trip {trip_id}. Please verify contract and rate master data."
-            #     )
+            if rate_df.empty or pd.isna(rate_df.iloc[0]['rate_id']):
+                return error_response(
+                    error="Failed",
+                    status_code=409,
+                    details=f"No valid rate configuration found for vehicle {vehicle_id} and trip {trip_id}. Please verify contract and rate master data."
+                )
             
-            # rate_id = int(rate_df.iloc[0]['rate_id'])
+            rate_id = int(rate_df.iloc[0]['rate_id'])
 
             # 4. Update the trip record
-            # -- rate_id = :rate_id,
-            # -- vendor_id = :vendor_id,
-
             update_sql = text("""
                 UPDATE {schema}.trip
                 SET 
                     vehicle_id = :vehicle_id,
                     trip_status = 'Assigned',
+                    rate_id = :rate_id,
+                    vendor_id = :vendor_id,
                     contract_id = :contract_id,
                     updated_by = :user_id,
                     updated_at = NOW()
@@ -1022,7 +1044,7 @@ def assign_vehicle(event, token_data=None, _allowed_locations=None):
             update_params = {
                 'trip_id': trip_id,
                 'vehicle_id': vehicle_id,
-                # 'rate_id': rate_id,
+                'rate_id': rate_id,
                 'vendor_id': vendor_id,
                 'contract_id': contract_id,
                 'user_id': user_id
@@ -1037,11 +1059,8 @@ def assign_vehicle(event, token_data=None, _allowed_locations=None):
                     details=f"Failed to update trip {trip_id}. Trip may have been modified by another process."
                 )
 
-            # logger.info(
-            #     f"Successfully assigned vehicle {vehicle_id} (rate_id: {rate_id}) to trip {trip_id} by user {user_id}"
-            # )
             logger.info(
-                f"Successfully assigned vehicle {vehicle_id}) to trip {trip_id} by user {user_id}"
+                f"Successfully assigned vehicle {vehicle_id} (rate_id: {rate_id}) to trip {trip_id} by user {user_id}"
             )
 
         return to_proxy_response({
@@ -1050,7 +1069,7 @@ def assign_vehicle(event, token_data=None, _allowed_locations=None):
             "result": {
                 "tripId": trip_id,
                 "vehicleId": vehicle_id,
-                # "rateId": rate_id,
+                "rateId": rate_id,
                 "tripStatus": "Assigned",
                 "updatedBy": user_id
             }
