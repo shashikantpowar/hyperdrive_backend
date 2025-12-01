@@ -44,7 +44,7 @@ PRE_SIGNED_URL_POST={
   "properties": {
     "photo_type": {
       "type": "string",
-      "enum": ["preload", "postload", "padlock"]
+      "enum": ["preload", "postload", "padlock", "proposedDistance"]
     },
     "trip_id": {
       "type": "number"
@@ -202,7 +202,7 @@ UPDATE_S3_KEY={
     },
     "photoType": {
       "type": "string",
-      "enum": ["preload", "postload", "padlock"]
+      "enum": ["preload", "postload", "padlock", "proposedDistance"]
     }
   },
   "required": [ "tripId", "s3Key", "photoType"]
@@ -539,7 +539,7 @@ DELETE_TRIP_IMAGE={
     },
     "photoType": {
       "type": "string",
-      "enum": ["preload", "postload", "padlock"]
+      "enum": ["preload", "postload", "padlock", 'proposedDistance']
     }
   },
   "required": ["tripId", "photoType"]

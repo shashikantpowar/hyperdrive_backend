@@ -265,7 +265,7 @@ def delete_trip_image(event: dict, token_data: dict | None = None, _allowed_loca
 
         # Validate photo_type value
         photo_type = str(photo_type_param).strip()
-        valid_photo_types = ['preload', 'postload', 'padlock']
+        valid_photo_types = ['preload', 'postload', 'padlock', 'proposedDistance']
         if photo_type not in valid_photo_types:
             return error_response(
                 error="Failed",
