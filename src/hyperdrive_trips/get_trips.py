@@ -406,61 +406,65 @@ def get_trip_route(event, token_data):
             return error_response("Failed", 400, details=f"Invalid trip_id: '{trip_id_str}'. Must be a valid number.")
 
         base_sql = text(f"""
-        SELECT
-            cm.vendor_id,
-            s.sup_name AS vendor_name,
-            cm.contract_id,
-            cm.contract_details,
-            t.trip_id,
-            t.vehicle_id,
-            t.breakdown_vehicle_id,
-            t.is_active,
-            t.trip_status,
-            t.preload_s3_file_path,
-            t.postload_s3_file_path,
-            cm.freight_method,
-            rm.route_id,
-            rm.route_name,
-            sloc.loc AS source_loc_code,
-            sloc.loc_name AS source_loc_name,
-            sloc.latitude AS source_loc_latitude,
-            sloc.longitude AS source_loc_longitude,
-            cm.dc_city AS dc_name,
-            kloc.loc AS sink_loc_code,
-            kloc.loc_name AS sink_loc_name,
-            kloc.latitude AS sink_loc_latitude,
-            kloc.longitude AS sink_loc_longitude,
-            est_km,
-            frequency,
-            rm.toll_cost,
-            rm.effective_from,
-            (
-                        SELECT json_agg(jsonb_build_object(
-                            'trackId', tt.track_id,
-                            'stopCode', tt.loc,
-                            'stopName', ssml.loc_name,
-                            'sequenceOrder', tt.sequence_order,
-                            'latitude', ssml.latitude,
-                            'longitude', ssml.longitude,
-                            'status', tt.status,
-                            'isActive', tt.is_active,
-                            'nonOpsReason', tt.nonops_reason,
-                            'arrivalActual', tt.loc_arr_act,
-                            'departureActual', tt.loc_dep_act
-                        ) ORDER BY tt.sequence_order)
-                        FROM {HYPERDRIVE_SCHEMA}.trip_track tt
-                        INNER JOIN master.loc ssml ON tt.loc = ssml.loc
-                        WHERE trip_id = :trip_id)::TEXT AS stops
-        FROM
-            {HYPERDRIVE_SCHEMA}.trip t 
+            SELECT
+                cm.vendor_id,
+                s.sup_name AS vendor_name,
+                cm.contract_id,
+                cm.contract_details,
+                t.trip_id,
+                t.vehicle_id,
+                t.breakdown_vehicle_id,
+                t.is_active,
+                t.trip_status,
+                preload.image AS preload_s3_file_path,
+                postload.image AS postload_s3_file_path,
+                padlock.image AS padlock_veh_img,
+                cm.freight_method,
+                rm.route_id,
+                rm.route_name,
+                sloc.loc AS source_loc_code,
+                sloc.loc_name AS source_loc_name,
+                sloc.latitude AS source_loc_latitude,
+                sloc.longitude AS source_loc_longitude,
+                cm.dc_city AS dc_name,
+                kloc.loc AS sink_loc_code,
+                kloc.loc_name AS sink_loc_name,
+                kloc.latitude AS sink_loc_latitude,
+                kloc.longitude AS sink_loc_longitude,
+                est_km,
+                frequency,
+                rm.toll_cost,
+                rm.effective_from,
+
+                (
+                    SELECT json_agg(jsonb_build_object(
+                        'trackId', tt.track_id,
+                        'stopCode', tt.loc,
+                        'stopName', ssml.loc_name,
+                        'sequenceOrder', tt.sequence_order,
+                        'latitude', ssml.latitude,
+                        'longitude', ssml.longitude,
+                        'status', tt.status,
+                        'isActive', tt.is_active,
+                        'nonOpsReason', tt.nonops_reason,
+                        'arrivalActual', tt.loc_arr_act,
+                        'departureActual', tt.loc_dep_act
+                    ) ORDER BY tt.sequence_order)
+                    FROM {HYPERDRIVE_SCHEMA}.trip_track tt
+                    INNER JOIN master.loc ssml ON tt.loc = ssml.loc
+                    WHERE trip_id = :trip_id
+                )::TEXT AS stops
+            FROM {HYPERDRIVE_SCHEMA}.trip t
+            LEFT JOIN {HYPERDRIVE_SCHEMA}.trip_images preload  ON preload.trip_id = t.trip_id AND preload.entity_type = 'preload'
+            LEFT JOIN {HYPERDRIVE_SCHEMA}.trip_images postload ON postload.trip_id = t.trip_id AND postload.entity_type = 'postload'
+            LEFT JOIN {HYPERDRIVE_SCHEMA}.trip_images padlock ON padlock.trip_id = t.trip_id AND padlock.entity_type = 'padlock'
             LEFT JOIN {HYPERDRIVE_SCHEMA}.route_mast rm ON rm.route_id = t.route_id
             LEFT JOIN {HYPERDRIVE_SCHEMA}.contract_mast cm ON cm.contract_id = t.contract_id
             LEFT JOIN master.loc sloc ON sloc.loc = rm.source_loc 
             LEFT JOIN master.loc kloc ON kloc.loc = rm.sink_dest 
             LEFT JOIN master.supplier s ON cm.vendor_id = s.supplier
             WHERE t.trip_id = :trip_id
-        """) 
-
+        """)
         params = {'trip_id': trip_id}
         logger.info(f"Executing get_trip_route query for trip_id: {trip_id}")
 
@@ -474,6 +478,7 @@ def get_trip_route(event, token_data):
         # Get the S3 keys from the DataFrame
         preload_key = route_df['preload_s3_file_path'].iloc[0]
         postload_key = route_df['postload_s3_file_path'].iloc[0]
+        padlock_key = route_df['padlock_veh_img'].iloc[0]
         
         # Generate the URLs if the keys exist
         preload_url = ""
@@ -498,9 +503,20 @@ def get_trip_route(event, token_data):
             except botocore.exceptions.ClientError as e:
                 logger.error(f"Error generating URL for postload photo: {e}")
 
+        if padlock_key:
+            try:
+                padlock_url = s3_client.generate_presigned_url(
+                    'get_object',
+                    Params={'Bucket': S3_BUCKET, 'Key': padlock_key},
+                    ExpiresIn=3600
+                )
+            except botocore.exceptions.ClientError as e:
+                logger.error(f"Error generating URL for postload photo: {e}")
+
         # Add the URLs to the DataFrame
         route_df['preload_s3_download_url'] = preload_url
         route_df['postload_s3_download_url'] = postload_url
+        route_df['padlock_download_url'] = padlock_url
         
         route_df['effective_from'] = route_df['effective_from'].astype(str)
         route_df['trip_id'] = route_df['trip_id'].astype(int)
