@@ -419,7 +419,7 @@ def get_trip_route(event, token_data):
                 preload.image AS preload_s3_file_path,
                 postload.image AS postload_s3_file_path,
                 padlock.image AS padlock_veh_img,
-                proposed_distance.image as proposed_distance_img
+                proposed_distance.image as proposed_distance_img,
                 cm.freight_method,
                 rm.route_id,
                 rm.route_name,
@@ -481,7 +481,7 @@ def get_trip_route(event, token_data):
         preload_key = route_df['preload_s3_file_path'].iloc[0]
         postload_key = route_df['postload_s3_file_path'].iloc[0]
         padlock_key = route_df['padlock_veh_img'].iloc[0]
-        proposed_distance_key = route_df['proposed_distance'].iloc[0]
+        proposed_distance_key = route_df['proposed_distance_img'].iloc[0]
         
         # Generate the URLs if the keys exist
         preload_url = ""
@@ -970,17 +970,17 @@ def assign_vehicle(event, token_data=None, _allowed_locations=None):
                 rtm.rate_id
             FROM
                 {schema}.trip t
-                JOIN {schema}.contract_mast cm ON cm.contract_id = t.contract_id
-                JOIN {schema}.route_mast rm ON rm.route_id = t.route_id
-                JOIN {schema}.fleet_mast fm ON fm.fleet_id = t.vehicle_id
-                JOIN {schema}.rate_mast rtm ON rtm.contract_id = cm.contract_id
+                LEFT JOIN {schema}.contract_mast cm ON cm.contract_id = t.contract_id
+                LEFT JOIN  {schema}.route_mast rm ON rm.route_id = t.route_id
+                LEFT JOIN {schema}.fleet_mast fm ON fm.fleet_id = t.vehicle_id
+                LEFT JOIN {schema}.rate_mast rtm ON rtm.rate_id = t.rate_id
             WHERE
                 trip_id = :trip_id
                 AND t.route_id = :route_id
-                AND t.contract_id = :contract_id
-                AND t.vehicle_id = :vehicle_id
-                AND ((rtm.trip_rate_route_id = t.route_id)
-                OR (fm.payload_wt BETWEEN rtm.payload_capacity_min AND rtm.payload_capacity_max))
+                -- AND t.contract_id = :contract_id
+                -- AND t.vehicle_id = :vehicle_id
+                -- AND ((rtm.trip_rate_route_id = t.route_id)
+                -- OR (fm.payload_wt BETWEEN rtm.payload_capacity_min AND rtm.payload_capacity_max))
             AND rtm.is_active = 'TRUE'
             """.format(schema=HYPERDRIVE_SCHEMA))
 
@@ -1009,7 +1009,7 @@ def assign_vehicle(event, token_data=None, _allowed_locations=None):
                     vehicle_id = :vehicle_id,
                     trip_status = 'Assigned',
                     rate_id = :rate_id,
-                    vendor_id = :vendor_id,
+                    -- vendor_id = :vendor_id,
                     contract_id = :contract_id,
                     updated_by = :user_id,
                     updated_at = NOW()
