@@ -990,26 +990,28 @@ def assign_vehicle(event, token_data=None, _allowed_locations=None):
                 'route_id': route_id,
                 'contract_id': contract_id
             }
+            print("🐍 File: hyperdrive_trips/get_trips.py | Line: 993 | assign_vehicle ~ rate_id_check_params",rate_id_check_params)
 
             rate_df = pd.read_sql(rate_id_check_sql, con=connection, params=rate_id_check_params)
             
-            if rate_df.empty or pd.isna(rate_df.iloc[0]['rate_id']):
-                return error_response(
-                    error="Failed",
-                    status_code=409,
-                    details=f"No valid rate configuration found for vehicle {vehicle_id} and trip {trip_id}. Please verify contract and rate master data."
-                )
+            # if rate_df.empty or pd.isna(rate_df.iloc[0]['rate_id']):
+            #     return error_response(
+            #         error="Failed",
+            #         status_code=409,
+            #         details=f"No valid rate configuration found for vehicle {vehicle_id} and trip {trip_id}. Please verify contract and rate master data."
+            #     )
             
-            rate_id = int(rate_df.iloc[0]['rate_id'])
+            # rate_id = int(rate_df.iloc[0]['rate_id'])
 
             # 4. Update the trip record
+            # -- rate_id = :rate_id,
+            # -- vendor_id = :vendor_id,
+
             update_sql = text("""
                 UPDATE {schema}.trip
                 SET 
                     vehicle_id = :vehicle_id,
                     trip_status = 'Assigned',
-                    rate_id = :rate_id,
-                    -- vendor_id = :vendor_id,
                     contract_id = :contract_id,
                     updated_by = :user_id,
                     updated_at = NOW()
@@ -1020,7 +1022,7 @@ def assign_vehicle(event, token_data=None, _allowed_locations=None):
             update_params = {
                 'trip_id': trip_id,
                 'vehicle_id': vehicle_id,
-                'rate_id': rate_id,
+                # 'rate_id': rate_id,
                 'vendor_id': vendor_id,
                 'contract_id': contract_id,
                 'user_id': user_id
@@ -1035,8 +1037,11 @@ def assign_vehicle(event, token_data=None, _allowed_locations=None):
                     details=f"Failed to update trip {trip_id}. Trip may have been modified by another process."
                 )
 
+            # logger.info(
+            #     f"Successfully assigned vehicle {vehicle_id} (rate_id: {rate_id}) to trip {trip_id} by user {user_id}"
+            # )
             logger.info(
-                f"Successfully assigned vehicle {vehicle_id} (rate_id: {rate_id}) to trip {trip_id} by user {user_id}"
+                f"Successfully assigned vehicle {vehicle_id}) to trip {trip_id} by user {user_id}"
             )
 
         return to_proxy_response({
@@ -1045,7 +1050,7 @@ def assign_vehicle(event, token_data=None, _allowed_locations=None):
             "result": {
                 "tripId": trip_id,
                 "vehicleId": vehicle_id,
-                "rateId": rate_id,
+                # "rateId": rate_id,
                 "tripStatus": "Assigned",
                 "updatedBy": user_id
             }
