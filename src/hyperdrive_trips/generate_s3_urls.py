@@ -135,16 +135,20 @@ def update_s3_key(event: dict, token_data: dict | None = None, _allowed_location
         # Extract user id from token_data if present
         user_id = token_data.get("employee_id") if token_data else "unknown"
 
-        update_sql = text("""
-            UPDATE hyperdrive_dev.trip
-            SET
-                preload_s3_file_path = CASE WHEN :photo_type = 'preload' THEN :s3_key ELSE preload_s3_file_path END,
-                postload_s3_file_path = CASE WHEN :photo_type = 'postload' THEN :s3_key ELSE postload_s3_file_path END,
-                padlock_veh_img = CASE WHEN :photo_type = 'padlock' THEN :s3_key ELSE padlock_veh_img END,
-                updated_by = :user_id
-            WHERE
-                trip_id = :trip_id
+        insert_sql = text(f"""
+            INSERT INTO {HYPERDRIVE_SCHEMA}.trip_images (image, entity_type, trip_id)
+            VALUES (:s3_key,:photo_type,:trip_id)
         """)
+        # update_sql = text("""
+        #     UPDATE hyperdrive_dev.trip
+        #     SET
+        #         preload_s3_file_path = CASE WHEN :photo_type = 'preload' THEN :s3_key ELSE preload_s3_file_path END,
+        #         postload_s3_file_path = CASE WHEN :photo_type = 'postload' THEN :s3_key ELSE postload_s3_file_path END,
+        #         padlock_veh_img = CASE WHEN :photo_type = 'padlock' THEN :s3_key ELSE padlock_veh_img END,
+        #         updated_by = :user_id
+        #     WHERE
+        #         trip_id = :trip_id
+        # """)
 
         params_db = {
             "trip_id": trip_id,
@@ -164,7 +168,8 @@ def update_s3_key(event: dict, token_data: dict | None = None, _allowed_location
                     details="Forbidden: You do not have permission to modify this trip."
                 )
 
-            result = connection.execute(update_sql, params_db)
+            result = connection.execute(insert_sql, params_db)
+            # result = connection.execute(update_sql, params_db)
 
             if getattr(result, "rowcount", 0) == 0:
                 logger.warning("Failed to update S3 key: Trip ID %s not found.", trip_id)
@@ -283,18 +288,29 @@ def delete_trip_image(event: dict, token_data: dict | None = None, _allowed_loca
                 )
 
             # Get current S3 path from database
-            get_path_sql = text("""
+            get_path_sql = text(f"""
                 SELECT 
-                    trip_status,
-                    is_active,
-                    CASE 
-                        WHEN :photo_type = 'preload' THEN preload_s3_file_path
-                        WHEN :photo_type = 'postload' THEN postload_s3_file_path
-                        WHEN :photo_type = 'padlock' THEN padlock_veh_img
-                    END as s3_path
-                FROM {schema}.trip
-                WHERE trip_id = :trip_id
-            """.format(schema=HYPERDRIVE_SCHEMA))
+                    t.trip_status,
+                    t.is_active,
+                    ti.image AS s3_path
+                FROM {HYPERDRIVE_SCHEMA}.trip t
+                LEFT JOIN {HYPERDRIVE_SCHEMA}.trip_images ti
+                    ON ti.trip_id = t.trip_id
+                AND ti.entity_type = :photo_type
+                WHERE t.trip_id = :trip_id
+            """)            
+            # get_path_sql = text("""
+            #     SELECT 
+            #         trip_status,
+            #         is_active,
+            #         CASE 
+            #             WHEN :photo_type = 'preload' THEN preload_s3_file_path
+            #             WHEN :photo_type = 'postload' THEN postload_s3_file_path
+            #             WHEN :photo_type = 'padlock' THEN padlock_veh_img
+            #         END as s3_path
+            #     FROM {schema}.trip
+            #     WHERE trip_id = :trip_id
+            # """.format(schema=HYPERDRIVE_SCHEMA))
             
             trip_info = connection.execute(
                 get_path_sql, 
@@ -336,30 +352,35 @@ def delete_trip_image(event: dict, token_data: dict | None = None, _allowed_loca
                 # The file might already be deleted or path might be invalid
 
             # Update database to remove S3 path
-            update_sql = text("""
-                UPDATE {schema}.trip
-                SET
-                    preload_s3_file_path = CASE 
-                        WHEN :photo_type = 'preload' THEN NULL 
-                        ELSE preload_s3_file_path 
-                    END,
-                    postload_s3_file_path = CASE 
-                        WHEN :photo_type = 'postload' THEN NULL 
-                        ELSE postload_s3_file_path 
-                    END,
-                    padlock_veh_img = CASE 
-                        WHEN :photo_type = 'padlock' THEN NULL 
-                        ELSE padlock_veh_img 
-                    END,  
-                    updated_by = :user_id,
-                    updated_at = NOW()
-                WHERE
-                    trip_id = :trip_id
-                    AND is_active IS TRUE
-            """.format(schema=HYPERDRIVE_SCHEMA))
+            # update_sql = text("""
+            #     UPDATE {schema}.trip
+            #     SET
+            #         preload_s3_file_path = CASE 
+            #             WHEN :photo_type = 'preload' THEN NULL 
+            #             ELSE preload_s3_file_path 
+            #         END,
+            #         postload_s3_file_path = CASE 
+            #             WHEN :photo_type = 'postload' THEN NULL 
+            #             ELSE postload_s3_file_path 
+            #         END,
+            #         padlock_veh_img = CASE 
+            #             WHEN :photo_type = 'padlock' THEN NULL 
+            #             ELSE padlock_veh_img 
+            #         END,  
+            #         updated_by = :user_id,
+            #         updated_at = NOW()
+            #     WHERE
+            #         trip_id = :trip_id
+            #         AND is_active IS TRUE
+            # """.format(schema=HYPERDRIVE_SCHEMA))
 
+            delete_sql = text("""
+                DELETE FROM hyperdrive_dev.trip_images
+                WHERE trip_id = :trip_id
+                AND entity_type = :photo_type
+            """)
             result = connection.execute(
-                update_sql,
+                delete_sql,
                 {
                     "trip_id": trip_id,
                     "photo_type": photo_type,
