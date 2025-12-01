@@ -489,7 +489,10 @@ END_TRIP={
   "properties": {
     "tripId": {
       "type": "number"
-    }
+    },
+    "delayReason": {
+      "type": "string"
+    } 
   },
   "required": ["tripId"]
 }

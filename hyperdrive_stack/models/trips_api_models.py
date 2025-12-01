@@ -110,7 +110,8 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
             type=apigw.JsonSchemaType.OBJECT,
             required=["tripId"],
             properties={
-                "tripId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER)
+                "tripId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "delayReason": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING)
             }
         )
     )

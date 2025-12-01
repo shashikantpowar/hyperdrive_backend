@@ -419,7 +419,7 @@ def get_trip_route(event, token_data):
                 preload.image AS preload_s3_file_path,
                 postload.image AS postload_s3_file_path,
                 padlock.image AS padlock_veh_img,
-                proposed_distance.image as proposed_distance_img
+                proposed_distance.image as proposed_distance_img,
                 cm.freight_method,
                 rm.route_id,
                 rm.route_name,
@@ -481,7 +481,7 @@ def get_trip_route(event, token_data):
         preload_key = route_df['preload_s3_file_path'].iloc[0]
         postload_key = route_df['postload_s3_file_path'].iloc[0]
         padlock_key = route_df['padlock_veh_img'].iloc[0]
-        proposed_distance_key = route_df['proposed_distance'].iloc[0]
+        proposed_distance_key = route_df['proposed_distance_img'].iloc[0]
         
         # Generate the URLs if the keys exist
         preload_url = ""
@@ -970,17 +970,17 @@ def assign_vehicle(event, token_data=None, _allowed_locations=None):
                 rtm.rate_id
             FROM
                 {schema}.trip t
-                JOIN {schema}.contract_mast cm ON cm.contract_id = t.contract_id
-                JOIN {schema}.route_mast rm ON rm.route_id = t.route_id
-                JOIN {schema}.fleet_mast fm ON fm.fleet_id = t.vehicle_id
-                JOIN {schema}.rate_mast rtm ON rtm.contract_id = cm.contract_id
+                LEFT JOIN {schema}.contract_mast cm ON cm.contract_id = t.contract_id
+                LEFT JOIN  {schema}.route_mast rm ON rm.route_id = t.route_id
+                LEFT JOIN {schema}.fleet_mast fm ON fm.fleet_id = t.vehicle_id
+                LEFT JOIN {schema}.rate_mast rtm ON rtm.rate_id = t.rate_id
             WHERE
                 trip_id = :trip_id
                 AND t.route_id = :route_id
-                AND t.contract_id = :contract_id
-                AND t.vehicle_id = :vehicle_id
-                AND ((rtm.trip_rate_route_id = t.route_id)
-                OR (fm.payload_wt BETWEEN rtm.payload_capacity_min AND rtm.payload_capacity_max))
+                -- AND t.contract_id = :contract_id
+                -- AND t.vehicle_id = :vehicle_id
+                -- AND ((rtm.trip_rate_route_id = t.route_id)
+                -- OR (fm.payload_wt BETWEEN rtm.payload_capacity_min AND rtm.payload_capacity_max))
             AND rtm.is_active = 'TRUE'
             """.format(schema=HYPERDRIVE_SCHEMA))
 
@@ -1009,7 +1009,7 @@ def assign_vehicle(event, token_data=None, _allowed_locations=None):
                     vehicle_id = :vehicle_id,
                     trip_status = 'Assigned',
                     rate_id = :rate_id,
-                    vendor_id = :vendor_id,
+                    -- vendor_id = :vendor_id,
                     contract_id = :contract_id,
                     updated_by = :user_id,
                     updated_at = NOW()
@@ -1945,11 +1945,12 @@ def end_trip(event, token_data=None, _allowed_locations=None):
         # Extract user ID from token data
         user_id = token_data.get('employee_id') if token_data else 'unknown'
         status = 'Ended'
+        delay_reason = payload.get('delayReason', None)
 
         with postgres_c.begin() as connection:
             # --- 1. CALL THE NEW AUTH UTILITY ---
             if not is_user_authorized_for_trip(connection, trip_id, _allowed_locations):
-                return _error_response("Forbidden: You do not have permission to modify this trip.", 403)
+                return error_response("Forbidden: You do not have permission to modify this trip.", 403)
             # --- End Auth Check ---
 
             # --- Check for incomplete stops BEFORE ending the trip ---
@@ -1967,7 +1968,7 @@ def end_trip(event, token_data=None, _allowed_locations=None):
 
             if incomplete_count and incomplete_count > 0:
                 logger.warning(f"Attempt to end trip {trip_id} failed: {incomplete_count} stops pending.")
-                return _error_response(
+                return error_response(
                     "Cannot end trip", 
                     409,  # 409 Conflict is appropriate for a state mismatch
                     detail=f"{incomplete_count} stops are still pending and must be completed"
@@ -1975,10 +1976,11 @@ def end_trip(event, token_data=None, _allowed_locations=None):
             # --- End of check ---
 
             # 1. UPDATE the trip status
-            update_sql = text("""
+            update_sql = text(f"""
             UPDATE {HYPERDRIVE_SCHEMA}.trip
             SET trip_status = :status,
-            updated_by = :user_id
+            updated_by = :user_id,
+            delay_reason = :delay_reason
             WHERE trip_id = :trip_id
             AND is_active IS TRUE
             """)
@@ -1986,50 +1988,51 @@ def end_trip(event, token_data=None, _allowed_locations=None):
             params_update = {
                 'trip_id': trip_id,
                 'status': status,
-                'user_id': user_id
+                'user_id': user_id,
+                'delay_reason': delay_reason
             }
 
             result = connection.execute(update_sql, params_update)
 
             if result.rowcount == 0:
-                return _error_response(f"Trip with ID {trip_id} not found or already processed.", 404)
+                return error_response(f"Trip with ID {trip_id} not found or already processed.", 404)
 
-            # 2. CALCULATE the cost
-            cost_cal_sql = text("""
-            SELECT
-                tp.trip_id,
-                tp.nonops_rev_km AS total_distance,
-                CASE
-                    WHEN cm.freight_method = 'FR' THEN rtm.trip_rate + rm.toll_cost
-                    WHEN cm.freight_method = 'PKM' THEN (tp.nonops_rev_km * rtm.per_km_rate) + rm.toll_cost
-                    ELSE ((rtm.mg_amount / rtm.min_guarantee_km) * tp.nonops_rev_km) + rm.toll_cost
-                END::FLOAT AS total_cost
-            FROM
-                {HYPERDRIVE_SCHEMA}.trip tp
-                LEFT JOIN {HYPERDRIVE_SCHEMA}.route_mast rm ON rm.route_id = tp.route_id
-                LEFT JOIN {HYPERDRIVE_SCHEMA}.contract_mast cm ON cm.contract_id = rm.contract_id
-                LEFT JOIN {HYPERDRIVE_SCHEMA}.rate_mast rtm ON rtm.rate_id = tp.rate_id
-            WHERE
-                tp.trip_status = 'Ended'
-                AND tp.trip_id = :trip_id
-            """)
+            # # 2. CALCULATE the cost
+            # cost_cal_sql = text("""
+            # SELECT
+            #     tp.trip_id,
+            #     tp.nonops_rev_km AS total_distance,
+            #     CASE
+            #         WHEN cm.freight_method = 'FR' THEN rtm.trip_rate + rm.toll_cost
+            #         WHEN cm.freight_method = 'PKM' THEN (tp.nonops_rev_km * rtm.per_km_rate) + rm.toll_cost
+            #         ELSE ((rtm.mg_amount / rtm.min_guarantee_km) * tp.nonops_rev_km) + rm.toll_cost
+            #     END::FLOAT AS total_cost
+            # FROM
+            #     {HYPERDRIVE_SCHEMA}.trip tp
+            #     LEFT JOIN {HYPERDRIVE_SCHEMA}.route_mast rm ON rm.route_id = tp.route_id
+            #     LEFT JOIN {HYPERDRIVE_SCHEMA}.contract_mast cm ON cm.contract_id = rm.contract_id
+            #     LEFT JOIN {HYPERDRIVE_SCHEMA}.rate_mast rtm ON rtm.rate_id = tp.rate_id
+            # WHERE
+            #     tp.trip_status = 'Ended'
+            #     AND tp.trip_id = :trip_id
+            # """)
 
-            params_calc = {'trip_id': trip_id}
+            # params_calc = {'trip_id': trip_id}
 
-            # 3. FETCH the calculated cost
-            cost_result = connection.execute(cost_cal_sql, params_calc).fetchone()
+            # # 3. FETCH the calculated cost
+            # cost_result = connection.execute(cost_cal_sql, params_calc).fetchone()
 
-            if not cost_result:
-                # This should not happen if the update succeeded, but it's a good safeguard
-                return _error_response("Failed to calculate cost after ending trip.", 500)
+            # if not cost_result:
+            #     # This should not happen if the update succeeded, but it's a good safeguard
+            #     return _error_response("Failed to calculate cost after ending trip.", 500)
 
-            # Convert the SQLAlchemy Row to a dictionary
-            cost_details = dict(cost_result._mapping)
+            # # Convert the SQLAlchemy Row to a dictionary
+            # cost_details = dict(cost_result._mapping)
 
-        logger.info(f"Updated trip ID {trip_id} to status '{status}' and calculated cost.")
+        # logger.info(f"Updated trip ID {trip_id} to status '{status}' and calculated cost.")
 
         # 4. Format the response with camelCase keys
-        cost_result = {snack_to_camel_case(key): value for key, value in cost_details.items()}
+        # cost_result = {snack_to_camel_case(key): value for key, value in cost_details.items()}
 
         return {
             "statusCode": 200,
@@ -2037,7 +2040,7 @@ def end_trip(event, token_data=None, _allowed_locations=None):
             "result": {
                 "tripId": trip_id,
                 "tripStatus": status,
-                "tripCostDetails": cost_result
+                # "tripCostDetails": cost_result
             }
         }
 
