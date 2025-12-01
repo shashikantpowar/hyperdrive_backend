@@ -502,7 +502,7 @@ def get_trip_route(event, token_data):
                 )
             except botocore.exceptions.ClientError as e:
                 logger.error(f"Error generating URL for postload photo: {e}")
-
+        padlock_url = ""
         if padlock_key:
             try:
                 padlock_url = s3_client.generate_presigned_url(
