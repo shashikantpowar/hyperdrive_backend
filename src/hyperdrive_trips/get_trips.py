@@ -12,6 +12,7 @@ from utils.constants import TRIP_VIEW, TRIP_WRITE, SUCCESS
 from auth import require_scope, require_scope_for_any_location, is_user_authorized_for_trip
 from decimal import Decimal
 from modules.approval.service import ApprovalService
+from ast import literal_eval
 
 # Setup logger
 logger = logging.getLogger(__name__)
@@ -534,6 +535,7 @@ def get_trip_route(event, token_data):
         route_df['postload_s3_download_url'] = postload_url
         route_df['padlock_download_url'] = padlock_url
         route_df['proposed_distance_url'] = proposed_distance_url
+        route_df['frequency'] = route_df['frequency'].apply(literal_eval)
         
         route_df['effective_from'] = route_df['effective_from'].astype(str)
         route_df['trip_id'] = route_df['trip_id'].astype(int)
