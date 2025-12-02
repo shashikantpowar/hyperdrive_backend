@@ -236,19 +236,46 @@ class FleetService:
         if gross <= 0 or unladen <= 0 or payload_wt <= 0:
             raise PayloadDifference
 
+        gross_ton = gross / 1000.0
+        unladen_ton = unladen / 1000.0
+
+        print("🐍 gross_ton", gross_ton)
+        print("🐍 unladen_ton", unladen_ton)
+        
         diff = gross - unladen
         print("🐍 File: fleet/service.py | Line: 210 | create ~ diff",diff)
-        if diff <= 0:
-            raise PayloadDifference
+        capacity_ton = gross_ton - unladen_ton
+        print("🐍 capacity_ton", capacity_ton)        
+        if capacity_ton <= 0:
+            raise PayloadDifference        
+        # if diff <= 0:
+        #     raise PayloadDifference
 
-        min_allowed = diff * 0.75
-        print("🐍 File: fleet/service.py | Line: 215 | create ~ min_allowed",min_allowed)
-        max_allowed = diff * 1.25
-        print("🐍 File: fleet/service.py | Line: 217 | create ~ max_allowed",max_allowed)
+        # min_allowed = diff * 0.75
+        # print("🐍 File: fleet/service.py | Line: 215 | create ~ min_allowed",min_allowed)
+        # max_allowed = diff * 1.25
+        # print("🐍 File: fleet/service.py | Line: 217 | create ~ max_allowed",max_allowed)
+
+        min_allowed = capacity_ton * 0.75
+        print("🐍 File: fleet/service.py | Line: 260 | parse_date ~ min_allowed",min_allowed)
+        max_allowed = capacity_ton * 1.25
+        print("🐍 File: fleet/service.py | Line: 262 | parse_date ~ max_allowed",max_allowed)
 
         if not (min_allowed <= payload_wt <= max_allowed):
             raise PayloadDifference
-    
+
+        volume_cft = float(payload.get("volume_cft", 0))
+        payload_vol = float(payload.get("payload_vol", 0))
+
+        if volume_cft <= 0 or payload_vol <= 0:
+            raise PayloadDifference
+
+        min_vol_allowed = volume_cft * 0.75
+        max_vol_allowed = volume_cft * 1.25
+
+        if not (min_vol_allowed <= payload_vol <= max_vol_allowed):
+            raise PayloadDifference
+
         doc_id = None
         if not s3_file_name:
             raise Exception("RC document missing — please upload before fleet creation.")
