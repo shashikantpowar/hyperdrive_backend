@@ -1,101 +1,85 @@
-image: robertd/alpine-aws-cdk:latest
-
 pipelines:
-  custom:
-    streamlit_deployment:
-      - step:
-          name: Build Docker, Push to ECR, CDK Deploy, Restart ECS
-          oidc: true
-          services:
-            - docker
-          caches:
-            - pip
+  default:
+    - step:
+        image: amazon/aws-cli:latest
+        runtime:
+          cloud:
+            arch: arm
+        oidc: true
+        name: Build, Push Docker Image, CDK Deploy Streamlit, Restart ECS
+        services:
+          - docker
+        caches:
+          - docker
 
-          script:
-            # -----------------------------------------
-            # 1. Set OIDC Environment Variables
-            # -----------------------------------------
-            - export AWS_REGION="${REGION}"
-            - export AWS_ROLE_ARN="${IAM_ROLE}"
-            - export AWS_WEB_IDENTITY_TOKEN_FILE=$(pwd)/web-identity-token
-            - echo "$BITBUCKET_STEP_OIDC_TOKEN" > "$AWS_WEB_IDENTITY_TOKEN_FILE"
+        script:
+          # ------------------------------------------
+          # 1. Export OIDC + AWS environment variables
+          # ------------------------------------------
+          - export AWS_REGION=$AWS_REGION
+          - export AWS_ROLE_ARN=$AWS_ROLE
+          - export AWS_WEB_IDENTITY_TOKEN_FILE=$(pwd)/web-identity-token
+          - echo $BITBUCKET_STEP_OIDC_TOKEN > $(pwd)/web-identity-token
 
-            # -----------------------------------------
-            # 2. Hardcode Stack Name + ECR Repo
-            # -----------------------------------------
-            - export APP="StreamlitEcsStack"
-            - export ECR_REPO="${STREAMLIT_ECR_REPO}"        # repository name
-            - export CLUSTER="${STREAMLIT_CLUSTER_NAME}"     # ECS cluster name
-            - export SERVICE="${STREAMLIT_SERVICE_NAME}"     # ECS service name
+          # ------------------------------------------
+          # 2. Hardcode the Streamlit Stack Name + ECS/ECR variables
+          # ------------------------------------------
+          - export APP="StreamlitEcsStack"
+          - export IMAGE_NAME="${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/HyperdriveRepo"
+          - export TAG="${BITBUCKET_COMMIT}"
 
-            # Debug
-            - echo "======== DEBUG ========"
-            - echo "REGION          = $AWS_REGION"
-            - echo "IAM_ROLE        = $IAM_ROLE"
-            - echo "HYPERDRIVE_ROLE = $HYPERDRIVE_ROLE"
-            - echo "APP             = $APP"
-            - echo "ECR_REPO        = $ECR_REPO"
-            - echo "CLUSTER         = $CLUSTER"
-            - echo "SERVICE         = $SERVICE"
-            - echo "========================"
+          # Debug print
+          - echo "====== DEBUG ======"
+          - echo "AWS_REGION        = $AWS_REGION"
+          - echo "AWS_ACCOUNT_ID    = $AWS_ACCOUNT_ID"
+          - echo "AWS_ROLE          = $AWS_ROLE"
+          # - echo "IMAGE_NAME        = $IMAGE_NAME"
+          # - echo "TAG               = $TAG"
+          - echo "APP               = $APP"
+          # - echo "ECS_CLUSTER_NAME  = $STREAMLIT_ECS_CLUSTER"
+          # - echo "ECS_SERVICE_NAME  = $STREAMLIT_ECS_SERVICE"
+          # - echo "==================="
 
-            - test -n "$IAM_ROLE"
-            - test -n "$HYPERDRIVE_ROLE"
-            - test -n "$ECR_REPO"
-            - test -n "$CLUSTER"
-            - test -n "$SERVICE"
+          - test -n "$AWS_ROLE"
+          # - test -n "$STREAMLIT_ECS_CLUSTER"
+          # - test -n "$STREAMLIT_ECS_SERVICE"
+          # - test -n "$BEST_REPO"
 
-            # -----------------------------------------
-            # 3. Install Alpine packages required for Python wheels
-            # -----------------------------------------
-            - apk update
-            - apk add --no-cache postgresql-dev gcc musl-dev python3-dev
+          # ------------------------------------------
+          # 3. AWS ECR Login
+          # ------------------------------------------
+          - aws ecr get-login-password --region $AWS_REGION | docker login --username AWS --password-stdin \
+                ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com
 
-            # -----------------------------------------
-            # 4. Install Python requirements
-            # -----------------------------------------
-            - python3 -m venv .venv
-            - source .venv/bin/activate
-            - python3 -m pip install -r requirements.txt
+          # ------------------------------------------
+          # 4. Build & Push Docker Image
+          # ------------------------------------------
+          - docker build -t $IMAGE_NAME:$TAG -f Dockerfile .
+          - docker tag $IMAGE_NAME:$TAG $IMAGE_NAME:latest
+          - docker push $IMAGE_NAME:$TAG
+          - docker push $IMAGE_NAME:latest
 
-            # -----------------------------------------
-            # 5. Docker Build + Push to ECR
-            # -----------------------------------------
-            - export ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
-            - export IMAGE="${ACCOUNT}.dkr.ecr.${AWS_REGION}.amazonaws.com/${ECR_REPO}"
-            - export TAG="${BITBUCKET_COMMIT}"
+          # ------------------------------------------
+          # 5. Install CDK + Python Dependencies
+          # ------------------------------------------
+          - yum install -y python3-pip
+          - pip3 install --no-cache-dir -r requirements.txt
+          - npm install -g aws-cdk@latest
 
-            # ECR login
-            - aws ecr get-login-password --region "${AWS_REGION}" | \
-                docker login --username AWS --password-stdin "${ACCOUNT}.dkr.ecr.${AWS_REGION}.amazonaws.com"
+          # ------------------------------------------
+          # 6. CDK Deploy StreamlitEcsStack
+          # ------------------------------------------
+          - echo "Deploying $APP..."
+          - cdk deploy $APP -r "$HYPERDRIVE_ROLE" --require-approval never
 
-            - echo "Building Docker Image..."
-            - docker build -t "${IMAGE}:${TAG}" .
+          # ------------------------------------------
+          # 7. Restart ECS Service to pull new image
+          # ------------------------------------------
+          - echo "Restarting ECS service..."
+          - aws ecs update-service \
+              --cluster "$STREAMLIT_ECS_CLUSTER" \
+              --service "$STREAMLIT_ECS_SERVICE" \
+              --force-new-deployment \
+              --region "$AWS_REGION"
 
-            - echo "Tagging Latest..."
-            - docker tag "${IMAGE}:${TAG}" "${IMAGE}:latest"
-
-            - echo "Pushing to ECR..."
-            - docker push "${IMAGE}:${TAG}"
-            - docker push "${IMAGE}:latest"
-
-            # -----------------------------------------
-            # 6. CDK Deploy to update Task Definition
-            # -----------------------------------------
-            - npm install -g aws-cdk@latest
-            - cdk --version
-
-            - echo "CDK Deploying $APP..."
-            - cdk deploy "$APP" -r "${HYPERDRIVE_ROLE}" --require-approval never
-
-            # -----------------------------------------
-            # 7. Force ECS Rolling Deployment (update running tasks)
-            # -----------------------------------------
-            - echo "Restarting ECS Service..."
-            - aws ecs update-service \
-                --cluster "${CLUSTER}" \
-                --service "${SERVICE}" \
-                --force-new-deployment \
-                --region "${AWS_REGION}"
-
-            - echo "🚀 Streamlit ECS Deployment Completed Successfully"
+          - echo "🚀 Streamlit Deployment Complete!"
