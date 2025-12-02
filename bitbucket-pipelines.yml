@@ -2,7 +2,7 @@ pipelines:
   default:
     - step:
         name: CDK Deploy StreamlitEcsStack
-        image: node:18
+        image: node:20
         services:
           - docker
         oidc: true

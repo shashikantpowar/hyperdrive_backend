@@ -1,11 +1,13 @@
+from constructs import Construct
 from aws_cdk import (
     Stack,
-    aws_ec2 as ec2,
-    aws_ecs as ecs,
-    aws_ecs_patterns as ecs_patterns,
     aws_ecr as ecr,
+    aws_ecs as ecs,
+    aws_ec2 as ec2,
+    aws_ecs_patterns as ecs_patterns
 )
-from constructs import Construct
+
+import aws_cdk as cdk  
 
 
 class StreamlitEcsStack(Stack):
