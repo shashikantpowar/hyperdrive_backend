@@ -2117,7 +2117,7 @@ def end_trip(event, token_data=None, _allowed_locations=None):
 
     except Exception as e:
         logger.error(f"Error ending trip: {str(e)}")
-        return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
+        return error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
 
 @require_scope_for_any_location(TRIP_VIEW)
 def doc_gen_status(event, token_data=None, _allowed_locations=None):
