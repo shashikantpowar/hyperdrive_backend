@@ -45,12 +45,10 @@ class StreamlitEcsStack(Stack):
             memory_limit_mib=1024,
             desired_count=1,
             public_load_balancer=True,
+            security_groups=[sg],    # <--- MOVE SECURITY GROUP HERE
             task_image_options=ecs_patterns.ApplicationLoadBalancedTaskImageOptions(
-                image=ecs.ContainerImage.from_registry(
-                    f"{repo.repository_uri}:latest"     # <-- IMAGE FROM NAMED REPO
-                ),
-                container_port=8080,
-                security_groups=[sg],
+                image=ecs.ContainerImage.from_registry(f"{repo.repository_uri}:latest"),
+                container_port=8080
             ),
         )
 
