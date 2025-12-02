@@ -2005,18 +2005,17 @@ def update_trip_status(event, token_data):
 
 
 @require_scope_for_any_location(TRIP_WRITE)
-def end_trip(event, token_data=None, _allowed_locations=None):
+def end_trip(payload, token_data=None, _allowed_locations=None):
     """
     Updates the status of a trip to 'Ended' and calculates trip cost
     within a single, atomic database transaction.
     """
     try:
-        payload = event.get('body-json', {}) or event.get('body', {})
-        trip_id = payload.get('tripId')
+        trip_id = payload.get('trip_id')
         # Extract user ID from token data
         user_id = token_data.get('employee_id') if token_data else 'unknown'
         status = 'Ended'
-        delay_reason = payload.get('delayReason', None)
+        delay_reason = payload.get('delay_reason', None)
 
         with postgres_c.begin() as connection:
             # --- 1. CALL THE NEW AUTH UTILITY ---
@@ -2042,7 +2041,7 @@ def end_trip(event, token_data=None, _allowed_locations=None):
                 return error_response(
                     "Cannot end trip", 
                     409,  # 409 Conflict is appropriate for a state mismatch
-                    detail=f"{incomplete_count} stops are still pending and must be completed"
+                    details=f"{incomplete_count} stops are still pending and must be completed"
                 )
             # --- End of check ---
 
@@ -2104,20 +2103,22 @@ def end_trip(event, token_data=None, _allowed_locations=None):
 
         # 4. Format the response with camelCase keys
         # cost_result = {snack_to_camel_case(key): value for key, value in cost_details.items()}
+        result = {"tripId": trip_id,"tripStatus": status}
 
-        return {
-            "statusCode": 200,
-            "msg": "Success",
-            "result": {
-                "tripId": trip_id,
-                "tripStatus": status,
-                # "tripCostDetails": cost_result
-            }
-        }
+        return success_response(msg="Success", result=result)
+        # return {
+        #     "statusCode": 200,
+        #     "msg": "Success",
+        #     "result": {
+        #         "tripId": trip_id,
+        #         "tripStatus": status,
+        #         # "tripCostDetails": cost_result
+        #     }
+        # }
 
     except Exception as e:
         logger.error(f"Error ending trip: {str(e)}")
-        return error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
+        return error_response("Failed", 500, details=f"An unexpected error occurred: {str(e)}")
 
 @require_scope_for_any_location(TRIP_VIEW)
 def doc_gen_status(event, token_data=None, _allowed_locations=None):
