@@ -4,7 +4,7 @@ pipelines:
   custom:
     streamlit_deployment:
       - step:
-          name: Deploy StreamlitEcsStack using CDK
+          name: Build Docker, Push to ECR, CDK Deploy, Restart ECS
           oidc: true
           services:
             - docker
@@ -21,9 +21,12 @@ pipelines:
             - echo "$BITBUCKET_STEP_OIDC_TOKEN" > "$AWS_WEB_IDENTITY_TOKEN_FILE"
 
             # -----------------------------------------
-            # 2. Hardcode Streamlit Stack Name
+            # 2. Hardcode Stack Name + ECR Repo
             # -----------------------------------------
             - export APP="StreamlitEcsStack"
+            - export ECR_REPO="${STREAMLIT_ECR_REPO}"        # repository name
+            - export CLUSTER="${STREAMLIT_CLUSTER_NAME}"     # ECS cluster name
+            - export SERVICE="${STREAMLIT_SERVICE_NAME}"     # ECS service name
 
             # Debug
             - echo "======== DEBUG ========"
@@ -31,27 +34,68 @@ pipelines:
             - echo "IAM_ROLE        = $IAM_ROLE"
             - echo "HYPERDRIVE_ROLE = $HYPERDRIVE_ROLE"
             - echo "APP             = $APP"
+            - echo "ECR_REPO        = $ECR_REPO"
+            - echo "CLUSTER         = $CLUSTER"
+            - echo "SERVICE         = $SERVICE"
             - echo "========================"
 
-            # Fail early if missing
             - test -n "$IAM_ROLE"
             - test -n "$HYPERDRIVE_ROLE"
-            - test -n "$APP"
+            - test -n "$ECR_REPO"
+            - test -n "$CLUSTER"
+            - test -n "$SERVICE"
 
             # -----------------------------------------
-            # 3. Setup Python Virtual Env + Install deps
+            # 3. Install Alpine packages required for Python wheels
+            # -----------------------------------------
+            - apk update
+            - apk add --no-cache postgresql-dev gcc musl-dev python3-dev
+
+            # -----------------------------------------
+            # 4. Install Python requirements
             # -----------------------------------------
             - python3 -m venv .venv
             - source .venv/bin/activate
             - python3 -m pip install -r requirements.txt
 
             # -----------------------------------------
-            # 4. Install CDK
+            # 5. Docker Build + Push to ECR
+            # -----------------------------------------
+            - export ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
+            - export IMAGE="${ACCOUNT}.dkr.ecr.${AWS_REGION}.amazonaws.com/${ECR_REPO}"
+            - export TAG="${BITBUCKET_COMMIT}"
+
+            # ECR login
+            - aws ecr get-login-password --region "${AWS_REGION}" | \
+                docker login --username AWS --password-stdin "${ACCOUNT}.dkr.ecr.${AWS_REGION}.amazonaws.com"
+
+            - echo "Building Docker Image..."
+            - docker build -t "${IMAGE}:${TAG}" .
+
+            - echo "Tagging Latest..."
+            - docker tag "${IMAGE}:${TAG}" "${IMAGE}:latest"
+
+            - echo "Pushing to ECR..."
+            - docker push "${IMAGE}:${TAG}"
+            - docker push "${IMAGE}:latest"
+
+            # -----------------------------------------
+            # 6. CDK Deploy to update Task Definition
             # -----------------------------------------
             - npm install -g aws-cdk@latest
             - cdk --version
 
-            # -----------------------------------------
-            # 5. Deploy Streamlit Stack using CDK
-            # -----------------------------------------
+            - echo "CDK Deploying $APP..."
             - cdk deploy "$APP" -r "${HYPERDRIVE_ROLE}" --require-approval never
+
+            # -----------------------------------------
+            # 7. Force ECS Rolling Deployment (update running tasks)
+            # -----------------------------------------
+            - echo "Restarting ECS Service..."
+            - aws ecs update-service \
+                --cluster "${CLUSTER}" \
+                --service "${SERVICE}" \
+                --force-new-deployment \
+                --region "${AWS_REGION}"
+
+            - echo "🚀 Streamlit ECS Deployment Completed Successfully"
