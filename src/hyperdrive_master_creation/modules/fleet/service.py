@@ -442,7 +442,7 @@ class FleetService:
         return {"status": "pending", "fleetId": fleet_id, "diff": diff_dict}, 202
     
     def list(self, params, limit=10, offset=1, search=""):
-        where = ["approval_status = 'approved' "]
+        where = ["fm.approval_status = 'approved' "]
         query_params = {}
 
         # --- Filters ---
@@ -469,6 +469,37 @@ class FleetService:
         else:
             join_contract_sql = ""
 
+        contract_id = params.get("contract_id")
+        freight_method = params.get("freight_method")
+        mgpkm_cte_sql = ""
+
+        if contract_id:
+            mgpkm_cte_sql = f"""
+            WITH mgpkm_fleet AS (
+                SELECT DISTINCT fm.fleet_id
+                FROM {secrets.SCHEMA}.fleet_mast fm
+                JOIN {secrets.SCHEMA}.rate_mast rtm
+                    ON rtm.contract_id = :contract_id
+                AND fm.payload_wt BETWEEN rtm.payload_capacity_min AND rtm.payload_capacity_max
+                AND CURRENT_DATE BETWEEN rtm.effective_from AND rtm.effective_to
+                UNION
+                SELECT pri_fleet_id
+                FROM {secrets.SCHEMA}.rate_mast
+                WHERE contract_id = :contract_id
+                AND CURRENT_DATE BETWEEN effective_from AND effective_to
+                UNION
+                SELECT sec_fleet_id
+                FROM {secrets.SCHEMA}.rate_mast
+                WHERE contract_id = :contract_id
+                AND CURRENT_DATE BETWEEN effective_from AND effective_to
+            )
+            """
+            query_params["contract_id"] = contract_id
+            if freight_method == "MGPKM":
+                where.append("fm.fleet_id IN (SELECT fleet_id FROM mgpkm_fleet)")
+            elif freight_method in ["PKM", "FR"]:
+                where.append("fm.fleet_id NOT IN (SELECT fleet_id FROM mgpkm_fleet)")                
+
         # always left-join vehicle_attributes for enrichment
         join_attrs_sql = f"""
             LEFT JOIN {secrets.SCHEMA}.vehicle_attributes va
@@ -483,6 +514,7 @@ class FleetService:
 
         # --- Main query ---
         q = text(f"""
+            {mgpkm_cte_sql}
             SELECT
                 fm.fleet_id,
                 fm.vehicle_num,
@@ -547,6 +579,7 @@ class FleetService:
 
         # --- Count query ---
         c = text(f"""
+            {mgpkm_cte_sql}
             SELECT COUNT(*)
             FROM {secrets.SCHEMA}.fleet_mast fm
             {join_contract_sql}
