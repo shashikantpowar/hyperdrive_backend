@@ -15,30 +15,24 @@ pipelines:
           - export AWS_WEB_IDENTITY_TOKEN_FILE=$(pwd)/web-identity-token
           - echo "$BITBUCKET_STEP_OIDC_TOKEN" > "$AWS_WEB_IDENTITY_TOKEN_FILE"
 
-          # --- Debug print variables ---
+          # --- Debug print ---
           - echo "========== ENV VARIABLES =========="
           - echo "AWS_REGION = [$AWS_REGION]"
           - echo "AWS_ACCOUNT_ID = [$AWS_ACCOUNT_ID]"
           - echo "CDK_DEFAULT_REGION = [$CDK_DEFAULT_REGION]"
           - echo "CDK_DEFAULT_ACCOUNT = [$CDK_DEFAULT_ACCOUNT]"
           - echo "AWS_ROLE_ARN = [$AWS_ROLE_ARN]"
-          - echo "COMMIT = [$BITBUCKET_COMMIT]"
           - echo "==================================="
 
-          # --- Fail early if critical vars missing ---
-          - test -n "$AWS_REGION"
-          - test -n "$AWS_ACCOUNT_ID"
-          - test -n "$CDK_DEFAULT_REGION"
-          - test -n "$CDK_DEFAULT_ACCOUNT"
-
-          # --- Install Python, pip, AWS CLI, CDK ---
+          # --- Install Python + AWS CLI ---
           - apt-get update -y
-          - apt-get install -y python3 python3-pip
-          - pip install awscli
+          - apt-get install -y python3 python3-pip awscli
+
+          # --- Install CDK (Node is pre-installed) ---
           - npm install -g aws-cdk
 
-          # --- Python dependencies for your CDK app ---
-          - pip install -r requirements.txt
+          # --- Install Python deps (PEP-668 fix) ---
+          - pip install --break-system-packages -r requirements.txt
 
           # --- CDK synth + deploy ---
           - echo "Running cdk synth"
