@@ -471,7 +471,7 @@ def get_trip_route(event, token_data):
                 frequency,
                 rm.toll_cost,
                 rm.effective_from,
-
+                case when t.padlock_id is not null then TRUE else FALSE end as padlock_assigned,
                 (
                     SELECT json_agg(jsonb_build_object(
                         'trackId', tt.track_id,
