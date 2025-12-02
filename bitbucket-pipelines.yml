@@ -17,7 +17,7 @@ pipelines:
           # 1. Export OIDC + AWS environment variables
           # ------------------------------------------
           - export AWS_REGION=$AWS_REGION
-          - export AWS_ROLE_ARN=$AWS_ROLE
+          - export AWS_ROLE_ARN=$IAM_ROLE
           - export AWS_WEB_IDENTITY_TOKEN_FILE=$(pwd)/web-identity-token
           - echo $BITBUCKET_STEP_OIDC_TOKEN > $(pwd)/web-identity-token
 
@@ -35,7 +35,7 @@ pipelines:
           - echo "AWS_ROLE          = $AWS_ROLE"
           # - echo "IMAGE_NAME        = $IMAGE_NAME"
           # - echo "TAG               = $TAG"
-          - echo "APP               = $APP"
+          - echo "APP               = "StreamlitDev"
           # - echo "ECS_CLUSTER_NAME  = $STREAMLIT_ECS_CLUSTER"
           # - echo "ECS_SERVICE_NAME  = $STREAMLIT_ECS_SERVICE"
           # - echo "==================="
