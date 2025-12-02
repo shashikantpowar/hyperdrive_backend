@@ -1,38 +1,75 @@
 pipelines:
   default:
     - step:
+        name: Build Push Deploy Streamlit ECS
         image: amazon/aws-cli:latest
-        runtime:
-          cloud:
-            arch: arm
-        oidc: true
-        name: Build and Push Docker image to AWS ECR
         services:
-                - docker
+          - docker
+        oidc: true
         caches:
-                - docker
+          - docker
+
         script:
-                - export AWS_REGION=$CDK_DEFAULT_REGION
-                - export AWS_ROLE_ARN=$AWS_ROLE
-                - export AWS_WEB_IDENTITY_TOKEN_FILE=$(pwd)/web-identity-token
-                - echo $BITBUCKET_STEP_OIDC_TOKEN > $(pwd)/web-identity-token
-                
-                - export IMAGE_NAME=${CDK_DEFAULT_ACCOUNT}.dkr.ecr.${CDK_DEFAULT_REGION}.amazonaws.com/${ECR_REPOSITORY}
-                - export TAG=${BITBUCKET_COMMIT}
+          # --- Init AWS environment variables ---
+          - export AWS_REGION="${AWS_REGION:-ap-south-1}"
+          - export AWS_ACCOUNT_ID="${CDK_DEFAULT_ACCOUNT}"
+          - export ECR_REPO="${ECR_REPOSITORY}"
+          - export CLUSTER_NAME="${ECS_CLUSTER_NAME}"
+          - export SERVICE_NAME="${ECS_SERVICE_NAME}"
+          - export AWS_ROLE_ARN="${AWS_ROLE}"
+          - export AWS_WEB_IDENTITY_TOKEN_FILE=$(pwd)/web-identity-token
+          - echo "$BITBUCKET_STEP_OIDC_TOKEN" > "$AWS_WEB_IDENTITY_TOKEN_FILE"
 
-                # AWS ECR login
-                - aws ecr get-login-password --region $CDK_DEFAULT_REGION | docker login --username AWS --password-stdin $CDK_DEFAULT_ACCOUNT.dkr.ecr.$AWS_DEFAULT_REGION.amazonaws.com
+          # --- Print variables for debug ---
+          - echo "========== ENV VARIABLES =========="
+          - echo "AWS_REGION = $AWS_REGION"
+          - echo "AWS_ACCOUNT_ID = $AWS_ACCOUNT_ID"
+          - echo "ECR_REPO = $ECR_REPO"
+          - echo "CLUSTER_NAME = $CLUSTER_NAME"
+          - echo "SERVICE_NAME = $SERVICE_NAME"
+          - echo "AWS_ROLE_ARN = $AWS_ROLE_ARN"
+          - echo "COMMIT = $BITBUCKET_COMMIT"
+          - echo "==================================="
 
-                # Build the Docker image using Dockerfile
-                - docker build -t $IMAGE_NAME:$TAG -f Dockerfile .
-                - docker tag $IMAGE_NAME:$TAG $IMAGE_NAME:latest
+          # --- Fail early if missing ---
+          - test -n "$AWS_REGION"
+          - test -n "$AWS_ACCOUNT_ID"
+          - test -n "$ECR_REPO"
+          - test -n "$CLUSTER_NAME"
+          - test -n "$SERVICE_NAME"
 
-                # Push the Docker image with both commit ID and 'latest' tag
-                - docker push $IMAGE_NAME:$TAG
-                - docker push $IMAGE_NAME:latest
+          # --- Build image name ---
+          - export IMAGE_URI="${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/${ECR_REPO}"
+          - export IMAGE_TAG="${BITBUCKET_COMMIT}"
+          - echo "IMAGE_URI = $IMAGE_URI"
+          - echo "IMAGE_TAG = $IMAGE_TAG"
 
-                - aws ecs update-service \
-                    --cluster "${ECS_CLUSTER_NAME}" \
-                    --service "${ECS_SERVICE_NAME}" \
-                    --force-new-deployment \
-                    --region "${AWS_DEFAULT_REGION}"
+          # --- Login to ECR ---
+          - aws ecr get-login-password --region "$AWS_REGION" | docker login \
+                --username AWS \
+                --password-stdin "${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
+
+          # --- Build and push Docker image ---
+          - docker build -t "$IMAGE_URI:$IMAGE_TAG" .
+          - docker tag "$IMAGE_URI:$IMAGE_TAG" "$IMAGE_URI:latest"
+          - docker push "$IMAGE_URI:$IMAGE_TAG"
+          - docker push "$IMAGE_URI:latest"
+
+          # --- Install CDK and Python packages ---
+          - apk add --no-cache nodejs npm python3 py3-pip
+          - npm install -g aws-cdk
+          - pip install -r requirements.txt
+
+          # --- Deploy only StreamlitEcsStack ---
+          - echo "Deploying StreamlitEcsStack"
+          - cdk deploy StreamlitEcsStack --require-approval=never
+
+          # --- Trigger ECS restart ---
+          - echo "Restarting ECS service"
+          - aws ecs update-service \
+                --cluster "$CLUSTER_NAME" \
+                --service "$SERVICE_NAME" \
+                --force-new-deployment \
+                --region "$AWS_REGION"
+
+          - echo "Deployment completed successfully"

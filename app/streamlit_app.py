@@ -264,7 +264,7 @@ def uan_verification_app():
     )
     
     # Logo placement (Ensure path is correct)
-    st.image("more_logo.png", width=100) 
+    st.image("app/more_logo.png", width=100) 
     
     # --- Custom CSS for styling ---
     st.markdown("""
@@ -757,7 +757,13 @@ def uan_verification_app():
             st.markdown("---")
             
             # Display the main UAN number first
-            st.markdown(f'<p class="detail-label">UAN Registered</p><p class="uan-number-value">{details_data.get('data')["uan"]}</p>', unsafe_allow_html=True)
+            # st.markdown(f'<p class="detail-label">UAN Registered</p><p class="uan-number-value">{details_data.get('data')["uan"]}</p>', unsafe_allow_html=True)
+            st.markdown(
+                f'<p class="detail-label">UAN Registered</p>'
+                f'<p class="uan-number-value">{details_data.get("data")["uan"]}</p>',
+                unsafe_allow_html=True
+            )
+
             st.markdown("---")
         
             if history_list:
