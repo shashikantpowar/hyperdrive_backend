@@ -57,7 +57,7 @@ class Settings():
     DB_HOST = credentials["DB_HOST"]
     DB_PORT = credentials["DB_PORT"]
     DB_NAME = credentials["DB_NAME"]
-    MASTER_SCHEMA = "master" if ENV == "PROD" else "master_dev"
+    MASTER_SCHEMA = "master"
     OPEN_AI_KEY = credentials["OPENAI_API_KEY"]
     GOOGLE_MAPS_API_KEY = credentials["GOOGLE_MAPS_API_KEY"]
     GOOGLE_API_KEY = credentials["GOOGLE_API_KEY"]
@@ -70,8 +70,8 @@ class Settings():
     DOCUVERSE_API_URL = os.environ.get("DOCUVERSE_API_URL") 
     
     DOCUVERSE_DASHBOARD_URL = "https://docuverse.more.in/documents/?filterUniversal=true" if ENV == "PROD" else "https://docuverse.dev.more.in/documents/?filterUniversal=true" 
-    DOCUVERSE_API_KEY = credentials["DOCUVERSE_API_KEY"]
-    # DOCUVERSE_API_KEY ="qs-RrWH5tJsmOw_X3a69I2nRTqQaBDceMR2YjiV8SVrm1md7d9MZUX7Bnenm0iMgRNgQRojp4X5FMa3XVTkNWzL-5Zw9Lgzyruq70W_UDIKY96k"
+    # DOCUVERSE_API_KEY = credentials["DOCUVERSE_API_KEY"]
+    DOCUVERSE_API_KEY ="qs-RrWH5tJsmOw_X3a69I2nRTqQaBDceMR2YjiV8SVrm1md7d9MZUX7Bnenm0iMgRNgQRojp4X5FMa3XVTkNWzL-5Zw9Lgzyruq70W_UDIKY96k"
     SSO_PUBLIC_KEY_URI = credentials["SSO_PUBLIC_KEY_URI"]
     SSO_AUDIENCE = os.environ.get("SSO_AUDIENCE","fleet_uat")
     APPLICATION_NAME = "hyperdrive_prod" if ENV == "PROD" else "hyperdrive_uat"

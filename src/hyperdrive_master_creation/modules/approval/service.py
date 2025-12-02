@@ -58,6 +58,16 @@ class ApprovalService:
         if isinstance(obj, list):
             return [self._prune_nones(v) for v in obj if v is not None]
         return obj
+    
+    def _get_route_name(self, route_id: int | None):
+        if not route_id:
+            return None
+        row = self.c.execute(
+            text(f"SELECT route_name FROM {secrets.SCHEMA}.route_mast WHERE route_id = :rid"),
+            {"rid": int(route_id)}
+        ).mappings().first()
+        return row["route_name"] if row else None
+        
     def _enrich_route_geo_and_frequency(self, block: dict):
         """Add lat/lng to stops, sink/source (both snake and camel), and normalize frequency list."""
         if not block:
@@ -454,7 +464,7 @@ class ApprovalService:
         if status.lower() == "approved":
             try:
                 self.apply_diff(row)
-                # ✅ For CREATE approvals: mark master record as approved
+
                 if row["action_type"].lower() == "create":
                     entity_type = row["entity_type"]
                     entity_id = row["entity_id"]
@@ -502,6 +512,15 @@ class ApprovalService:
                     WHERE id = :id
                 """)
                 self.c.execute(upd, {"id": approval_id, "remarks": remarks, "approver_id": approver_id})
+
+                if row["entity_type"] == "trip" and row["action_type"].lower() == "update":
+                    update_trip_sql = text(f"""
+                        UPDATE {secrets.SCHEMA}.trip
+                        SET approver_id = :approver_id, manual_rev_km_approval = :a, manual_rev_km_approved_at = NOW()
+                        WHERE {entity_type}_id = :eid
+                    """)    
+                    self.c.execute(update_trip_sql, {"eid": row["entity_id"], "approver_id": approver_id,"a": 'Approved' })                
+
                 self.c.commit()
                 return {
                     "status": "approved",
@@ -540,10 +559,19 @@ class ApprovalService:
                 UPDATE {secrets.SCHEMA}.approval_queue
                 SET status = 'rejected',
                     remarks = :remarks,
-                    updated_at = NOW()
+                    updated_at = NOW(),
+                    approver_id = :approver_id
                 WHERE id = :id
             """)
-            self.c.execute(upd, {"id": approval_id, "remarks": remarks})
+            self.c.execute(upd, {"id": approval_id, "remarks": remarks,"approver_id": approver_id})
+
+            if row["entity_type"] == "trip" and row["action_type"].lower() == "update":
+                update_trip_sql = text(f"""
+                    UPDATE {secrets.SCHEMA}.trip
+                    SET approver_id = :approver_id, manual_rev_km_approval = :a, manual_rev_km_approved_at = NOW()
+                    WHERE {entity_type}_id = :eid
+                """)    
+                self.c.execute(update_trip_sql, {"eid": row["entity_id"], "approver_id": approver_id, "a": 'Rejected' })                
             self.c.commit()
             return {
                 "status": "rejected",
@@ -1012,6 +1040,7 @@ class ApprovalService:
             elif et == "rate":
                 record["rate_id"] = eid
                 cid = updated.get("contract_id") or original.get("contract_id")
+                route_id = updated.get("trip_rate_route_id") or original.get("trip_rate_route_id")
                 if cid:
                     record["contract_id"] = cid
                     if "contract_name" not in updated and "contract_name" not in original:
@@ -1025,7 +1054,6 @@ class ApprovalService:
                         updated["freight_method"] = cname_row["freight_method"] 
                     else:
                         record["contract_name"] = updated.get("contract_name") or original.get("contract_name")
-                    
 
                 rate_name = updated.get("name") or original.get("name")
                 if not rate_name:
@@ -1046,6 +1074,7 @@ class ApprovalService:
                     fm = row_fm["freight_method"] if row_fm else None
                 if fm:
                     record["freight_method"] = fm
+                    updated["freight_method"] = fm
                 if not record.get("freight_method"):
                     cname_row = self.c.execute(
                         text(f"""SELECT contract_name, freight_method FROM {secrets.SCHEMA}.rate_mast rm
@@ -1057,7 +1086,8 @@ class ApprovalService:
                         record["contract_name"] = cname_row["contract_name"]     
                         record["freight_method"] = cname_row["freight_method"]                    
 
-
+                if route_id:
+                    updated["route_name"] = self._get_route_name(route_id)
                 # record["contract_name"] = updated.get("contract_name") or original.get("contract_name")
                 vendor_id_for_name = (
                     updated.get("vendor_id")
@@ -1275,82 +1305,6 @@ class ApprovalService:
                 diff[k] = {"old": old_norm.get(k), "new": new_norm.get(k)}
         return diff
 
-    # def _compute_diff(self, old_dict: dict, new_dict: dict) -> dict:
-    #     """
-    #     Deep diff that:
-    #     - Ignores identical numeric/string values (e.g., 171 == "171")
-    #     - Ignores unchanged lists/dicts (e.g., stops[], frequency[])
-    #     - Ignores derived fields and timestamps
-    #     """
-
-    #     IGNORE_KEYS = {
-    #         "created_at", "updated_at",
-    #         "sink_dest_lat", "sink_dest_lng",
-    #         "source_loc_lat", "source_loc_lng",
-    #     }
-
-    #     KEY_ALIASES = {
-    #         "est_km": "estimated_km",
-    #         "est_time": "estimated_time",
-    #         "start_date":"effective_from",
-    #         "end_date": "effective_to",
-    #     }
-
-    #     def normalize_key(k: str) -> str:
-    #         return KEY_ALIASES.get(k.lower(), k.lower())
-
-    #     def normalize_val(v):
-    #         print("🐍 File: approval/service.py | Line: 1042 | normalize_key ~ v",v)
-    #         if v is None:
-    #             return None
-    #         if isinstance(v, (int, float)):
-    #             return round(float(v), 3)
-    #         if isinstance(v, str):
-    #             s = v.strip()
-    #             try:
-    #                 return round(float(s), 3)
-    #             except Exception:
-    #                 return s
-    #         if isinstance(v, list):
-    #             # --- handle lists of dicts (like stops)
-    #             if all(isinstance(x, dict) for x in v):
-    #                 norm_dicts = [
-    #                     {normalize_key(k): normalize_val(vv) for k, vv in sorted(x.items())}
-    #                     for x in v
-    #                 ]
-    #                 # Sort for order‐insensitive comparison
-    #                 return sorted(norm_dicts, key=lambda d: json.dumps(d, sort_keys=True))
-    #             # --- handle simple lists (like frequency)
-    #             return sorted([normalize_val(x) for x in v])
-    #         if isinstance(v, dict):
-    #             return {normalize_key(k): normalize_val(vv) for k, vv in sorted(v.items())}
-    #         return v
-
-    #     def deep_equal(a, b):
-    #         try:
-    #             return normalize_val(a) == normalize_val(b)
-    #         except Exception:
-    #             return str(normalize_val(a)) == str(normalize_val(b))
-
-    #     old_norm = {normalize_key(k): v for k, v in (old_dict or {}).items() if normalize_key(k) not in IGNORE_KEYS}
-    #     print("🐍 File: approval/service.py | Line: 1074 | deep_equal ~ old_norm",old_norm)
-    #     new_norm = {normalize_key(k): v for k, v in (new_dict or {}).items() if normalize_key(k) not in IGNORE_KEYS}
-    #     print("🐍 File: approval/service.py | Line: 1076 | deep_equal ~ new_norm",new_norm)
-
-    #     diff = {}
-    #     for key in set(old_norm.keys()) | set(new_norm.keys()):
-    #         o, n = old_norm.get(key), new_norm.get(key)
-    #         if not deep_equal(o, n):
-    #             diff[key] = {"old": o, "new": n}
-    #     return diff
-
-    # def _compute_diff(self, current: Dict[str, Any], proposed: Dict[str, Any]) -> Dict[str, Any]:
-    #     diff = {}
-    #     for key, new_val in proposed.items():
-    #         old_val = current.get(key)
-    #         if old_val != new_val:
-    #             diff[key] = {"old": old_val, "new": new_val}
-    #     return diff
 
     def _get_current_data(self, entity_type: str, entity_id: int, *, enrich: bool = True) -> Dict[str, Any]:
         et = (entity_type or "").strip().lower()

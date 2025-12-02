@@ -221,7 +221,9 @@ class MasterCreationApi(Construct):
                 "method.request.querystring.vehicleType": False,
                 "method.request.querystring.isActive": False,
                 "method.request.querystring.sortBy": False,
-                "method.request.querystring.sortOrder": False
+                "method.request.querystring.sortOrder": False,
+                "method.request.querystring.contractId": False,
+                "method.request.querystring.frieghtMethod": False
             },
             method_responses=method_response
         )
@@ -322,3 +324,12 @@ class GeneralApplicationApi(Construct):
             request_validator=request_validator,
             method_responses=method_response
         )
+
+        upload_documents = version.add_resource("uploadDocuments")
+        upload_documents.add_method(
+            "POST",
+            master_lambda_integration,
+            request_validator=request_validator,
+            request_models={"application/json": models["upload_documents_model"]},
+            method_responses=method_response
+        )        

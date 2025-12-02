@@ -236,19 +236,46 @@ class FleetService:
         if gross <= 0 or unladen <= 0 or payload_wt <= 0:
             raise PayloadDifference
 
+        gross_ton = gross / 1000.0
+        unladen_ton = unladen / 1000.0
+
+        print("🐍 gross_ton", gross_ton)
+        print("🐍 unladen_ton", unladen_ton)
+        
         diff = gross - unladen
         print("🐍 File: fleet/service.py | Line: 210 | create ~ diff",diff)
-        if diff <= 0:
-            raise PayloadDifference
+        capacity_ton = gross_ton - unladen_ton
+        print("🐍 capacity_ton", capacity_ton)        
+        if capacity_ton <= 0:
+            raise PayloadDifference        
+        # if diff <= 0:
+        #     raise PayloadDifference
 
-        min_allowed = diff * 0.75
-        print("🐍 File: fleet/service.py | Line: 215 | create ~ min_allowed",min_allowed)
-        max_allowed = diff * 1.25
-        print("🐍 File: fleet/service.py | Line: 217 | create ~ max_allowed",max_allowed)
+        # min_allowed = diff * 0.75
+        # print("🐍 File: fleet/service.py | Line: 215 | create ~ min_allowed",min_allowed)
+        # max_allowed = diff * 1.25
+        # print("🐍 File: fleet/service.py | Line: 217 | create ~ max_allowed",max_allowed)
+
+        min_allowed = capacity_ton * 0.75
+        print("🐍 File: fleet/service.py | Line: 260 | parse_date ~ min_allowed",min_allowed)
+        max_allowed = capacity_ton * 1.25
+        print("🐍 File: fleet/service.py | Line: 262 | parse_date ~ max_allowed",max_allowed)
 
         if not (min_allowed <= payload_wt <= max_allowed):
             raise PayloadDifference
-    
+
+        volume_cft = float(payload.get("volume_cft", 0))
+        payload_vol = float(payload.get("payload_vol", 0))
+
+        if volume_cft <= 0 or payload_vol <= 0:
+            raise PayloadDifference
+
+        min_vol_allowed = volume_cft * 0.75
+        max_vol_allowed = volume_cft * 1.25
+
+        if not (min_vol_allowed <= payload_vol <= max_vol_allowed):
+            raise PayloadDifference
+
         doc_id = None
         if not s3_file_name:
             raise Exception("RC document missing — please upload before fleet creation.")
@@ -445,7 +472,7 @@ class FleetService:
         return {"status": "pending", "fleetId": fleet_id, "diff": diff_dict}, 202
     
     def list(self, params, limit=10, offset=1, search=""):
-        where = ["approval_status = 'approved' "]
+        where = ["fm.approval_status = 'approved' "]
         query_params = {}
 
         # --- Filters ---
@@ -472,6 +499,37 @@ class FleetService:
         else:
             join_contract_sql = ""
 
+        contract_id = params.get("contract_id")
+        freight_method = params.get("freight_method")
+        mgpkm_cte_sql = ""
+
+        if contract_id:
+            mgpkm_cte_sql = f"""
+            WITH mgpkm_fleet AS (
+                SELECT DISTINCT fm.fleet_id
+                FROM {secrets.SCHEMA}.fleet_mast fm
+                JOIN {secrets.SCHEMA}.rate_mast rtm
+                    ON rtm.contract_id = :contract_id
+                AND fm.payload_wt BETWEEN rtm.payload_capacity_min AND rtm.payload_capacity_max
+                AND CURRENT_DATE BETWEEN rtm.effective_from AND rtm.effective_to
+                UNION
+                SELECT pri_fleet_id
+                FROM {secrets.SCHEMA}.rate_mast
+                WHERE contract_id = :contract_id
+                AND CURRENT_DATE BETWEEN effective_from AND effective_to
+                UNION
+                SELECT sec_fleet_id
+                FROM {secrets.SCHEMA}.rate_mast
+                WHERE contract_id = :contract_id
+                AND CURRENT_DATE BETWEEN effective_from AND effective_to
+            )
+            """
+            query_params["contract_id"] = contract_id
+            if freight_method == "MGPKM":
+                where.append("fm.fleet_id IN (SELECT fleet_id FROM mgpkm_fleet)")
+            elif freight_method in ["PKM", "FR"]:
+                where.append("fm.fleet_id NOT IN (SELECT fleet_id FROM mgpkm_fleet)")                
+
         # always left-join vehicle_attributes for enrichment
         join_attrs_sql = f"""
             LEFT JOIN {secrets.SCHEMA}.vehicle_attributes va
@@ -486,6 +544,7 @@ class FleetService:
 
         # --- Main query ---
         q = text(f"""
+            {mgpkm_cte_sql}
             SELECT
                 fm.fleet_id,
                 fm.vehicle_num,
@@ -550,6 +609,7 @@ class FleetService:
 
         # --- Count query ---
         c = text(f"""
+            {mgpkm_cte_sql}
             SELECT COUNT(*)
             FROM {secrets.SCHEMA}.fleet_mast fm
             {join_contract_sql}

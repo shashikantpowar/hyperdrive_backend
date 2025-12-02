@@ -1,0 +1,189 @@
+
+import boto3
+import json 
+from datetime import datetime
+import pandas as pd
+from sqlalchemy import text
+import logging
+from config import *
+from utils.funcs import *
+from utils.http_response import *
+from utils.constants import TRIP_VIEW, TRIP_WRITE, SUCCESS
+from auth import require_scope, require_scope_for_any_location, is_user_authorized_for_trip
+from math import radians, sin, cos, sqrt, atan2
+
+
+
+class PadlockProcess():
+    
+    def __init__(self, session, user_id, allowed_locations):
+        self.session = session
+        self.user_id = user_id
+        self.allowed_locations = allowed_locations
+    
+    def _get_trip(self, trip_id):
+        q = text(f"""
+            SELECT trip_id, vehicle_id, breakdown_vehicle_id, 
+                 t.is_active, trip_status, pm.device_id, t.padlock_id,  pm.device_id,
+                 ARRAY_AGG(ssm.loc ORDER BY ssm.sequence_order) as routes
+            FROM {HYPERDRIVE_SCHEMA}.trip t
+            INNER JOIN {HYPERDRIVE_SCHEMA}.store_sequence_mast ssm on ssm.route_id = t.route_id
+            LEFT JOIN {HYPERDRIVE_SCHEMA}.padlock_mast pm on pm.id = t.padlock_id
+            WHERE trip_id = :t
+            GROUP BY 1,2,3,4,5,6,7, 8
+        """)
+        print("🐍 File: breakdown/service.py | Line: 28 | _get_trip ~ q",q)
+        return self.session.execute(q, {"t": trip_id}).mappings().fetchone()
+
+    def _get_padlock(self, asset_id):
+        q = text(f"""
+            SELECT id, asset_id, device_id
+            FROM {HYPERDRIVE_SCHEMA}.padlock_mast
+            WHERE asset_id = :a AND is_active = TRUE
+        """)
+        return self.session.execute(q, {"a": str(asset_id)}).mappings().fetchone() 
+
+    def _get_padlock_assigned_trip(self, padlock_id):
+        q = text(f"""
+            SELECT trip_id, trip_reference
+            FROM {HYPERDRIVE_SCHEMA}.trip
+            WHERE padlock_id = :pid AND is_active = TRUE
+            LIMIT 1
+        """)
+        return self.session.execute(q, {"pid": padlock_id}).mappings().fetchone()
+
+    def assign(self, trip_id, asset_id):
+        
+        trip = self._get_trip(trip_id)
+        if not trip:
+            raise Exception("Trip does not exist.")
+        if self.allowed_locations:
+            if trip.get("routes") and str(trip.get("routes")[0]) not in self.allowed_locations:
+                raise Exception("You do not have enough permissions to assign the padlock for this trip.")
+
+        if not trip.get("is_active"):
+            raise Exception("Trip is inactive; cannot assign padlock")
+    
+        padlock_id = self._get_padlock(asset_id)
+        if not padlock_id:
+            raise Exception("Asset Id Invalid")
+        is_padlock_already_assigned = self._get_padlock_assigned_trip(padlock_id.get("id"))
+        if is_padlock_already_assigned:
+            raise Exception(f"""Lock already assigned to the active trip - {is_padlock_already_assigned.get('trip_reference')}""")
+        
+        update_q = text(f"""
+            UPDATE {HYPERDRIVE_SCHEMA}.trip 
+            SET padlock_id = :f,
+            updated_by = :u, updated_at = NOW()            
+            WHERE trip_id = :t AND is_active = TRUE
+            RETURNING trip_id, padlock_id, trip_status, updated_at::varchar;
+        """)
+        row = self.session.execute(update_q,{"f": padlock_id.get("id"), "t": trip_id,"u": str(self.user_id)}).mappings().fetchone()
+        self.session.commit()
+        result = {snack_to_camel_case(k): v for k, v in dict(row).items()} if row else {}
+        return result    
+
+
+    def _get_store_latlng(self, store_id):
+        q = text(f"""
+            SELECT latitude, longitude
+            FROM master_dev.loc
+            WHERE loc = :l
+        """)
+        row = self.session.execute(q, {"l": store_id}).mappings().fetchone()
+        if not row:
+            return None        
+        lat = float(row["latitude"]) if row["latitude"] is not None else None
+        lng = float(row["longitude"]) if row["longitude"] is not None else None
+                
+        return {"latitude": lat, "longitude": lng}
+
+    @staticmethod
+    def haversine(lat1, lon1, lat2, lon2):
+
+        R = 6371
+        dlat = radians(lat2 - lat1)
+        dlon = radians(lon2 - lon1)
+
+        a = sin(dlat/2)**2 + cos(radians(lat1)) * cos(radians(lat2)) * sin(dlon/2)**2
+        c = 2 * atan2(sqrt(a), sqrt(1 - a))
+        return R * c
+
+
+    def open(self, payload):
+        trip_id = payload.get("trip_id")
+        lat = float(payload.get("lat"))
+        lng = float(payload.get("lng"))
+        store_id = payload.get("loc")
+
+        trip = self._get_trip(trip_id)
+
+        if self.allowed_locations and int(store_id) not in self.allowed_locations:
+            raise Exception("You do not have enough permissions to open the padlock for this store.")
+        if not trip:
+            raise Exception("Trip does not exist.")
+        if not trip.is_active:
+            raise Exception("Trip is inactive; cannot open padlock now.")            
+        if not trip.get("padlock_id"):
+            raise Exception("No padlock assigned to the following trip")
+
+        assigned = self._get_padlock_assigned_trip(trip.get("padlock_id"))
+        if not assigned:
+            raise Exception("Padlock is not assigned to any active trip.")
+        if assigned.trip_id != trip_id:
+            raise Exception(f"Padlock is attached to another trip: {assigned.get('trip_reference')}")
+
+        store = self._get_store_latlng(store_id)
+        if not store:
+            raise Exception("Invalid store/location.")
+                
+        distance_m = self.haversine(float(lat), float(lng), store.get("latitude"), store.get("longitude")) * 1000
+
+        # if distance_m > 5000:
+        #     raise Exception(f"Location too far: {int(distance_m)} metres")
+        row = {"trip_id": trip_id, "padlock_id": trip.get("device_id"), "pl_open": True}
+        result = {snack_to_camel_case(k): v for k, v in dict(row).items()} if row else {}
+        return result    
+
+    def update(self, payload):
+        trip_id = payload.get("trip_id")
+        store_id = payload.get("loc")
+        sdk_response = payload.get("sdk_response")
+        status = payload.get("status", False)
+        print("🐍 File: padlock/service.py | Line: 148 | update ~ sdk_response",sdk_response)
+
+        trip = self._get_trip(trip_id)
+
+        if self.allowed_locations and int(store_id) not in self.allowed_locations:
+            raise Exception("You do not have enough permissions to open the padlock for this store.")
+        if not trip:
+            raise Exception("Trip does not exist.")
+        if not trip.is_active:
+            raise Exception("Trip is inactive; cannot open padlock now.")            
+        if not trip.get("padlock_id"):
+            raise Exception("No padlock assigned to the following trip")
+
+        assigned = self._get_padlock_assigned_trip(trip.get("padlock_id"))
+        if not assigned:
+            raise Exception("Padlock is not assigned to any active trip.")
+        if assigned.trip_id != trip_id:
+            raise Exception(f"Padlock is attached to another trip: {assigned.get('trip_reference')}")                
+        
+        if not status:
+            raise Exception(f"No devices found nearby")
+        
+        update_q = text(f"""
+            UPDATE {HYPERDRIVE_SCHEMA}.trip_track
+            SET loc_arr_act = NOW(), pl_open = :s,
+            updated_by = :u, updated_at = NOW()
+            WHERE trip_id = :t AND is_active = TRUE and loc = :l
+            RETURNING trip_id as tripId, {trip.get("padlock_id")} as padlockId, pl_open as plOpen, loc_arr_act::varchar as locArrAct, updated_at::varchar as updatedAt;
+        """)
+        row = self.session.execute(update_q,{"t": trip_id,"l": store_id, "u": str(self.user_id), "s": status}).mappings().fetchone()
+        self.session.commit()
+
+        result = {snack_to_camel_case(k): v for k, v in dict(row).items()} if row else {}
+        return result
+
+
+

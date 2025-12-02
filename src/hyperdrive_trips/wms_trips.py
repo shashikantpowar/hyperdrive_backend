@@ -5,7 +5,8 @@ import pandas as pd
 from sqlalchemy import text
 import logging
 from config import *
-from util import snack_to_camel_case
+from utils.funcs import *
+from utils.http_response import *
 
 # Setup logger
 logger = logging.getLogger(__name__)
@@ -14,15 +15,6 @@ handler = logging.StreamHandler()
 formatter = logging.Formatter('%(asctime)s - %(levelname)s - %(message)s')
 handler.setFormatter(formatter)
 logger.addHandler(handler)
-
-
-def _error_response(message, status_code, detail=None):
-    """Standardized error response format."""
-    return {
-        'statusCode': status_code,
-        'msg': message,
-        'result': detail
-        }
 
 def get_trips(event):
     """
@@ -82,6 +74,7 @@ def get_trips(event):
         LEFT JOIN {HYPERDRIVE_SCHEMA}.fleet_mast f ON (t.vehicle_id = f.fleet_id)
         LEFT JOIN master.ad ad ON (t.trip_locked_by = ad.employeeid)
         LEFT JOIN {HYPERDRIVE_SCHEMA}.trip_track tt ON (t.trip_id = tt.trip_id)
+        WHERE t.trip_date = (SELECT MAX(trip_date) FROM {HYPERDRIVE_SCHEMA}.trip)
         GROUP BY
             t.trip_id,
             t.trip_reference,
@@ -98,8 +91,8 @@ def get_trips(event):
             ad.name,
             f.payload_wt
         )
-        select m.* from main_q m
-        where {where_clause_str}
+        SELECT m.* from main_q m
+        WHERE {where_clause_str}
         """
         trips_sql = text(final_sql)
 
@@ -110,7 +103,7 @@ def get_trips(event):
 
         if trips_df.empty:
             logger.warning("No active trips found based on criteria.")
-            return _error_response("No active trips found", 404)
+            return error_response(error="Failed", details="No active trips found", status_code=404)
 
         trips_df['trip_id'] = trips_df['trip_id'].astype(int)
         trips_df['trip_date'] = trips_df['trip_date'].apply(
@@ -133,12 +126,13 @@ def get_trips(event):
 
         logger.info(f"Successfully retrieved {len(response_data)} trips")
 
-        return {
+        res = {
             "statusCode": 200,
             "msg": "Success",
             "result": response_data
             }
+        return to_proxy_response(res)
 
     except Exception as e:
         logger.error(f"Error retrieving trips: {str(e)}")
-        return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
+        return error_response(error="Failed", status_code=500, details=f"An unexpected error occurred: {str(e)}")

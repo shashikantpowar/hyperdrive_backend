@@ -258,6 +258,25 @@ def _fetch_google_distance(from_lat: float, from_lon: float, to_lat: float, to_l
 
     return km, minutes, data
 
+def _cache_all_stop_combinations(s, stops: list[int]):
+    """
+    For all pairs (i, j), i != j
+    compute & store distance in distance_matrix.
+    """
+    n = len(stops)
+
+    for i in range(n):
+        for j in range(n):
+            if i == j:
+                continue
+            
+            from_loc = int(stops[i])
+            to_loc   = int(stops[j])
+            try:
+                _get_or_fetch_distance(s, from_loc, to_loc)
+            except Exception as e:
+                print(f"⚠️ Error caching {from_loc}->{to_loc}: {e}")
+                continue
 
 def _get_or_fetch_distance(s, from_loc: int, to_loc: int) -> tuple[float, int]:
 
@@ -331,6 +350,10 @@ def calculate_route_estimates(**kwargs):
         if not stops or len(stops) < 2:
             return error_response(status_code=400, error="At least two stops are required")
 
+        with session_scope() as s:
+            _cache_all_stop_combinations(s, stops)
+            s.commit()
+
         total_km = 0.0
         total_min = 0
         stop_results = []
@@ -344,13 +367,7 @@ def calculate_route_estimates(**kwargs):
                 from_loc = int(stops[i - 1])
                 to_loc   = int(stops[i])
 
-                try:
-                    distance_km, duration_min = _get_or_fetch_distance(s, from_loc, to_loc)
-                except Exception as fetch_err:
-                    # If Google fails / lat-lon missing, fall back gracefully for that leg
-                    print(f"⚠️ Fetch failed for {from_loc}->{to_loc}: {fetch_err}")
-                    distance_km, duration_min = 0.0, 0
-
+                distance_km, duration_min = _get_or_fetch_distance(s, from_loc, to_loc)
                 total_km  += distance_km
                 total_min += duration_min
 
@@ -360,7 +377,6 @@ def calculate_route_estimates(**kwargs):
                     "timePrev": int(round(duration_min)),
                 })
 
-            # Persist any upserts made by _get_or_fetch_distance
             s.commit()
 
         result = {

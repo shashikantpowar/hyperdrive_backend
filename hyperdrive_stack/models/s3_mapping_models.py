@@ -17,7 +17,7 @@ def s3_mapping_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
             required=["tripId", "photoType", "s3Key"],
             properties={
                 "tripId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
-                "photoType": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, enum=["preload", "postload"]),
+                "photoType": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, enum=["preload", "postload", "padlock", "proposedDistance"]),
                 "s3Key": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING)
             }
         )

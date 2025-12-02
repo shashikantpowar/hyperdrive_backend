@@ -4,7 +4,8 @@ import pandas as pd
 from sqlalchemy import text
 import logging
 from config import *
-from util import snack_to_camel_case
+from utils.funcs import *
+from utils.http_response import *
 
 # Setup logger
 logger = logging.getLogger(__name__)
@@ -14,15 +15,8 @@ formatter = logging.Formatter('%(asctime)s - %(levelname)s - %(message)s')
 handler.setFormatter(formatter)
 logger.addHandler(handler)
 
-def _error_response(message, status_code, detail=None):
-    """Standardized error response format."""
-    return {
-        'statusCode': status_code,
-        'msg': message,
-        'result': detail
-    }
 
-def get_locations(event, claims=None):
+def get_locations(event, token_data):
     """
     Returns the dict of source_locs and sink_destinations
     """
@@ -60,12 +54,13 @@ def get_locations(event, claims=None):
         response_data = locs_df.to_dict("records")
         
         logger.info(f"Successfully retrieved {len(response_data)} locations")
-        return { "statusCode": 200, "msg": "Success", "result": { "locations": response_data } }
+        res =  { "statusCode": 200, "msg": "Success", "result": { "locations": response_data } }
+        return to_proxy_response(res)
 
     except ValueError as ve:
         logger.error(f"Validation error: {str(ve)}")
-        return _error_response("Failed", 400, detail=str(ve))
+        return error_response(error="Failed", status_code=400, details=str(ve))
 
     except Exception as e:
         logger.error(f"Error retrieving locations: {str(e)}")
-        return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
+        return error_response(error="Failed", status_code=500, details=f"An unexpected error occurred: {str(e)}")
