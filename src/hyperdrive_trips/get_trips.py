@@ -23,6 +23,34 @@ handler.setFormatter(formatter)
 logger.addHandler(handler)
 
 
+def _get_or_fetch_distance(s, from_loc: int, to_loc: int) -> tuple[float, int]:
+    sel = text(f"""
+        SELECT distance_google AS distance_km, duration_google AS duration_min
+        FROM {HYPERDRIVE_SCHEMA}.distance_matrix
+        WHERE from_loc = :from_loc AND to_loc = :to_loc
+        LIMIT 1
+    """)
+    row = s.execute(sel, {"from_loc": from_loc, "to_loc": to_loc}).mappings().first()
+    if row and row.get("distance_km") is not None:
+        return float(row["distance_km"]), int(row["duration_min"] or 0)
+
+
+def calculate_updated_distance(stops_sorted):
+
+    stops_list = [stop.get("stopCode") for stop in stops_sorted if stop.get("isActive") == True]
+    total_min, total_km = 0, 0
+    for i, loc_id in enumerate(stops_list):
+        if i == 0:
+            distance_km = 0 
+            duration_min = 0
+            continue
+        from_loc = int(stops_list[i - 1])
+        to_loc   = int(stops_list[i])
+        with DBSession() as session:
+            distance_km, duration_min = _get_or_fetch_distance(session, from_loc, to_loc)
+        total_km  += distance_km
+        total_min += duration_min
+
 @require_scope([TRIP_VIEW])
 def handle_get_created_trips(event, token_data=None):
     """
@@ -38,6 +66,7 @@ def handle_get_created_trips(event, token_data=None):
         page = int(query_params.get('page', 1))
         page_size = int(query_params.get('page_size', 20))
         order = query_params.get('order', 'DESC')
+        print("🐍 File: hyperdrive_trips/get_trips.py | Line: 41 | handle_get_created_trips ~ query_params",query_params)
         
         page = max(1, page)
         page_size = max(1, min(100, page_size))
@@ -55,11 +84,15 @@ def handle_get_created_trips(event, token_data=None):
             where_clauses.append("t.trip_date = :trip_date_param")
             params['trip_date_param'] = query_params['trip_date']
         if 'origin' in query_params:
-            where_clauses.append("sl.loc_name ILIKE :origin_param")
-            params['origin_param'] = f"%{query_params['origin']}%"
+            where_clauses.append("sl.loc = :origin_param")
+            params['origin_param'] = f"{query_params['origin']}"
+            # where_clauses.append("sl.loc_name ILIKE :origin_param")
+            # params['origin_param'] = f"%{query_params['origin']}%"
         if 'destination' in query_params:
-            where_clauses.append("dl.loc_name ILIKE :destination_param")
-            params['destination_param'] = f"%{query_params['destination']}%"
+            where_clauses.append("dl.loc = :destination_param")
+            params['destination_param'] = f"{query_params['destination']}"
+            # where_clauses.append("dl.loc_name ILIKE :destination_param")
+            # params['destination_param'] = f"%{query_params['destination']}%"
         if 'trip_status' in query_params:
             where_clauses.append("t.trip_status = :status_param")
             params['status_param'] = query_params['trip_status']
@@ -483,7 +516,18 @@ def get_trip_route(event, token_data):
         postload_key = route_df['postload_s3_file_path'].iloc[0]
         padlock_key = route_df['padlock_veh_img'].iloc[0]
         proposed_distance_key = route_df['proposed_distance_img'].iloc[0]
-        
+        stops =  route_df["stops"].apply(lambda x: json.loads(x) if isinstance(x, str) else x).iloc[0]
+        stops_sorted = sorted(stops, key=lambda x: x.get("sequenceOrder", 0))
+        stops_list = [stop.get("stopCode") for stop in stops_sorted if stop.get("isActive") == False]
+        if stops_list:
+            try:
+                total_km = calculate_updated_distance(stops_list)
+            except Exception as error:
+                print(error)
+                total_km = 0
+            if total_km != 0:
+                route_df['est_km'] = round(total_km, 2)
+
         # Generate the URLs if the keys exist
         preload_url = ""
         if preload_key:
