@@ -35,7 +35,7 @@ pipelines:
           - echo "AWS_ROLE          = $IAM_ROLE"
           # - echo "IMAGE_NAME        = $IMAGE_NAME"
           # - echo "TAG               = $TAG"
-          - echo "APP               = "StreamlitDev"
+          - echo "APP               = "$APP"
           # - echo "ECS_CLUSTER_NAME  = $STREAMLIT_ECS_CLUSTER"
           # - echo "ECS_SERVICE_NAME  = $STREAMLIT_ECS_SERVICE"
           # - echo "==================="
