@@ -8,37 +8,44 @@ pipelines:
         oidc: true
 
         script:
-          # --- Init AWS env variables ---
+          # ---------------------------------------------
+          # 1. SET REQUIRED ENV VARIABLES FOR OIDC
+          # ---------------------------------------------
           - export AWS_REGION="${AWS_REGION:-ap-south-1}"
           - export AWS_ACCOUNT_ID="${CDK_DEFAULT_ACCOUNT}"
           - export AWS_ROLE_ARN="${AWS_ROLE}"
           - export AWS_WEB_IDENTITY_TOKEN_FILE=$(pwd)/web-identity-token
           - echo "$BITBUCKET_STEP_OIDC_TOKEN" > "$AWS_WEB_IDENTITY_TOKEN_FILE"
 
-          # --- Debug print ---
-          - echo "========== ENV VARIABLES =========="
-          - echo "AWS_REGION = [$AWS_REGION]"
-          - echo "AWS_ACCOUNT_ID = [$AWS_ACCOUNT_ID]"
-          - echo "CDK_DEFAULT_REGION = [$CDK_DEFAULT_REGION]"
-          - echo "CDK_DEFAULT_ACCOUNT = [$CDK_DEFAULT_ACCOUNT]"
-          - echo "AWS_ROLE_ARN = [$AWS_ROLE_ARN]"
-          - echo "==================================="
+          # Debug
+          - echo "AWS_REGION = $AWS_REGION"
+          - echo "ROLE_ARN = $AWS_ROLE_ARN"
+          - echo "ACCOUNT = $CDK_DEFAULT_ACCOUNT"
+          - echo "REGION = $CDK_DEFAULT_REGION"
+          - echo "APP = $app"
 
-          # --- Install Python + AWS CLI ---
+          - test -n "$AWS_ROLE_ARN"
+          - test -n "$app"
+
+          # ---------------------------------------------
+          # 2. Install Python + CDK (Node 20 is already installed)
+          # ---------------------------------------------
           - apt-get update -y
           - apt-get install -y python3 python3-pip awscli
 
-          # --- Install CDK (Node is pre-installed) ---
           - npm install -g aws-cdk
-
-          # --- Install Python deps (PEP-668 fix) ---
           - pip install --break-system-packages -r requirements.txt
 
-          # --- CDK synth + deploy ---
-          - echo "Running cdk synth"
+          # ---------------------------------------------
+          # 3. CDK DEPLOY (NO AWS CREDENTIALS NEEDED)
+          #    CDK will automatically use: 
+          #    - AWS_ROLE_ARN
+          #    - AWS_WEB_IDENTITY_TOKEN_FILE
+          # ---------------------------------------------
+          - echo "Synthesizing..."
           - cdk synth
 
-          - echo "Deploying StreamlitEcsStack"
-          - cdk deploy StreamlitEcsStack --require-approval=never
+          - echo "Deploying Stack = $app"
+          - cdk deploy "$app" -r "$AWS_ROLE_ARN" --require-approval never
 
-          - echo "Deployment completed successfully"
+          - echo "🚀 Deployment Completed Successfully"
