@@ -50,6 +50,7 @@ def calculate_updated_distance(stops_sorted):
             distance_km, duration_min = _get_or_fetch_distance(session, from_loc, to_loc)
         total_km  += distance_km
         total_min += duration_min
+    return total_km, total_min
 
 @require_scope([TRIP_VIEW])
 def handle_get_created_trips(event, token_data=None):
@@ -521,10 +522,10 @@ def get_trip_route(event, token_data):
         stops_list = [stop.get("stopCode") for stop in stops_sorted if stop.get("isActive") == False]
         if stops_list:
             try:
-                total_km = calculate_updated_distance(stops_list)
+                total_km, total_min = calculate_updated_distance(stops_sorted)
             except Exception as error:
                 print(error)
-                total_km = 0
+                total_km, total_min = 0, 0
             if total_km != 0:
                 route_df['est_km'] = round(total_km, 2)
 
