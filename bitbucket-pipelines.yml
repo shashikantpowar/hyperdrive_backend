@@ -2,7 +2,7 @@ pipelines:
   default:
     - step:
         name: CDK Deploy StreamlitEcsStack
-        image: amazon/aws-cli:latest
+        image: node:18
         services:
           - docker        # needed so CDK can build DockerImageAsset
         oidc: true
