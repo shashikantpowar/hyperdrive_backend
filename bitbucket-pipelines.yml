@@ -16,13 +16,14 @@ pipelines:
           # ------------------------------------------
           # 1. Export OIDC + AWS environment variables
           # ------------------------------------------
-          - export AWS_REGION=$AWS_REGION
+          - export AWS_REGION=$REGION
+          - export AWS_ACCOUNT_ID=$CDK_DEFAULT_ACCOUNT
           - export AWS_ROLE_ARN=$IAM_ROLE
           - export AWS_WEB_IDENTITY_TOKEN_FILE=$(pwd)/web-identity-token
           - echo $BITBUCKET_STEP_OIDC_TOKEN > $(pwd)/web-identity-token
 
           # ------------------------------------------
-          # 2. Hardcode the Streamlit Stack Name + ECS/ECR variables
+          # 2. Stack name + ECR details
           # ------------------------------------------
           - export APP="StreamlitEcsStack"
           - export IMAGE_NAME="${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/HyperdriveRepo"
@@ -30,26 +31,23 @@ pipelines:
 
           # Debug print
           - echo "====== DEBUG ======"
-          - echo "AWS_REGION        = $AWS_REGION"
-          - echo "AWS_ACCOUNT_ID    = $AWS_ACCOUNT_ID"
-          - echo "AWS_ROLE          = $IAM_ROLE"
-          # - echo "IMAGE_NAME        = $IMAGE_NAME"
-          # - echo "TAG               = $TAG"
-          - echo "APP               = $APP"
-          # - echo "ECS_CLUSTER_NAME  = $STREAMLIT_ECS_CLUSTER"
-          # - echo "ECS_SERVICE_NAME  = $STREAMLIT_ECS_SERVICE"
-          # - echo "==================="
+          - echo "AWS_REGION         = $AWS_REGION"
+          - echo "AWS_ACCOUNT_ID     = $AWS_ACCOUNT_ID"
+          - echo "IAM_ROLE           = $IAM_ROLE"
+          - echo "HYPERDRIVE_ROLE    = $HYPERDRIVE_ROLE"
+          - echo "APP                = $APP"
+          - echo "IMAGE_NAME         = $IMAGE_NAME"
+          - echo "TAG                = $TAG"
+          - echo "==================="
 
           - test -n "$IAM_ROLE"
-          # - test -n "$STREAMLIT_ECS_CLUSTER"
-          # - test -n "$STREAMLIT_ECS_SERVICE"
-          # - test -n "$BEST_REPO"
 
           # ------------------------------------------
           # 3. AWS ECR Login
           # ------------------------------------------
-          - aws ecr get-login-password --region $AWS_REGION | docker login --username AWS --password-stdin \
-                ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com
+          - aws ecr get-login-password --region $AWS_REGION \
+              | docker login --username AWS \
+                --password-stdin ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com
 
           # ------------------------------------------
           # 4. Build & Push Docker Image
@@ -67,7 +65,7 @@ pipelines:
           - npm install -g aws-cdk@latest
 
           # ------------------------------------------
-          # 6. CDK Deploy StreamlitEcsStack
+          # 6. CDK Deploy Streamlit Stack
           # ------------------------------------------
           - echo "Deploying $APP..."
           - cdk deploy $APP -r "$HYPERDRIVE_ROLE" --require-approval never
@@ -77,8 +75,8 @@ pipelines:
           # ------------------------------------------
           - echo "Restarting ECS service..."
           - aws ecs update-service \
-              --cluster "$STREAMLIT_ECS_CLUSTER" \
-              --service "$STREAMLIT_ECS_SERVICE" \
+              --cluster "StreamlitCluster" \
+              --service "StreamlitService" \
               --force-new-deployment \
               --region "$AWS_REGION"
 
