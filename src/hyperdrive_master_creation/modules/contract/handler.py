@@ -22,26 +22,30 @@ ALL_ENTITY_SCOPES = [
     VEHICLE_APPROVE, VEHICLE_VIEW, VEHICLE_WRITE, 
 ]
 
-def query_suppliers(session, *, vendor_id=None, limit=10, offset=0, search=""):
+def query_suppliers(session, *, active_contracts=False, vendor_id=None, limit=10, offset=0, search=""):
     """
     Pure data function — no HTTP formatting.
     Returns (rows, total) for suppliers that are FMS vendors.
     """
     where = ["is_fms_vendor = TRUE"]
     params = {"limit": int(limit), "offset": int(offset)}
-
+    join_contract_sql = ""
     if vendor_id is not None:
         where.append("supplier = :vendor_id")
         params["vendor_id"] = vendor_id
     if search:
         where.append("sup_name ILIKE :search")
         params["search"] = f"%{search}%" 
-    
+
+    if active_contracts:
+        join_contract_sql = f"INNER JOIN {secrets.SCHEMA}.contract_mast cm ON cm.vendor_id = s.supplier"
+        where.append("cm.is_active = TRUE and cm.approval_status = 'approved' ")
     where_sql = " AND ".join(where)
 
     suppliers_sql = text(f"""
         SELECT supplier, sup_name
-        FROM {secrets.MASTER_SCHEMA}.supplier
+        FROM {secrets.MASTER_SCHEMA}.supplier s
+        {join_contract_sql}
         WHERE {where_sql}
         ORDER BY supplier
         LIMIT :limit OFFSET :offset
@@ -49,7 +53,8 @@ def query_suppliers(session, *, vendor_id=None, limit=10, offset=0, search=""):
 
     count_sql = text(f"""
         SELECT COUNT(*)::bigint AS c
-        FROM {secrets.MASTER_SCHEMA}.supplier
+        FROM {secrets.MASTER_SCHEMA}.supplier s
+        {join_contract_sql}
         WHERE {where_sql}
     """)
 
@@ -64,9 +69,9 @@ def supplier_list(**kwargs):
     limit = params.get("pageSize", 100)
     offset = params.get("page", 0)
     search = params.get("search", "")
-
+    active_contracts = params.get("active_contracts", False)
     with session_scope() as s:
-        rows, total = query_suppliers(s, vendor_id=vendor_id,limit=limit, offset=offset, search=search)
+        rows, total = query_suppliers(s, active_contracts=active_contracts, vendor_id=vendor_id,limit=limit, offset=offset, search=search)
 
         supplier_list_payload = [{
             "supplier": r["supplier"],
