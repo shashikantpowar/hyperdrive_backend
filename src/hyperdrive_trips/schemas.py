@@ -585,7 +585,10 @@ TRIP_STATUS_WEBHOOK = {
     },
     "source": {
       "type": "string"
+    },
+    "fromLoc": {
+      "type": "number"
     }
   },
-  "required": ["tripId", "newStatus", "source"]
+  "required": ["tripId", "newStatus", "source", "fromLoc"]
 }

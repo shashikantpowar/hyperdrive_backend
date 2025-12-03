@@ -1391,7 +1391,7 @@ def get_route_details(event, token_data):
                 status_code=404,
                 details=f"Route not found with ID: {route_id}"
             )
-
+        route_details_df['frequency'] = route_details_df['frequency'].apply(literal_eval)
         # Get the route record
         route_record = route_details_df.iloc[0]
         

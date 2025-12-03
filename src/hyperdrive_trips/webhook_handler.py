@@ -13,41 +13,65 @@ logger.setLevel(logging.INFO)
 def handle_trip_status_webhook(event, token_data=None):
     """
     Webhook handler to update trip status.
-    Note: Webhooks might use API Key auth instead of user tokens, so token_data might be None.
+    Validates that the provided from_loc is part of the trip's route.
     """
     try:
         payload = get_payload(event)
         
         trip_id = payload.get('tripId')
         new_status = payload.get('newStatus')
+        from_loc = payload.get('fromLoc')
         source = payload.get('source', 'webhook')
 
-        if not trip_id or not new_status:
-            return error_response("Missing required parameters: tripId or newStatus", 400)
+        # 1. Input Validation
+        if not all([trip_id, new_status, from_loc]):
+            return error_response("Missing required parameters: tripId, newStatus, or fromLoc", 400)
 
-        logger.info(f"Webhook received: Updating trip {trip_id} to status '{new_status}'")
+        logger.info(f"Webhook received: Updating trip {trip_id} to status '{new_status}' for location {from_loc}")
 
-        # Secure parameterized update query
-        update_sql = text(f"""
-            UPDATE {HYPERDRIVE_SCHEMA}.trip
-            SET 
-                trip_status = :status,
-                updated_by = :source
-            WHERE 
-                trip_id = :trip_id
-        """)
-        
-        params = {
-            'trip_id': trip_id,
-            'status': new_status,
-            'source': source
-        }
-
+        # 2. Perform operations in a transaction
         with postgres_c.begin() as connection:
+            validation_sql = text(f"""
+                SELECT 1 
+                FROM {HYPERDRIVE_SCHEMA}.trip_track 
+                WHERE trip_id = :trip_id 
+                AND loc = :from_loc
+                LIMIT 1
+            """)
+            
+            is_valid_loc = connection.execute(
+                validation_sql, 
+                {'trip_id': trip_id, 'from_loc': from_loc}
+            ).fetchone()
+
+            if not is_valid_loc:
+                logger.warning(f"Webhook failed: Location {from_loc} is not part of trip {trip_id}")
+                return error_response(
+                    f"Invalid fromLoc: Location {from_loc} is not associated with trip {trip_id}", 
+                    400
+                )
+
+            # 3. Update Trip Status
+            update_sql = text(f"""
+                UPDATE {HYPERDRIVE_SCHEMA}.trip
+                SET 
+                    trip_status = :status,
+                    updated_by = :source,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE 
+                    trip_id = :trip_id
+            """)
+            
+            params = {
+                'trip_id': trip_id,
+                'status': new_status,
+                'source': source
+            }
+
             result = connection.execute(update_sql, params)
             
             if result.rowcount == 0:
-                logger.warning(f"Webhook failed: Trip ID {trip_id} not found.")
+                logger.warning(f"Webhook failed: Trip ID {trip_id} not found for update.")
                 return error_response(f"Trip ID {trip_id} not found", 404)
 
         logger.info(f"Successfully updated trip {trip_id} via webhook.")
@@ -59,6 +83,7 @@ def handle_trip_status_webhook(event, token_data=None):
                 "tripId": trip_id,
                 "status": "Updated",
                 "newStatus": new_status,
+                "fromLoc": from_loc,
                 "source": source
             }
         })
