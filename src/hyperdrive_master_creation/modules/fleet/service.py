@@ -496,6 +496,12 @@ class FleetService:
         else:
             join_contract_sql = ""
 
+        if fleet_id := params.get("fleet_id"):
+            where.append("fm.fleet_id = :fleet_id")
+            query_params["fleet_id"] = fleet_id
+            limit = 1
+            offset = 1            
+        
         contract_id = params.get("contract_id")
         freight_method = params.get("freight_method")
         mgpkm_cte_sql = ""
