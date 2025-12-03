@@ -25,7 +25,7 @@ def handle_trip_status_webhook(event, token_data=None):
 
         # 1. Input Validation
         if not all([trip_id, new_status, from_loc]):
-            return error_response("Missing required parameters: tripId, newStatus, or sourceLoc", 400)
+            return error_response("Missing required parameters: tripId, newStatus, or fromLoc", 400)
 
         logger.info(f"Webhook received: Updating trip {trip_id} to status '{new_status}' for location {from_loc}")
 
@@ -47,7 +47,7 @@ def handle_trip_status_webhook(event, token_data=None):
             if not is_valid_loc:
                 logger.warning(f"Webhook failed: Location {from_loc} is not part of trip {trip_id}")
                 return error_response(
-                    f"Invalid sourceLoc: Location {from_loc} is not associated with trip {trip_id}", 
+                    f"Invalid fromLoc: Location {from_loc} is not associated with trip {trip_id}", 
                     400
                 )
 
@@ -83,7 +83,7 @@ def handle_trip_status_webhook(event, token_data=None):
                 "tripId": trip_id,
                 "status": "Updated",
                 "newStatus": new_status,
-                "sourceLoc": from_loc,
+                "fromLoc": from_loc,
                 "source": source
             }
         })
