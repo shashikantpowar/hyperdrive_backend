@@ -40,7 +40,8 @@ class MasterCreationApi(Construct):
             request_parameters={
                 "method.request.querystring.page": False,
                 "method.request.querystring.pageSize": False,
-                "method.request.querystring.search": False
+                "method.request.querystring.search": False,
+                "method.request.querystring.activeContracts": False
             },
             method_responses=method_response
         )
