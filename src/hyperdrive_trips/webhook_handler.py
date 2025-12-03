@@ -13,21 +13,21 @@ logger.setLevel(logging.INFO)
 def handle_trip_status_webhook(event, token_data=None):
     """
     Webhook handler to update trip status.
-    Validates that the provided source_loc is part of the trip's route.
+    Validates that the provided from_loc is part of the trip's route.
     """
     try:
         payload = get_payload(event)
         
         trip_id = payload.get('tripId')
         new_status = payload.get('newStatus')
-        source_loc = payload.get('sourceLoc')
+        from_loc = payload.get('fromLoc')
         source = payload.get('source', 'webhook')
 
         # 1. Input Validation
-        if not all([trip_id, new_status, source_loc]):
+        if not all([trip_id, new_status, from_loc]):
             return error_response("Missing required parameters: tripId, newStatus, or sourceLoc", 400)
 
-        logger.info(f"Webhook received: Updating trip {trip_id} to status '{new_status}' for location {source_loc}")
+        logger.info(f"Webhook received: Updating trip {trip_id} to status '{new_status}' for location {from_loc}")
 
         # 2. Perform operations in a transaction
         with postgres_c.begin() as connection:
@@ -35,19 +35,19 @@ def handle_trip_status_webhook(event, token_data=None):
                 SELECT 1 
                 FROM {HYPERDRIVE_SCHEMA}.trip_track 
                 WHERE trip_id = :trip_id 
-                AND loc = :source_loc
+                AND loc = :from_loc
                 LIMIT 1
             """)
             
             is_valid_loc = connection.execute(
                 validation_sql, 
-                {'trip_id': trip_id, 'source_loc': source_loc}
+                {'trip_id': trip_id, 'from_loc': from_loc}
             ).fetchone()
 
             if not is_valid_loc:
-                logger.warning(f"Webhook failed: Location {source_loc} is not part of trip {trip_id}")
+                logger.warning(f"Webhook failed: Location {from_loc} is not part of trip {trip_id}")
                 return error_response(
-                    f"Invalid sourceLoc: Location {source_loc} is not associated with trip {trip_id}", 
+                    f"Invalid sourceLoc: Location {from_loc} is not associated with trip {trip_id}", 
                     400
                 )
 
@@ -83,7 +83,7 @@ def handle_trip_status_webhook(event, token_data=None):
                 "tripId": trip_id,
                 "status": "Updated",
                 "newStatus": new_status,
-                "sourceLoc": source_loc,
+                "sourceLoc": from_loc,
                 "source": source
             }
         })
