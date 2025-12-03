@@ -468,6 +468,7 @@ def get_trip_route(event, token_data):
                 kloc.latitude AS sink_loc_latitude,
                 kloc.longitude AS sink_loc_longitude,
                 est_km,
+                est_time,
                 frequency,
                 rm.toll_cost,
                 rm.effective_from,
@@ -528,6 +529,7 @@ def get_trip_route(event, token_data):
                 total_km, total_min = 0, 0
             if total_km != 0:
                 route_df['est_km'] = round(total_km, 2)
+                route_df['est_time'] = round(total_min, 2)
 
         # Generate the URLs if the keys exist
         preload_url = ""

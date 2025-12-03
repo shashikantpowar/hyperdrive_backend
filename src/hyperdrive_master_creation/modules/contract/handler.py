@@ -43,7 +43,7 @@ def query_suppliers(session, *, active_contracts=False, vendor_id=None, limit=10
     where_sql = " AND ".join(where)
 
     suppliers_sql = text(f"""
-        SELECT supplier, sup_name
+        SELECT DISTINCT supplier, sup_name
         FROM {secrets.MASTER_SCHEMA}.supplier s
         {join_contract_sql}
         WHERE {where_sql}
@@ -52,7 +52,7 @@ def query_suppliers(session, *, active_contracts=False, vendor_id=None, limit=10
     """)
 
     count_sql = text(f"""
-        SELECT COUNT(*)::bigint AS c
+        SELECT COUNT(DISTINCT supplier)::bigint AS c
         FROM {secrets.MASTER_SCHEMA}.supplier s
         {join_contract_sql}
         WHERE {where_sql}
