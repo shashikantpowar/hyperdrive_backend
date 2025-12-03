@@ -224,7 +224,8 @@ class MasterCreationApi(Construct):
                 "method.request.querystring.sortBy": False,
                 "method.request.querystring.sortOrder": False,
                 "method.request.querystring.contractId": False,
-                "method.request.querystring.frieghtMethod": False
+                "method.request.querystring.frieghtMethod": False,
+                "method.request.querystring.fleetId": False
             },
             method_responses=method_response
         )
