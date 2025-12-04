@@ -1816,52 +1816,6 @@ def update_trip_track(event, token_data=None, _allowed_locations=None):
         logger.error(f"Error updating trip status: {str(e)}", exc_info=True)
         return error_response(error="Failed", status_code=500, details=str(e))
 
-#@require_scope_for_any_location(TRIP_WRITE)
-def update_trip_status(event, token_data):
-    """
-    Updates the status of a trip in a secure manner.
-    """
-    try:
-        payload = get_payload(event)
-
-        trip_id = payload.get('tripId')
-        status = payload.get('status')
-
-        with postgres_c.begin() as connection:
-            update_sql = text(f"""
-            UPDATE {HYPERDRIVE_SCHEMA}.trip
-            SET trip_status = :status
-            WHERE trip_id = :trip_id
-            AND is_active IS TRUE
-            """)
-
-            params = {
-                'trip_id': trip_id,
-                'status': status
-            }
-
-            result = connection.execute(update_sql, params)
-
-            if result.rowcount == 0:
-                return error_response(error="Failed", details=f"Trip with ID {trip_id} not found.", status_code=404)
-
-        logger.info(f"Updated trip ID {trip_id} to status '{status}'")
-
-        res = {
-            "statusCode": 200,
-            "msg": "Success",
-            "result": {
-                "tripId": trip_id,
-                "tripStatus": status
-            }
-        }
-        return to_proxy_response(res)
-
-    except Exception as e:
-        logger.error(f"Error updating trip status: {str(e)}")
-        return error_response(error="Failed", status_code=500, details=f"An unexpected error occurred: {str(e)}")
-
-
 @require_scope_for_any_location(TRIP_WRITE)
 def end_trip(payload, token_data=None, _allowed_locations=None):
     """
