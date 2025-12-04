@@ -469,9 +469,10 @@ class FleetService:
         return {"status": "pending", "fleetId": fleet_id, "diff": diff_dict}, 202
     
     def list(self, params, limit=10, offset=1, search=""):
-        where = ["fm.approval_status = 'approved'"]
+        where = ["fm.approval_status = 'approved' "]
         query_params = {}
 
+        # --- Filters ---
         if vendor_id := params.get("vendor_id"):
             where.append("fm.vendor_id = :vendor_id")
             query_params["vendor_id"] = vendor_id
@@ -488,82 +489,51 @@ class FleetService:
             where.append("fm.is_active = :is_active")
             query_params["is_active"] = is_active.lower() == "true"
 
+        # if freight_method := params.get("freight_method"):
+        #     join_contract_sql = f"INNER JOIN {secrets.SCHEMA}.contract_mast cm ON cm.vendor_id = fm.vendor_id"
+        #     where.append("cm.freight_method = :freight_method")
+        #     query_params["freight_method"] = freight_method
+        # else:
+        join_contract_sql = ""
+
         if fleet_id := params.get("fleet_id"):
             where.append("fm.fleet_id = :fleet_id")
             query_params["fleet_id"] = fleet_id
             limit = 1
-            offset = 1  
-
+            offset = 1            
+        
         contract_id = params.get("contract_id")
+        print("🐍 File: fleet/service.py | Line: 506 | list ~ contract_id",contract_id)
         freight_method = params.get("freight_method")
-
-        join_contract_sql = ""
-
-        if freight_method:
-            join_contract_sql = f"""
-            INNER JOIN (
-                SELECT DISTINCT vendor_id, freight_method, contract_id
-                FROM {secrets.SCHEMA}.contract_mast
-            ) cm ON cm.vendor_id = fm.vendor_id
-            """
-            where.append("cm.freight_method = :freight_method")
-            query_params["freight_method"] = freight_method
-
-        if contract_id:
-            if not join_contract_sql:
-                join_contract_sql = f"""
-                INNER JOIN (
-                    SELECT DISTINCT vendor_id, freight_method, contract_id
-                    FROM {secrets.SCHEMA}.contract_mast
-                ) cm ON cm.vendor_id = fm.vendor_id
-                """
-            where.append("cm.contract_id = :contract_id")
-            query_params["contract_id"] = contract_id
-
         mgpkm_cte_sql = ""
+
         if contract_id:
-            mgpkm_cte_sql = f"""
-            WITH mgpkm_fleet AS (
-                SELECT DISTINCT fm.fleet_id
-                FROM {secrets.SCHEMA}.fleet_mast fm
-                JOIN {secrets.SCHEMA}.rate_mast rtm
-                    ON rtm.contract_id = :contract_id
-                AND fm.payload_wt BETWEEN rtm.payload_capacity_min AND rtm.payload_capacity_max
-                AND CURRENT_DATE BETWEEN rtm.effective_from AND rtm.effective_to
 
-                UNION
-                SELECT pri_fleet_id
-                FROM {secrets.SCHEMA}.rate_mast
-                WHERE contract_id = :contract_id
-                AND CURRENT_DATE BETWEEN effective_from AND effective_to
-
-                UNION
-                SELECT sec_fleet_id
-                FROM {secrets.SCHEMA}.rate_mast
-                WHERE contract_id = :contract_id
-                AND CURRENT_DATE BETWEEN effective_from AND effective_to
-            )
-            """
-
+            query_params["contract_id"] = contract_id
             if freight_method == "MGPKM":
-                where.append("fm.fleet_id IN (SELECT fleet_id FROM mgpkm_fleet)")
+                where.append(f"fm.fleet_id IN (select DISTINCT pri_fleet_id from {secrets.SCHEMA}.rate_mast rm where contract_id = :contract_id)")
             elif freight_method in ["PKM", "FR"]:
-                where.append("fm.fleet_id NOT IN (SELECT fleet_id FROM mgpkm_fleet)")
+                where.append(f"fm.fleet_id NOT IN (select DISTINCT pri_fleet_id from {secrets.SCHEMA}.rate_mast rm where pri_fleet_id is not null)")                
 
-        where_sql = " AND ".join(where)
+        # always left-join vehicle_attributes for enrichment
+        join_attrs_sql = f"""
+            LEFT JOIN {secrets.SCHEMA}.vehicle_attributes va
+                ON va.vehicle_number = fm.vehicle_num
+        """
 
         sort_by = params.get("sort_by", "updated_at")
         sort_order = params.get("sort_order", "desc")
         order_sql = f"{camel_to_snake_case(sort_by)} {sort_order}"
 
+        where_sql = " AND ".join(where)
+
+        # --- Main query ---
         q = text(f"""
-            {mgpkm_cte_sql}
-            SELECT DISTINCT
+            SELECT
                 fm.fleet_id,
                 fm.vehicle_num,
                 fm.vendor_id,
                 ms.sup_name AS vendor_name,
-
                 fm.vehicle_type,
                 fm.payload_wt::float,
                 fm.payload_vol::float,
@@ -571,22 +541,18 @@ class FleetService:
                 fm.width_ft::float,
                 fm.height_ft::float,
                 fm.volume_cft::float,
-
                 fm.km_type,
                 fm.gps_provider,
                 fm.gps_device_number,
                 fm.is_gps_enabled,
                 fm.is_active,
-
                 fm.rc_doc_id,
                 fm.manufac_year,
                 fm.vehicle_category_description,
-
                 fm.permit_number,
                 fm.permit_valid_upto::varchar,
                 fm.pucc_upto::varchar,
                 fm.insurance_upto::varchar,
-
                 fm.maker_description,
                 fm.maker_model,
                 fm.vehicle_category,
@@ -595,14 +561,12 @@ class FleetService:
                 fm.created_at::varchar,
                 fm.updated_at::varchar,
                 fm.created_by,
-
                 CONCAT('{secrets.DOCUVERSE_DASHBOARD_URL}&docId=', fm.rc_doc_id) AS docuverse_link,
-
+                -- Enrichment fields from vehicle_attributes
                 (va.vehicle_details::jsonb -> 'data' ->> 'rc_status') AS rc_status,
                 (va.vehicle_details::jsonb -> 'data' ->> 'vehicle_gross_weight')::float AS vehicle_gross_weight,
                 (va.vehicle_details::jsonb -> 'data' ->> 'unladen_weight')::float AS vehicle_unladen_weight,
                 (va.vehicle_details::jsonb -> 'data' ->> 'vehicle_class') AS vehicle_class,
-
                 CASE 
                     WHEN EXISTS (
                         SELECT 1 
@@ -613,35 +577,34 @@ class FleetService:
                     ELSE COALESCE(fm.approval_status, 'approved')
                 END AS approval_status
 
+                -- (va.vehicle_details::jsonb -> 'data' ->> 'registration_authority') AS registration_authority,
+                -- (va.vehicle_details::jsonb -> 'data' ->> 'rc_owner_name') AS owner_name
             FROM {secrets.SCHEMA}.fleet_mast fm
-            INNER JOIN {secrets.MASTER_SCHEMA}.supplier ms 
-                ON ms.supplier = fm.vendor_id
-
+            INNER JOIN {secrets.MASTER_SCHEMA}.supplier ms ON ms.supplier = fm.vendor_id
             {join_contract_sql}
-
             LEFT JOIN {secrets.SCHEMA}.vehicle_attributes va
                 ON va.vehicle_number = fm.vehicle_num
-
             WHERE {where_sql}
             ORDER BY {order_sql}
             LIMIT :limit OFFSET :offset
-        """)
-
+        """)   
         query_params.update({"limit": limit, "offset": (offset - 1) * limit})
 
-        count_sql = text(f"""
-            {mgpkm_cte_sql}
-            SELECT COUNT(DISTINCT fm.fleet_id)
+        # --- Count query ---
+        c = text(f"""
+            SELECT COUNT(*)
             FROM {secrets.SCHEMA}.fleet_mast fm
             {join_contract_sql}
             WHERE {where_sql}
         """)
+        total = self.c.execute(c, query_params).scalar() or 0
 
-        total = self.c.execute(count_sql, query_params).scalar() or 0
+        # --- Fetch results ---
         rows = self.c.execute(q, query_params).mappings().all()
-
         fleet_list = [{snake_to_camel_case(k): v for k, v in dict(r).items()} for r in rows]
-        return {"fleetList": fleet_list, "count": int(total)}, "success", 200
+
+        result = {"fleetList": fleet_list, "count": int(total)}
+        return result, "success", 200
 
     # def delete(self, payload):
     #     fleet_id = payload.get("fleet_id")
