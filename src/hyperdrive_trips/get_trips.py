@@ -1531,7 +1531,7 @@ def trip_progress_details(event, token_data):
                 INNER JOIN
                     master.loc loc_detail ON tt_sub.loc = loc_detail.loc
                 WHERE
-                    tt_sub.trip_id = t.trip_id
+                    tt_sub.trip_id = t.trip_id tt.loc_type = 'stop'
             )::TEXT AS stops
         FROM
             {HYPERDRIVE_SCHEMA}.trip t
