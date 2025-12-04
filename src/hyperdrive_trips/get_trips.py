@@ -1510,6 +1510,7 @@ def trip_progress_details(event, token_data):
             sl.loc_name AS source_loc_name,
             ru.sink_dest AS sink_loc_code,
             dl.loc_name AS sink_loc_name,
+            tt_in.pl_open as sink_lock_open,
             ---Calculate percentage from the CTE
             COALESCE((tp.completed_stops::NUMERIC / NULLIF(tp.total_planned_stops, 0)::NUMERIC * 100)::INT, 0) AS progress_percentage,
             (
@@ -1531,10 +1532,13 @@ def trip_progress_details(event, token_data):
                 INNER JOIN
                     master.loc loc_detail ON tt_sub.loc = loc_detail.loc
                 WHERE
-                    tt_sub.trip_id = t.trip_id tt.loc_type = 'stop'
+                    tt_sub.trip_id = t.trip_id and tt_sub.loc_type = 'stop'
             )::TEXT AS stops
         FROM
             {HYPERDRIVE_SCHEMA}.trip t
+        LEFT JOIN (select trip_id , pl_open from {HYPERDRIVE_SCHEMA}.trip_track tt 
+                    where tt.trip_id = :trip_id and tt.loc_type = 'sink') 
+                tt_in on t.trip_id = tt_in.trip_id
         LEFT JOIN
             {HYPERDRIVE_SCHEMA}.route_mast ru ON t.route_id = ru.route_id
         LEFT JOIN
