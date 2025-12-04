@@ -160,44 +160,76 @@ def update_trip_stop_sequence(event, token_data=None, _allowed_locations=None):
 #@require_scope_for_any_location(TRIP_WRITE)
 def update_trip_status(event, token_data):
     """
-    Updates the status of a trip in a secure manner.
+    Updates the status of a trip.
+    Validates that a vehicle is assigned before allowing status 'InTransit'.
     """
     try:
         payload = get_payload(event)
 
         trip_id = payload.get('tripId')
         status = payload.get('status')
+        
+        # Extract user_id for audit trail
+        user_id = token_data.get('employee_id') if token_data else 'system'
+
+        if not trip_id or not status:
+            return error_response("Failed", 400, "Missing required parameters: tripId or status")
 
         with postgres_c.begin() as connection:
+            # 1. Fetch current trip details to validate
+            check_sql = text(f"""
+                SELECT vehicle_id 
+                FROM {HYPERDRIVE_SCHEMA}.trip 
+                WHERE trip_id = :trip_id AND is_active IS TRUE
+            """)
+            
+            current_trip = connection.execute(check_sql, {'trip_id': trip_id}).fetchone()
+
+            if not current_trip:
+                return error_response("Failed", 404, f"Trip with ID {trip_id} not found.")
+
+            vehicle_id = current_trip[0]
+
+            # 2. Enforce Business Rule: Vehicle Check
+            # Check if trying to start transit without a vehicle
+            if status == 'InTransit' and not vehicle_id:
+                return error_response(
+                    error="Failed", 
+                    status_code=400, 
+                    details="Cannot change status to 'InTransit': No vehicle assigned to this trip."
+                )
+
+            # 3. Perform the Update
             update_sql = text(f"""
-            UPDATE {HYPERDRIVE_SCHEMA}.trip
-            SET trip_status = :status
-            WHERE trip_id = :trip_id
-            AND is_active IS TRUE
+                UPDATE {HYPERDRIVE_SCHEMA}.trip
+                SET 
+                    trip_status = :status,
+                    updated_by = :user_id,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE trip_id = :trip_id
             """)
 
             params = {
                 'trip_id': trip_id,
-                'status': status
+                'status': status,
+                'user_id': user_id
             }
 
-            result = connection.execute(update_sql, params)
+            connection.execute(update_sql, params)
 
-            if result.rowcount == 0:
-                return error_response(error="Failed", details=f"Trip with ID {trip_id} not found.", status_code=404)
-
-        logger.info(f"Updated trip ID {trip_id} to status '{status}'")
+        logger.info(f"Updated trip ID {trip_id} to status '{status}' by user {user_id}")
 
         res = {
             "statusCode": 200,
             "msg": "Success",
             "result": {
                 "tripId": trip_id,
-                "tripStatus": status
+                "tripStatus": status,
+                "updatedBy": user_id
             }
         }
         return to_proxy_response(res)
 
     except Exception as e:
-        logger.error(f"Error updating trip status: {str(e)}")
+        logger.error(f"Error updating trip status: {str(e)}", exc_info=True)
         return error_response(error="Failed", status_code=500, details=f"An unexpected error occurred: {str(e)}")
