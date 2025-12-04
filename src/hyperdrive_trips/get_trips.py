@@ -489,7 +489,7 @@ def get_trip_route(event, token_data):
                     ) ORDER BY tt.sequence_order)
                     FROM {HYPERDRIVE_SCHEMA}.trip_track tt
                     INNER JOIN master.loc ssml ON tt.loc = ssml.loc
-                    WHERE trip_id = :trip_id
+                    WHERE trip_id = :trip_id AND tt.loc_type = 'stop'
                 )::TEXT AS stops
             FROM {HYPERDRIVE_SCHEMA}.trip t
             LEFT JOIN {HYPERDRIVE_SCHEMA}.trip_images preload  ON preload.trip_id = t.trip_id AND preload.entity_type = 'preload'
