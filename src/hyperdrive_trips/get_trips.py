@@ -1511,6 +1511,9 @@ def trip_progress_details(event, token_data):
             ru.sink_dest AS sink_loc_code,
             dl.loc_name AS sink_loc_name,
             tt_in.pl_open as sink_lock_open,
+            t.actual_km,
+            t.actual_cost,
+            t.tot_trip_cost,            
             ---Calculate percentage from the CTE
             COALESCE((tp.completed_stops::NUMERIC / NULLIF(tp.total_planned_stops, 0)::NUMERIC * 100)::INT, 0) AS progress_percentage,
             (
