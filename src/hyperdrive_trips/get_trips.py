@@ -905,14 +905,14 @@ def assign_vehicle(event, token_data=None, _allowed_locations=None):
             SELECT
                 rate_id
             FROM
-                {hyperdrive_dev}.rate_mast rtm
-                JOIN {hyperdrive_dev}.contract_mast cm ON cm.contract_id = rtm.contract_id
-                JOIN {hyperdrive_dev}.fleet_mast fm ON fm.vendor_id = cm.vendor_id
+                {schema}.rate_mast rtm
+                JOIN {schema}.contract_mast cm ON cm.contract_id = rtm.contract_id
+                JOIN {schema}.fleet_mast fm ON fm.vendor_id = cm.vendor_id
             WHERE
                 cm.contract_id = :contract_id
                 AND fm.payload_wt BETWEEN rtm.payload_capacity_min AND rtm.payload_capacity_max
                 AND CURRENT_DATE BETWEEN rtm.effective_from AND rtm.effective_to
-                AND fm.fleet_id = :vehicle_id
+                AND fm.fleet_id = :fleet_id
             """.format(schema=HYPERDRIVE_SCHEMA))
 
             rate_id_check_params = {
@@ -939,7 +939,6 @@ def assign_vehicle(event, token_data=None, _allowed_locations=None):
                     vehicle_id = :vehicle_id,
                     trip_status = 'Assigned',
                     rate_id = :rate_id,
-                    vendor_id = :vendor_id,
                     contract_id = :contract_id,
                     updated_by = :user_id,
                     updated_at = NOW()
