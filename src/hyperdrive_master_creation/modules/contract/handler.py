@@ -200,7 +200,7 @@ def contract_create(**kwargs):
 @require_scope_or_location([CONTRACT_VIEW, CONTRACT_WRITE],module="Contract Management")
 def list_contracts(**kwargs):
     params = (kwargs.get("params") or {})
-    limit = params.get("pageSize", 10)
+    limit = params.get("page_size", 10)
     offset = params.get("page", 0)
     search = params.get("search", "")
     user_id = kwargs.get("token_data").get("employee_id")
