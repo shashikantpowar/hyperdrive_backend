@@ -198,7 +198,7 @@ class ContractService:
         """)
         # params.update({"limit": limit, "offset": offset})
         if int(offset) > 0:
-            offset = (int(offset) - 1) * limit
+            offset = (int(offset) - 1) * int(limit)
         params.update({"limit": limit, "offset": offset})
 
         c = text(f"SELECT COUNT(*) AS c FROM {secrets.SCHEMA}.contract_mast WHERE {where_sql}")
