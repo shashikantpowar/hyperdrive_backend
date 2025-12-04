@@ -222,7 +222,7 @@ def main(event, context=None):
         if raw_path == '/v1/trips/updateTripStatus':
             payload = get_payload(event)
             validate(event=payload, schema=schemas.UPDATE_TRIP_STATUS)
-            return get_trips.update_trip_status(event, token_data=token_data)
+            return update_trips.update_trip_status(event, token_data=token_data)
 
         if raw_path == '/v1/trips/docGeneration':
             query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
