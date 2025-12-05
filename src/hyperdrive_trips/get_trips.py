@@ -1511,6 +1511,7 @@ def trip_progress_details(event, token_data):
             ru.sink_dest AS sink_loc_code,
             dl.loc_name AS sink_loc_name,
             tt_in.pl_open as sink_lock_open,
+            tt_in.track_id as sink_track_id,
             t.actual_km,
             t.actual_cost,
             t.tot_trip_cost,            
@@ -1528,7 +1529,8 @@ def trip_progress_details(event, token_data):
                     'status', tt_sub.status,
                     'nonOpsReason', tt_sub.nonops_reason,
                     'isActive', tt_sub.is_active,
-                    'lockOpen',tt_sub.pl_open
+                    'lockOpen',tt_sub.pl_open,
+                    'id', tt_sub.track_id
                 ) ORDER BY tt_sub.sequence_order)
                 FROM
                     {HYPERDRIVE_SCHEMA}.trip_track tt_sub
@@ -1539,7 +1541,7 @@ def trip_progress_details(event, token_data):
             )::TEXT AS stops
         FROM
             {HYPERDRIVE_SCHEMA}.trip t
-        LEFT JOIN (select trip_id , pl_open from {HYPERDRIVE_SCHEMA}.trip_track tt 
+        LEFT JOIN (select trip_id , pl_open, track_id from {HYPERDRIVE_SCHEMA}.trip_track tt 
                     where tt.trip_id = :trip_id and tt.loc_type = 'sink') 
                 tt_in on t.trip_id = tt_in.trip_id
         LEFT JOIN
