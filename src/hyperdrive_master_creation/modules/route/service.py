@@ -40,7 +40,8 @@ class RouteService:
 
         ordered_locs = [self._as_int_loc(s) for s in stops]
         new_store_set = set(ordered_locs)
-        new_stores = {int(stop["loc"]) if isinstance(stop, dict) else int(stop) for stop in stops}
+        # new_stores = {int(stop["loc"]) if isinstance(stop, dict) else int(stop) for stop in stops}
+        new_seq = ordered_locs
 
         eff_from = datetime.strptime(payload["effective_from"], "%Y-%m-%d").date() if payload.get("effective_from") else None
         eff_to   = datetime.strptime(payload["effective_to"],   "%Y-%m-%d").date() if payload.get("effective_to")   else None
@@ -56,6 +57,7 @@ class RouteService:
             GROUP BY s.route_id, r.effective_from, r.effective_to
         """)
         existing_routes = self.c.execute(existing_routes_sql,{"eff_from": eff_from, "eff_to": eff_to}).mappings().all()
+        print("🐍 File: route/service.py | Line: 59 | create ~ existing_routes",existing_routes)
 
         for r in existing_routes:
             existing_stores = set(r["store_seq"] or [])
@@ -63,18 +65,20 @@ class RouteService:
                 continue
             
             overlap = not (eff_to < r["eff_from"] or eff_from > r["eff_to"])
-            same_or_subset = new_store_set.issubset(existing_stores) or new_store_set == existing_stores
+            existing_seq = list(r["store_seq"] or [])
+            exact_match = (new_seq == existing_seq)
 
+            # same_or_subset = new_store_set.issubset(existing_stores) or new_store_set == existing_stores
             # same_window = (eff_from == r["eff_from"]) and (eff_to == r["eff_to"])
             # print("🐍 File: route/service.py | Line: 61 | create ~ same_window",same_window)
-            if overlap and same_or_subset:
+            if overlap and exact_match:
                 print("⚠️ Overlapping route found:", r["route_id"])
                 raise RouteAlreadyExist
             # if new_stores.issubset(existing_stores) or new_stores == existing_stores:
             #     raise RouteAlreadyExist
             
-        source_loc = list(new_stores)[0]
-        sink_dest = list(new_stores)[-1]
+        source_loc = list(ordered_locs)[0]
+        sink_dest = list(ordered_locs)[-1]
 
         sql = text(f"""
             INSERT INTO {secrets.SCHEMA}.route_mast
