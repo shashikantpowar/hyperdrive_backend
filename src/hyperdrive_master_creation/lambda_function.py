@@ -44,6 +44,7 @@ HANDLER_MAP = {
     "sidebar"                       :   "modules.sidebar.summary",
     "refresh_vehicle_status"        :   "modules.fleet.handler",
     "upload_documents"              :   "modules.external.handler",
+    "create_ad_hoc"                 :   "modules.adhoc.handler",
 }
 
 
