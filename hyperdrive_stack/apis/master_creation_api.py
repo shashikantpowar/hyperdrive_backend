@@ -349,9 +349,9 @@ class TripsApiExtended(Construct):
 
         version = api_v1_resource
                 
-        adhoc_trips = version.add_resource("adHoc")
+        adhoc_trips = version.add_resource("adHocTrips")
 
-        create_ad_hoc = adhoc_trips.add_resource("create")
+        create_ad_hoc = adhoc_trips.add_resource("createAdHoc")
         create_ad_hoc.add_method(
             "POST",
             master_lambda_integration,
