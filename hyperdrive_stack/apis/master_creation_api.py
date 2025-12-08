@@ -347,9 +347,9 @@ class TripsApiExtended(Construct):
         # Create models once and store them
         models = master_creation_models(self, rest_api)
 
-        version = api_v1_resource
+        # version = api_v1_resource
                 
-        trips = version.add_resource("trips")
+        trips = api_v1_resource 
 
         create_ad_hoc = trips.add_resource("createAdHoc")
         create_ad_hoc.add_method(
