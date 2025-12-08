@@ -131,7 +131,10 @@ def handle_get_created_trips(event, token_data=None):
                 cte_progress AS (
                     SELECT
                         t.trip_id,
-                        COUNT(DISTINCT ssm.sequence_id) AS total_planned_stops,
+                        COUNT(DISTINCT CASE 
+                                WHEN tt.loc_type='stop'
+                                THEN ssm.sequence_id
+                                END) AS total_planned_stops,
                         COUNT(DISTINCT CASE 
                                 -- A stop is "complete" if it's dispatched OR skipped/cancelled
                                 WHEN tt.loc_dep_act IS NOT NULL OR tt.status IN ('skipped', 'cancelled')
@@ -1529,8 +1532,7 @@ def trip_progress_details(event, token_data):
                     'status', tt_sub.status,
                     'nonOpsReason', tt_sub.nonops_reason,
                     'isActive', tt_sub.is_active,
-                    'lockOpen',tt_sub.pl_open,
-                    'id', tt_sub.track_id
+                    'lockOpen',tt_sub.pl_open
                 ) ORDER BY tt_sub.sequence_order)
                 FROM
                     {HYPERDRIVE_SCHEMA}.trip_track tt_sub
@@ -1627,7 +1629,7 @@ def propose_updated_distance(event, token_data=None, _allowed_locations=None):
             FROM
                 {HYPERDRIVE_SCHEMA}.trip t
             WHERE
-                t.trip_id = :trip_id AND t.is_active IS TRUE AND t.trip_status = 'Ended'
+                t.trip_id = :trip_id AND t.is_active IS TRUE AND t.trip_status = 'InTransit'
             """)
 
             trip_km_df = pd.read_sql(trip_km_sql, con=connection, params={'trip_id': trip_id})
@@ -1658,7 +1660,7 @@ def propose_updated_distance(event, token_data=None, _allowed_locations=None):
                     LEFT JOIN hyperdrive_dev.rate_mast rtm ON rtm.rate_id = tp.rate_id
                     LEFT JOIN hyperdrive_dev.contract_mast cm ON cm.contract_id = rtm.contract_id
                 WHERE
-                    AND tp.trip_id = :trip_id
+                    tp.trip_id = :trip_id
                 """)
 
                 # 3. FETCH the proposed cost
