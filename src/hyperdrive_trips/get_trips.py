@@ -1532,7 +1532,8 @@ def trip_progress_details(event, token_data):
                     'status', tt_sub.status,
                     'nonOpsReason', tt_sub.nonops_reason,
                     'isActive', tt_sub.is_active,
-                    'lockOpen',tt_sub.pl_open
+                    'lockOpen',tt_sub.pl_open,
+                    'trackId',tt_sub.track_id
                 ) ORDER BY tt_sub.sequence_order)
                 FROM
                     {HYPERDRIVE_SCHEMA}.trip_track tt_sub
