@@ -398,6 +398,67 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
         )
     )    
 
+    create_adhoc_model = apigw.Model(
+        scope, "CreateAdHocModel",
+        rest_api=rest_api,
+        content_type="application/json",
+        schema=apigw.JsonSchema(
+            type=apigw.JsonSchemaType.OBJECT,
+            required=[
+                "tripName", "stops",
+                "estimatedKm", "tollCost",
+                "effectiveFrom", "effectiveTo"
+            ],
+            properties={
+                "routeName": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.STRING,
+                    description="Name of the route"
+                ),
+                "stops": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.ARRAY,
+                    description="Ordered list of route stops with optional distance/time from previous stop",
+                    items=apigw.JsonSchema(
+                        type=apigw.JsonSchemaType.OBJECT,
+                        required=["loc"],
+                        properties={
+                            "loc": apigw.JsonSchema(
+                                type=apigw.JsonSchemaType.STRING,
+                                description="Location ID of the stop"
+                            ),
+                            "distancePrev": apigw.JsonSchema(
+                                type=apigw.JsonSchemaType.NUMBER,
+                                description="Distance from previous stop in km"
+                            ),
+                            "timePrev": apigw.JsonSchema(
+                                type=apigw.JsonSchemaType.NUMBER,
+                                description="Travel time from previous stop in readable format (e.g., '1h 30m')"
+                            )
+                        }
+                    )
+                ),
+                "estimatedKm": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.NUMBER,
+                    description="Estimated total distance (in km)"
+                ),
+                "tollCost": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.NUMBER,
+                    description="Total toll cost for the route"
+                ),
+                "effectiveFrom": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.STRING,
+                    format="date",
+                    description="Effective start date"
+                ),
+                "effectiveTo": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.STRING,
+                    format="date",
+                    description="Effective end date"
+                )
+            }
+        )
+    )
+
+
     return {
         "contract_create_model": contract_create_model,
         "update_contract_model": update_contract_model,
@@ -412,7 +473,8 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
         "verify_vehicle_details_model": verify_vehicle_details_model,
         "verify_gps_device_status_model": verify_gps_device_status_model,
         "process_approval_model": process_approval_model,
-        "refresh_vehicle_status": refresh_vehicle_status
+        "refresh_vehicle_status": refresh_vehicle_status,
+        "create_adhoc_model": create_adhoc_model
 
     }
 
