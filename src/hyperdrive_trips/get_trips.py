@@ -1795,6 +1795,19 @@ def update_trip_track(event, token_data=None, _allowed_locations=None):
                 if incomplete_stops_count and incomplete_stops_count > 0:
                     return error_response(error="Failed", details=f"Cannot update. Previous stops must be completed first.", status_code=400)
 
+            # Check if doc_gen is required from shipment table
+            is_doc_gen_req = text(f"""
+                    SELECT count(*)
+                    FROM {TRAN_SCHEMA}.shipment
+                    WHERE from_loc = :loc
+                    AND ship_date::date = CURRENT_DATE
+                """)
+
+            doc_get_count = connection.execute(is_doc_gen_req, {'loc': loc}).scalar()
+
+            if doc_get_count > 0:
+                return error_response(error="Failed", details=f"Cannot Dispatch. Document generation is required for {loc} before dispatch for current date.", status_code=400)
+
             params = {
                 'trip_id': trip_id,
                 'loc': loc,

@@ -83,6 +83,7 @@ class HyperdriveUatStack(Stack):
             environment={
                 "SECRET_NAME": "hyperdrive_uat",
                 "HYPERDRIVE_SCHEMA": "hyperdrive_dev",
+                "TRAN_SCHEMA": "tran_dev",
                 "REGION": "ap-south-1",
                 "JWT_SECRET_KEY": "hyperdrive",
                 "S3_BUCKET": "more-hyperdrive",
