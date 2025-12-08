@@ -217,6 +217,26 @@ def update_trip_status(event, token_data):
 
             connection.execute(update_sql, params)
 
+            # 4. Perform the Update for trip_track
+            update_tt_sql = text(f"""
+                UPDATE {HYPERDRIVE_SCHEMA}.trip_track
+                SET
+                    loc_arr_act = CURRENT_TIMESTAMP,
+                    loc_dep_act = CURRENT_TIMESTAMP,
+                    status = 'Completed',
+                    updated_by = :user_id,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE trip_id = :trip_id
+                AND loc_type = 'source'
+            """)
+
+            params = {
+                'trip_id': trip_id,
+                'user_id': user_id
+            }
+
+            connection.execute(update_tt_sql, params)
+
         logger.info(f"Updated trip ID {trip_id} to status '{status}' by user {user_id}")
 
         res = {
