@@ -378,7 +378,6 @@ class TripsApi(Construct):
         )
 
         loc_in_trip_validation_resource = trips_resource.add_resource("locInTripValidation")
-        loc_in_trip_validation_model = models["loc_in_trip_validation"]
         loc_in_trip_validation_resource.add_method(
             "GET",
             trips_lambda_integration,
