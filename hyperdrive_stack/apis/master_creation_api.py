@@ -335,3 +335,27 @@ class GeneralApplicationApi(Construct):
             request_models={"application/json": models["upload_documents_model"]},
             method_responses=method_response
         )        
+
+
+class TripsApi(Construct):
+    def __init__(self, scope: Construct, id: str, *, rest_api: apigw.RestApi, api_v1_resource: apigw.IResource, request_validator: apigw.RequestValidator, master_lambda: _lambda.Function):
+        super().__init__(scope, id)
+
+        master_lambda_integration = create_proxy_integration(master_lambda)
+        method_response = create_method_response()
+
+        # Create models once and store them
+        models = master_creation_models(self, rest_api)
+
+        version = api_v1_resource
+                
+        trips = version.add_resource("trips")
+
+        create_ad_hoc = trips.add_resource("createAdHoc")
+        create_ad_hoc.add_method(
+            "POST",
+            master_lambda_integration,
+            request_validator=request_validator,
+            request_models={"application/json": models["route_create_model"]},
+            method_responses=method_response
+        )
