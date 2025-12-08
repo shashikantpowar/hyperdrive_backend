@@ -514,6 +514,7 @@ class RateService:
         base_joins = f"""
             INNER JOIN {secrets.SCHEMA}.contract_mast cm 
                 ON cm.contract_id = rm.contract_id
+            INNER JOIN {secrets.MASTER_SCHEMA}.supplier s ON s.supplier = cm.vendor_id
             LEFT JOIN {secrets.SCHEMA}.route_mast rt 
                 ON rt.route_id = rm.trip_rate_route_id
             LEFT JOIN {secrets.SCHEMA}.fleet_mast fm_primary
@@ -537,6 +538,8 @@ class RateService:
                 rm.created_at::varchar, rm.updated_at::varchar,
                 fm_primary.vehicle_num AS primary_vehicle_num, rm.created_by,
                 fm_secondary.vehicle_num AS secondary_vehicle_num,
+                cm.vendor_id,
+                s.sup_name,
                 CASE 
                     WHEN EXISTS (
                         SELECT 1 
