@@ -1511,8 +1511,12 @@ def trip_progress_details(event, token_data):
             COALESCE(cm.freight_method, 'MGPKM') as freight_method,
             ru.source_loc AS source_loc_code,
             sl.loc_name AS source_loc_name,
+            sl.latitude AS source_lat,
+            sl.longitude AS source_long,
             ru.sink_dest AS sink_loc_code,
             dl.loc_name AS sink_loc_name,
+            dl.latitude AS sink_lat,
+            dl.longitude AS sink_long,
             tt_in.pl_open as sink_lock_open,
             tt_in.track_id as sink_track_id,
             t.actual_km,
@@ -1532,7 +1536,9 @@ def trip_progress_details(event, token_data):
                     'status', tt_sub.status,
                     'nonOpsReason', tt_sub.nonops_reason,
                     'isActive', tt_sub.is_active,
-                    'lockOpen',tt_sub.pl_open
+                    'lockOpen',tt_sub.pl_open,
+                    'lat',loc_detail.latitude,
+                    'long',loc_detail.longitude
                 ) ORDER BY tt_sub.sequence_order)
                 FROM
                     {HYPERDRIVE_SCHEMA}.trip_track tt_sub
