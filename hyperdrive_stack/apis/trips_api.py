@@ -376,3 +376,17 @@ class TripsApi(Construct):
             request_models={"application/json": webhook_model},
             method_responses=method_response
         )
+
+        loc_in_trip_validation_resource = trips_resource.add_resource("locInTripValidation")
+        loc_in_trip_validation_model = models["loc_in_trip_validation"]
+        loc_in_trip_validation_resource.add_method(
+            "GET",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            api_key_required=True,
+            request_parameters={
+                "method.request.querystring.tripId": True,
+                "method.request.querystring.locCodes": True
+            },
+            method_responses=method_response
+        )

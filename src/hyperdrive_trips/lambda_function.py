@@ -340,6 +340,15 @@ def main(event, context=None):
             response = update_padlock_status(event=payload, token_data=token_data)
             return to_proxy_response(response)
         
+        if raw_path == '/v1/trips/locInTripValidation':
+            query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
+            params = {
+                    "tripId": int(query_params.get("tripId")),
+                    "locCodes": query_params.get("locCodes")
+                }
+            validate(event=params, schema=schemas.LOC_IN_TRIP_VALIDATION)
+            return webhook_handler.validate_locs_in_trip(event, token_data=token_data)
+
         else:
             return error_response(status_code=404, details="Endpoint not found", error="Failed")
 

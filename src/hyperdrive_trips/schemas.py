@@ -592,3 +592,17 @@ TRIP_STATUS_WEBHOOK = {
   },
   "required": ["tripId", "newStatus", "source", "fromLoc"]
 }
+
+LOC_IN_TRIP_VALIDATION = {
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "tripId": { "type": "integer" },
+    "locCodes": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "integer" }
+    }
+  },
+  "required": ["tripId", "locCodes"]
+}
