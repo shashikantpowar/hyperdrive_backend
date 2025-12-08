@@ -347,11 +347,11 @@ class TripsApiExtended(Construct):
         # Create models once and store them
         models = master_creation_models(self, rest_api)
 
-        # version = api_v1_resource
+        version = api_v1_resource
                 
-        trips = api_v1_resource 
+        adhoc_trips = version.add_resource("adHoc")
 
-        create_ad_hoc = trips.add_resource("createAdHoc")
+        create_ad_hoc = adhoc_trips.add_resource("create")
         create_ad_hoc.add_method(
             "POST",
             master_lambda_integration,
