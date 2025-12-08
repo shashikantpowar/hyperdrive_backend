@@ -131,7 +131,10 @@ def handle_get_created_trips(event, token_data=None):
                 cte_progress AS (
                     SELECT
                         t.trip_id,
-                        COUNT(DISTINCT ssm.sequence_id) AS total_planned_stops,
+                        COUNT(DISTINCT CASE 
+                                WHEN tt.loc_type='stop'
+                                THEN ssm.sequence_id
+                                END) AS total_planned_stops,
                         COUNT(DISTINCT CASE 
                                 -- A stop is "complete" if it's dispatched OR skipped/cancelled
                                 WHEN tt.loc_dep_act IS NOT NULL OR tt.status IN ('skipped', 'cancelled')
@@ -1510,6 +1513,11 @@ def trip_progress_details(event, token_data):
             sl.loc_name AS source_loc_name,
             ru.sink_dest AS sink_loc_code,
             dl.loc_name AS sink_loc_name,
+            tt_in.pl_open as sink_lock_open,
+            tt_in.track_id as sink_track_id,
+            t.actual_km,
+            t.actual_cost,
+            t.tot_trip_cost,            
             ---Calculate percentage from the CTE
             COALESCE((tp.completed_stops::NUMERIC / NULLIF(tp.total_planned_stops, 0)::NUMERIC * 100)::INT, 0) AS progress_percentage,
             (
@@ -1524,17 +1532,21 @@ def trip_progress_details(event, token_data):
                     'status', tt_sub.status,
                     'nonOpsReason', tt_sub.nonops_reason,
                     'isActive', tt_sub.is_active,
-                    'lockOpen',tt_sub.pl_open
+                    'lockOpen',tt_sub.pl_open,
+                    'track_id', tt_sub.trackId
                 ) ORDER BY tt_sub.sequence_order)
                 FROM
                     {HYPERDRIVE_SCHEMA}.trip_track tt_sub
                 INNER JOIN
                     master.loc loc_detail ON tt_sub.loc = loc_detail.loc
                 WHERE
-                    tt_sub.trip_id = t.trip_id
+                    tt_sub.trip_id = t.trip_id and tt_sub.loc_type = 'stop'
             )::TEXT AS stops
         FROM
             {HYPERDRIVE_SCHEMA}.trip t
+        LEFT JOIN (select trip_id , pl_open, track_id from {HYPERDRIVE_SCHEMA}.trip_track tt 
+                    where tt.trip_id = :trip_id and tt.loc_type = 'sink') 
+                tt_in on t.trip_id = tt_in.trip_id
         LEFT JOIN
             {HYPERDRIVE_SCHEMA}.route_mast ru ON t.route_id = ru.route_id
         LEFT JOIN
@@ -1618,7 +1630,7 @@ def propose_updated_distance(event, token_data=None, _allowed_locations=None):
             FROM
                 {HYPERDRIVE_SCHEMA}.trip t
             WHERE
-                t.trip_id = :trip_id AND t.is_active IS TRUE AND t.trip_status = 'Ended'
+                t.trip_id = :trip_id AND t.is_active IS TRUE AND t.trip_status = 'InTransit'
             """)
 
             trip_km_df = pd.read_sql(trip_km_sql, con=connection, params={'trip_id': trip_id})
@@ -1649,7 +1661,7 @@ def propose_updated_distance(event, token_data=None, _allowed_locations=None):
                     LEFT JOIN hyperdrive_dev.rate_mast rtm ON rtm.rate_id = tp.rate_id
                     LEFT JOIN hyperdrive_dev.contract_mast cm ON cm.contract_id = rtm.contract_id
                 WHERE
-                    AND tp.trip_id = :trip_id
+                    tp.trip_id = :trip_id
                 """)
 
                 # 3. FETCH the proposed cost
