@@ -337,7 +337,7 @@ class GeneralApplicationApi(Construct):
         )        
 
 
-class TripsApi(Construct):
+class TripsApiExtended(Construct):
     def __init__(self, scope: Construct, id: str, *, rest_api: apigw.RestApi, api_v1_resource: apigw.IResource, request_validator: apigw.RequestValidator, master_lambda: _lambda.Function):
         super().__init__(scope, id)
 
