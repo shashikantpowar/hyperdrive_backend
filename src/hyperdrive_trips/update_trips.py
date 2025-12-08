@@ -115,6 +115,7 @@ def update_trip_stop_sequence(event, token_data=None, _allowed_locations=None):
                 FROM {HYPERDRIVE_SCHEMA}.trip_track tt
                 INNER JOIN master.loc ml ON tt.loc = ml.loc
                 WHERE tt.trip_id = :trip_id
+                AND tt.loc_type = 'stop'
                 ORDER BY tt.sequence_order
             """)
             all_stops = connection.execute(fetch_all_sql, {'trip_id': trip_id}).fetchall()
