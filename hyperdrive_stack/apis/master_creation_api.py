@@ -356,6 +356,6 @@ class TripsApiExtended(Construct):
             "POST",
             master_lambda_integration,
             request_validator=request_validator,
-            request_models={"application/json": models["route_create_model"]},
+            request_models={"application/json": models["create_adhoc_model"]},
             method_responses=method_response
         )
