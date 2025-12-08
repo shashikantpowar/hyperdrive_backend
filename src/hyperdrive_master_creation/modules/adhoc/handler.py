@@ -71,11 +71,7 @@ def create_ad_hoc(**kwargs):
     except ValueError as e:
         return error_response(status_code=400, error=f"Invalid date format: {e}")
     except TripSubsetOverlap as e:
-                        return error_response(
-                            status_code=409,
-                            error="Overlapping active trips found",
-                            result=e.conflicts     # exactly what frontend UX requires
-                        )
+        return error_response(status_code=409,error="Overlapping active trips found",result=e.payload)
     except RouteNameAlreadyExist as e:
         return error_response(status_code=400, error= f"Route name '{payload.get('route_name')}' already exists. Please use a different name")
 
