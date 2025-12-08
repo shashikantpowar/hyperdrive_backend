@@ -342,10 +342,15 @@ def main(event, context=None):
         
         if raw_path == '/v1/trips/locInTripValidation':
             query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
+            loc_codes_str = query_params.get("locCodes")
+            try:
+                loc_codes = json.loads(loc_codes_str)
+            except (json.JSONDecodeError, TypeError):
+                loc_codes = []
             params = {
-                    "tripId": int(query_params.get("tripId")),
-                    "locCodes": query_params.get("locCodes")
-                }
+                "tripId": int(query_params.get("tripId")),
+                "locCodes": loc_codes
+            }
             validate(event=params, schema=schemas.LOC_IN_TRIP_VALIDATION)
             return webhook_handler.validate_locs_in_trip(event, token_data=token_data)
 
