@@ -156,9 +156,9 @@ def handle_get_created_trips(event, token_data=None):
                 dl.loc_name as sink_loc_name,
                 t.trip_locked_by,
                 ad.name as trip_locked_by_name,
-                cp.total_planned_stops AS stops_count,
+                COALESCE(cp.total_planned_stops, 0) AS stops_count,
                 -- Calculate non-ops count from trip_track
-                COUNT(DISTINCT CASE WHEN tt.is_active IS FALSE THEN tt.loc END) AS non_ops_count,
+                COALESCE(COUNT(DISTINCT CASE WHEN tt.is_active IS FALSE THEN tt.loc END), 0) AS non_ops_count,
                 cw.weight AS dispatch_wt,
                 COALESCE((cp.completed_stops::NUMERIC / NULLIF(cp.total_planned_stops, 0)::NUMERIC * 100)::INT, 0) AS progress_percentage
             FROM
