@@ -398,6 +398,61 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
         )
     )    
 
+    preview_adhoc_model =  apigw.Model(
+        scope, "CreateAdHocModel",
+        rest_api=rest_api,
+        content_type="application/json",
+        schema=apigw.JsonSchema(
+            type=apigw.JsonSchemaType.OBJECT,
+            required=["tripName","stops","effectiveFrom","effectiveTo"],
+            properties={
+                "tripName": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.STRING,
+                    description="Name of the adhoc trip being previewed"
+                ),
+                "effectiveFrom": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.STRING,
+                    format="date",
+                    description="Trip start date"
+                ),
+                "effectiveTo": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.STRING,
+                    format="date",
+                    description="Trip end date"
+                ),
+                "estimatedKm": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.NUMBER,
+                    description="Estimated total distance (optional)"
+                ),
+                "estimatedTime": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.NUMBER,
+                    description="Estimated total travel time in minutes (optional)"
+                ),
+                "tollCost": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.NUMBER,
+                    description="Toll cost (optional)"
+                ),
+                "stops": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.ARRAY,
+                    description="Ordered stops of the adhoc trip",
+                    items=apigw.JsonSchema(
+                        type=apigw.JsonSchemaType.OBJECT,
+                        required=["loc"],
+                        properties={
+                            "loc": apigw.JsonSchema(
+                                type=apigw.JsonSchemaType.STRING,
+                                description="Location ID"
+                            ),
+                            "sequenceOrder": apigw.JsonSchema(
+                                type=apigw.JsonSchemaType.NUMBER,
+                                description="Sequence position of the stop"
+                            )
+                        }
+                    )
+                )
+            }
+        )
+    )
     create_adhoc_model = apigw.Model(
         scope, "CreateAdHocModel",
         rest_api=rest_api,
@@ -410,50 +465,50 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
                 "effectiveFrom", "effectiveTo"
             ],
             properties={
-                "routeName": apigw.JsonSchema(
+                "tripName": apigw.JsonSchema(
                     type=apigw.JsonSchemaType.STRING,
-                    description="Name of the route"
+                    description="Name of the adhoc trip"
                 ),
                 "stops": apigw.JsonSchema(
                     type=apigw.JsonSchemaType.ARRAY,
-                    description="Ordered list of route stops with optional distance/time from previous stop",
+                    description="Ordered list of stops for the route",
                     items=apigw.JsonSchema(
                         type=apigw.JsonSchemaType.OBJECT,
                         required=["loc"],
                         properties={
                             "loc": apigw.JsonSchema(
                                 type=apigw.JsonSchemaType.STRING,
-                                description="Location ID of the stop"
+                                description="Location ID"
                             ),
                             "distancePrev": apigw.JsonSchema(
                                 type=apigw.JsonSchemaType.NUMBER,
-                                description="Distance from previous stop in km"
+                                description="Distance from previous stop (km)"
                             ),
                             "timePrev": apigw.JsonSchema(
                                 type=apigw.JsonSchemaType.NUMBER,
-                                description="Travel time from previous stop in readable format (e.g., '1h 30m')"
+                                description="Travel time from previous stop (minutes)"
                             )
                         }
                     )
                 ),
                 "estimatedKm": apigw.JsonSchema(
                     type=apigw.JsonSchemaType.NUMBER,
-                    description="Estimated total distance (in km)"
+                    description="Total estimated distance (km)"
                 ),
                 "tollCost": apigw.JsonSchema(
                     type=apigw.JsonSchemaType.NUMBER,
-                    description="Total toll cost for the route"
+                    description="Total toll cost"
                 ),
                 "effectiveFrom": apigw.JsonSchema(
                     type=apigw.JsonSchemaType.STRING,
                     format="date",
-                    description="Effective start date"
+                    description="Start date (YYYY-MM-DD)"
                 ),
                 "effectiveTo": apigw.JsonSchema(
                     type=apigw.JsonSchemaType.STRING,
                     format="date",
-                    description="Effective end date"
-                )
+                    description="End date (YYYY-MM-DD)"
+                ),
             }
         )
     )
@@ -474,7 +529,8 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
         "verify_gps_device_status_model": verify_gps_device_status_model,
         "process_approval_model": process_approval_model,
         "refresh_vehicle_status": refresh_vehicle_status,
-        "create_adhoc_model": create_adhoc_model
+        "create_adhoc_model": create_adhoc_model,
+        "preview_adhoc_model": preview_adhoc_model
 
     }
 

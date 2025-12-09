@@ -148,6 +148,7 @@ class PadlockProcess():
     def update(self, payload):
         trip_id = payload.get("trip_id")
         store_id = payload.get("loc")
+        track_id = payload.get("track_id")
         sdk_response = payload.get("sdk_response")
         status = payload.get("status", False)
         print("🐍 File: padlock/service.py | Line: 148 | update ~ sdk_response",sdk_response)
@@ -176,10 +177,10 @@ class PadlockProcess():
             UPDATE {HYPERDRIVE_SCHEMA}.trip_track
             SET loc_arr_act = NOW(), pl_open = :s,
             updated_by = :u, updated_at = NOW()
-            WHERE trip_id = :t AND is_active = TRUE and loc = :l
+            WHERE trip_id = :t AND is_active = TRUE and loc = :l and track_id = :tid
             RETURNING trip_id as tripId, {trip.get("padlock_id")} as padlockId, pl_open as plOpen, loc_arr_act::varchar as locArrAct, updated_at::varchar as updatedAt;
         """)
-        row = self.session.execute(update_q,{"t": trip_id,"l": store_id, "u": str(self.user_id), "s": status}).mappings().fetchone()
+        row = self.session.execute(update_q,{"t": trip_id,"l": store_id, "u": str(self.user_id), "s": status, "tid": track_id}).mappings().fetchone()
         self.session.commit()
 
         result = {snack_to_camel_case(k): v for k, v in dict(row).items()} if row else {}

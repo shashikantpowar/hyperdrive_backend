@@ -351,6 +351,16 @@ class TripsApiExtended(Construct):
                 
         adhoc_trips = version.add_resource("adHocTrips")
 
+
+        preview_ad_hoc = adhoc_trips.add_resource("previewAdHoc")
+        preview_ad_hoc.add_method(
+            "POST",
+            master_lambda_integration,
+            request_validator=request_validator,
+            request_models={"application/json": models["preview_adhoc_model"]},
+            method_responses=method_response
+        )
+
         create_ad_hoc = adhoc_trips.add_resource("createAdHoc")
         create_ad_hoc.add_method(
             "POST",
