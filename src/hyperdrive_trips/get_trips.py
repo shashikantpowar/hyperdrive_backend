@@ -130,26 +130,18 @@ def handle_get_created_trips(event, token_data=None):
                 ),
                 cte_progress AS (
                     SELECT
-                        t.trip_id,
-                        COUNT(DISTINCT CASE 
-                                WHEN tt.loc_type='stop'
-                                THEN ssm.sequence_id
-                                END) AS total_planned_stops,
-                        COUNT(DISTINCT CASE 
-                                -- A stop is "complete" if it's dispatched OR skipped/cancelled
-                                WHEN tt.loc_dep_act IS NOT NULL OR tt.status IN ('skipped', 'cancelled')
-                                THEN ssm.sequence_id 
-                               END) AS completed_stops
+                        tt.trip_id,
+                        COUNT(DISTINCT CASE WHEN tt.is_active IS TRUE THEN tt.loc END) AS total_planned_stops,
+                        COUNT(DISTINCT CASE
+                            WHEN (tt.loc_arr_act IS NOT NULL) AND tt.is_active IS TRUE
+                            THEN tt.loc
+                        END) AS completed_stops
                     FROM
-                        {HYPERDRIVE_SCHEMA}.trip t
-                    LEFT JOIN
-                        {HYPERDRIVE_SCHEMA}.route_mast ru ON t.route_id = ru.route_id
-                    LEFT JOIN
-                        {HYPERDRIVE_SCHEMA}.store_sequence_mast ssm ON ru.route_id = ssm.route_id
-                    LEFT JOIN
-                        {HYPERDRIVE_SCHEMA}.trip_track tt ON t.trip_id = tt.trip_id AND ssm.loc = tt.loc
+                        {HYPERDRIVE_SCHEMA}.trip_track tt
+                    WHERE
+                        loc_type <> 'source'
                     GROUP BY
-                        t.trip_id
+                        tt.trip_id
                 )
             SELECT
                 t.trip_id,
@@ -168,7 +160,7 @@ def handle_get_created_trips(event, token_data=None):
                 -- Calculate non-ops count from trip_track
                 COUNT(DISTINCT CASE WHEN tt.is_active IS FALSE THEN tt.loc END) AS non_ops_count,
                 cw.weight AS dispatch_wt,
-                (cp.completed_stops::NUMERIC / NULLIF(cp.total_planned_stops, 0)::NUMERIC * 100)::INT AS progress_percentage
+                COALESCE((cp.completed_stops::NUMERIC / NULLIF(cp.total_planned_stops, 0)::NUMERIC * 100)::INT, 0) AS progress_percentage
             FROM
                 {HYPERDRIVE_SCHEMA}.trip t
             INNER JOIN {HYPERDRIVE_SCHEMA}.route_mast ru ON (t.route_id = ru.route_id)
