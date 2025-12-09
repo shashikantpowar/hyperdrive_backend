@@ -1511,8 +1511,12 @@ def trip_progress_details(event, token_data):
             COALESCE(cm.freight_method, 'MGPKM') as freight_method,
             ru.source_loc AS source_loc_code,
             sl.loc_name AS source_loc_name,
+            sl.latitude AS source_lat,
+            sl.longitude AS source_long,
             ru.sink_dest AS sink_loc_code,
             dl.loc_name AS sink_loc_name,
+            dl.latitude AS sink_lat,
+            dl.longitude AS sink_long,
             tt_in.pl_open as sink_lock_open,
             tt_in.track_id as sink_track_id,
             t.actual_km,
@@ -1533,7 +1537,9 @@ def trip_progress_details(event, token_data):
                     'nonOpsReason', tt_sub.nonops_reason,
                     'isActive', tt_sub.is_active,
                     'lockOpen',tt_sub.pl_open,
-                    'trackId',tt_sub.track_id
+                    'trackId',tt_sub.track_id,
+                    'lat', loc_detail.latitude,
+                    'long', loc_detail.longitude
                 ) ORDER BY tt_sub.sequence_order)
                 FROM
                     {HYPERDRIVE_SCHEMA}.trip_track tt_sub
@@ -1788,6 +1794,19 @@ def update_trip_track(event, token_data=None, _allowed_locations=None):
 
                 if incomplete_stops_count and incomplete_stops_count > 0:
                     return error_response(error="Failed", details=f"Cannot update. Previous stops must be completed first.", status_code=400)
+
+            # Check if doc_gen is required from shipment table
+            is_doc_gen_req = text(f"""
+                    SELECT count(*)
+                    FROM {TRAN_SCHEMA}.shipment
+                    WHERE from_loc = :loc
+                    AND ship_date::date = CURRENT_DATE
+                """)
+
+            doc_get_count = connection.execute(is_doc_gen_req, {'loc': loc}).scalar()
+
+            if doc_get_count > 0:
+                return error_response(error="Failed", details=f"Cannot Dispatch. Document generation is required for {loc} before dispatch for current date.", status_code=400)
 
             params = {
                 'trip_id': trip_id,

@@ -91,3 +91,71 @@ def handle_trip_status_webhook(event, token_data=None):
     except Exception as e:
         logger.error(f"Error processing trip status webhook: {str(e)}", exc_info=True)
         return error_response("Internal Server Error", 500, str(e))
+
+#@require_scope_for_any_location(VIEW_TRIP)
+def validate_locs_in_trip(event, token_data=None, _allowed_locations=None):
+    """
+    Validates if specific locations are part of a trip's route.
+    Input: tripId (int), locCodes (array of integers).
+    Returns: { loc_code: boolean }
+    """
+    try:
+        query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
+        
+        # Get tripId from query params
+        trip_id = int(query_params.get('tripId'))
+        
+        # Get locCodes - it's already parsed as an array in main.py
+        loc_codes_str = query_params.get('locCodes', '')
+        
+        # Check if it's already an array (parsed in main.py) or still a string
+        if isinstance(loc_codes_str, list):
+            loc_codes = loc_codes_str
+        else:
+            # Fallback: parse as comma-separated string or JSON array string
+            try:
+                # Try parsing as JSON first (for "[4065, 171, 667]" format)
+                import json
+                loc_codes = json.loads(loc_codes_str) if loc_codes_str else []
+            except (json.JSONDecodeError, ValueError):
+                # Fall back to comma-separated format
+                try:
+                    loc_codes = [int(code.strip()) for code in loc_codes_str.split(',') if code.strip()]
+                except ValueError:
+                    return error_response("Failed", 400, "locCodes must be a comma-separated list of integers")
+        
+        if not loc_codes:
+            return error_response("Failed", 400, "locCodes cannot be empty")
+
+        # 1. Fetch ALL actual stops for this trip from trip_track
+        sql = text(f"""
+            SELECT tt.loc 
+            FROM {HYPERDRIVE_SCHEMA}.trip_track tt
+            LEFT JOIN {HYPERDRIVE_SCHEMA}.trip t ON tt.trip_id = t.trip_id
+            WHERE tt.trip_id = :trip_id
+            AND t.trip_date = CURRENT_DATE
+        """)
+
+        with postgres_c.begin() as connection:
+            result = connection.execute(sql, {'trip_id': trip_id}).fetchall()
+            
+            # Create a set of valid locations for O(1) lookup
+            valid_stops = {row[0] for row in result}
+
+        validation_result = {
+            loc: (loc in valid_stops) 
+            for loc in loc_codes
+        }
+
+        logger.info(f"Validated {len(loc_codes)} locations for trip {trip_id}")
+
+        res = {
+            "statusCode": 200,
+            "msg": "Success",
+            "result": validation_result
+        }
+        return to_proxy_response(res)
+
+    except Exception as e:
+        logger.error(f"Error validating locations in trip: {str(e)}", exc_info=True)
+        return error_response("Failed", 500, str(e))

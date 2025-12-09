@@ -29,6 +29,7 @@ def create_sso_session():
 APP_NAME = os.environ.get("APP_NAME")
 HYPERDRIVE_SCHEMA = os.environ.get("HYPERDRIVE_SCHEMA", "hyperdrive_dev")
 WMS_SCHEMA = os.environ.get("WMS_SCHEMA")
+TRAN_SCHEMA = os.environ.get("TRAN_SCHEMA")
 SECRET_NAME = os.environ.get("SECRET_NAME","hyperdrive_uat")
 S3_FOLDER = os.environ.get("S3_FOLDER")
 S3_BUCKET = os.environ.get("S3_BUCKET")
@@ -75,5 +76,6 @@ s3_client = boto3.client("s3", region_name="ap-south-1")
 
 WMS_PATHS = {
     '/v1/trips/wms_trips',
-    '/v1/trips/webhook/status'
+    '/v1/trips/webhook/status',
+    '/v1/trips/locInTripValidation'
 }
