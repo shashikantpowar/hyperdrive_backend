@@ -153,6 +153,7 @@ class ApprovalService:
         apply_loc_latlng("source_loc")
 
         return block
+
     def _fetch_loc_names(self, loc_ids: List[int]) -> Dict[int, str]:
         """Batch fetch loc_name for given loc IDs."""
         if not loc_ids:
@@ -204,20 +205,6 @@ class ApprovalService:
         loc_ids = [s.get("loc") for s in stops if isinstance(s, dict) and s.get("loc") is not None]
         name_map = self._fetch_loc_names([int(x) for x in loc_ids])
         return [self._normalize_stop(s, name_map) for s in stops if isinstance(s, dict)]
-
-    # def _compute_diff(old_dict: dict, new_dict: dict) -> dict:
-    #     """
-    #     Computes {field: {"old": ..., "new": ...}} only for changed keys.
-    #     Comparison is shallow (field by field) — extend if you need nested diffs.
-    #     """
-    #     diff = {}
-    #     keys = set(old_dict.keys()) | set(new_dict.keys())
-    #     for k in keys:
-    #         old = old_dict.get(k)
-    #         new = new_dict.get(k)
-    #         if old != new:
-    #             diff[k] = {"old": old, "new": new}
-    #     return diff
     
     def raise_approval(
         self,
@@ -446,14 +433,89 @@ class ApprovalService:
             print(f"🔄 Updated rate {rid} effective period → {adj_from} to {adj_to}")
 
         self.c.commit()    
-        
+
+    def _apply_adhoc_trip_resolution(self, payload_json: dict):
+        """
+        Applies YES / NO action for AdHoc trip approval resolution.
+
+        YES → Mark overlapping stops in trip_track as NON_OP
+        NO  → Cancel all overlapping trips (trip_status = CANCELLED)
+        """
+
+        action = (payload_json.get("adhoc_action") or "").upper()
+        overlapping_trips = payload_json.get("overlapping_trips") or []
+        request_stops = payload_json.get("request_stops") or []
+        adhoc_trip_id = payload_json.get("adhoc_trip_id")
+
+        if not overlapping_trips:
+            print("⚠️ No overlapping trips found for adhoc resolution.")
+            return
+
+        req_len = len(request_stops)
+        req_middle_stops = request_stops[1:-1] if req_len > 2 else request_stops
+
+        if action == "NO":
+            trip_ids = [t.get("tripId") for t in overlapping_trips if t.get("tripId")]
+
+            if not trip_ids:
+                return
+
+            cancel_sql = text(f"""
+                UPDATE {secrets.SCHEMA}.trip
+                SET trip_status = 'CANCELLED',
+                    updated_at = NOW()
+                WHERE trip_id = ANY(:trip_ids)
+            """)
+
+            self.c.execute(cancel_sql, {"trip_ids": trip_ids})
+            print(f"❗ NO selected → Cancelled trips: {trip_ids}")
+            return
+
+        if action == "YES":
+            for trip in overlapping_trips:
+                trip_id = trip.get("tripId")
+                stops = trip.get("stops") or []
+
+                trip_locs = [s.get("loc") for s in stops]
+                trip_len = len(trip_locs)
+
+                if req_len == 2:
+                    if trip_len != 2:
+                        continue
+                    matching_locs = set(request_stops) & set(trip_locs)
+                else:
+                    trip_middle = trip_locs[1:-1]
+                    matching_locs = set(req_middle_stops) & set(trip_middle)
+
+                if not matching_locs:
+                    continue
+
+                nonop_sql = text(f"""
+                    UPDATE {secrets.SCHEMA}.trip_track
+                    SET op_status = 'NON_OP',
+                        updated_at = NOW()
+                    WHERE trip_id = :trip_id
+                    AND loc = ANY(:locs)
+                """)
+
+                self.c.execute(
+                    nonop_sql,
+                    {"trip_id": trip_id, "locs": list(matching_locs)}
+                )
+
+                print(f"✔ YES → Marked NON_OP for Trip {trip_id}, stores: {list(matching_locs)}")
+
+            return
+
     def process_single(self, approver_id: int, approval_id: int, status: str, remarks: str = None):
+
         q = text(f"""
             SELECT *
             FROM {secrets.SCHEMA}.approval_queue
             WHERE id = :id
         """)
         row = self.c.execute(q, {"id": approval_id}).mappings().first()
+
         if not row:
             return {"error": f"Approval ID {approval_id} not found."}, 404
 
@@ -461,13 +523,30 @@ class ApprovalService:
         if current_status != "pending":
             return {"error": f"Approval ID {approval_id} is already {current_status}."}, 400
 
+        # Normalize values
+        entity_type = row["entity_type"]
+        action_type = (row["action_type"] or "").lower()
+        payload_json = row.get("payload_json") or {}
+
         if status.lower() == "approved":
             try:
+
+                is_adhoc_legacy = payload_json.get("type") == "adhoc_trip_resolution"
+                is_adhoc = payload_json.get("is_adhoc") is True
+                adhoc_action = (payload_json.get("adhoc_action") or "").upper()
+
+                if (
+                    entity_type == "trip"
+                    and action_type == "create"
+                    and isinstance(payload_json, dict)
+                    and (is_adhoc or is_adhoc_legacy)
+                    and adhoc_action in ("YES", "NO")
+                ):
+                    self._apply_adhoc_trip_resolution(payload_json)
+
                 self.apply_diff(row)
 
-                if row["action_type"].lower() == "create":
-                    entity_type = row["entity_type"]
-                    entity_id = row["entity_id"]
+                if action_type == "create":
                     table_map = {
                         "contract": "contract_mast",
                         "rate": "rate_mast",
@@ -483,12 +562,17 @@ class ApprovalService:
                                 updated_at = NOW()
                             WHERE {entity_type}_id = :eid
                         """)
-                        self.c.execute(upd_status, {"eid": entity_id, "approver_id": approver_id})                
-                if row["entity_type"] == "contract":
+                        self.c.execute(
+                            upd_status,
+                            {"eid": row["entity_id"], "approver_id": approver_id}
+                        )
+
+                if entity_type == "contract":
                     diff = row["diff_json"] or {}
                     if any(k in diff for k in ("effective_from", "effective_to")):
                         new_from = (diff.get("effective_from") or {}).get("new")
                         new_to = (diff.get("effective_to") or {}).get("new")
+
                         if not (new_from and new_to):
                             current_contract = self._get_current_data("contract", row["entity_id"], enrich=False)
                             if not new_from:
@@ -496,12 +580,8 @@ class ApprovalService:
                             if not new_to:
                                 new_to = current_contract.get("effective_to")
 
-                        # Final validation
                         if new_from and new_to:
-                            self._sync_rate_effective_dates(row["entity_id"], new_from, new_to)                        
-                        # if new_from and new_to:
-                        #     print("1111")
-                        #     self._sync_rate_effective_dates(row["entity_id"], new_from, new_to)
+                            self._sync_rate_effective_dates(row["entity_id"], new_from, new_to)
 
                 upd = text(f"""
                     UPDATE {secrets.SCHEMA}.approval_queue
@@ -511,27 +591,40 @@ class ApprovalService:
                         updated_at = NOW()
                     WHERE id = :id
                 """)
-                self.c.execute(upd, {"id": approval_id, "remarks": remarks, "approver_id": approver_id})
+                self.c.execute(
+                    upd,
+                    {"id": approval_id, "remarks": remarks, "approver_id": approver_id}
+                )
 
-                if row["entity_type"] == "trip" and row["action_type"].lower() == "update":
+                if entity_type == "trip" and action_type == "update":
                     update_trip_sql = text(f"""
                         UPDATE {secrets.SCHEMA}.trip
-                        SET approver_id = :approver_id, manual_rev_km_approval = :a, manual_rev_km_approved_at = NOW()
+                        SET approver_id = :approver_id,
+                            manual_rev_km_approval = :a,
+                            manual_rev_km_approved_at = NOW()
                         WHERE {entity_type}_id = :eid
-                    """)    
-                    self.c.execute(update_trip_sql, {"eid": row["entity_id"], "approver_id": approver_id,"a": 'Approved' })                
+                    """)
+                    self.c.execute(
+                        update_trip_sql,
+                        {
+                            "eid": row["entity_id"],
+                            "approver_id": approver_id,
+                            "a": "Approved"
+                        }
+                    )
 
                 self.c.commit()
                 return {
                     "status": "approved",
                     "approvalId": approval_id,
                     "msg": f"Approval ID {approval_id} approved successfully.",
-                    "entityType": row["entity_type"],
+                    "entityType": entity_type,
                     "entityId": row["entity_id"]
                 }, 200
+
             except Exception as e:
                 self.c.rollback()
-                print(f"❌ Failed to apply diff for approval {approval_id}: {e}")
+                print(f"❌ Failed to apply approval {approval_id}: {e}")
                 return {"error": f"Error while applying approval: {str(e)}"}, 500
 
         elif status.lower() == "rejected":
@@ -543,21 +636,34 @@ class ApprovalService:
                     approver_id = :approver_id
                 WHERE id = :id
             """)
-            self.c.execute(upd, {"id": approval_id, "remarks": remarks,"approver_id": approver_id})
+            self.c.execute(
+                upd,
+                {"id": approval_id, "remarks": remarks, "approver_id": approver_id}
+            )
 
-            if row["entity_type"] == "trip" and row["action_type"].lower() == "update":
+            if entity_type == "trip" and action_type == "update":
                 update_trip_sql = text(f"""
                     UPDATE {secrets.SCHEMA}.trip
-                    SET approver_id = :approver_id, manual_rev_km_approval = :a, manual_rev_km_approved_at = NOW()
+                    SET approver_id = :approver_id,
+                        manual_rev_km_approval = :a,
+                        manual_rev_km_approved_at = NOW()
                     WHERE {entity_type}_id = :eid
-                """)    
-                self.c.execute(update_trip_sql, {"eid": row["entity_id"], "approver_id": approver_id, "a": 'Rejected' })                
+                """)
+                self.c.execute(
+                    update_trip_sql,
+                    {
+                        "eid": row["entity_id"],
+                        "approver_id": approver_id,
+                        "a": "Rejected"
+                    }
+                )
+
             self.c.commit()
             return {
                 "status": "rejected",
                 "approvalId": approval_id,
                 "msg": f"Approval ID {approval_id} rejected.",
-                "entityType": row["entity_type"],
+                "entityType": entity_type,
                 "entityId": row["entity_id"]
             }, 200
 

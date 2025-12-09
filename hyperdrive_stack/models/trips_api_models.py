@@ -196,6 +196,7 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
             required=["loc", "tripId", "sdkResponse", "status"],
             properties={
                 "loc": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "trackId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
                 "tripId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
                 "sdkResponse": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
                 "status": apigw.JsonSchema(type=apigw.JsonSchemaType.BOOLEAN)
