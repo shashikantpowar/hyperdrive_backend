@@ -1,6 +1,6 @@
 from app_config.session import session_scope
 from utils.http_response import success_response, error_response
-from modules.adhoc.service import AdhocTripService
+from modules.adhoc.service import AdhocTripService, AdhocValidationError
 from modules.auth.authentication import require_scope_or_location
 from utils.constants import TRIP_WRITE
 import traceback
@@ -9,14 +9,6 @@ import traceback
 
 @require_scope_or_location([TRIP_WRITE], module="Trip Management")
 def preview_ad_hoc(**kwargs):
-    """
-    POST /adhoc/preview
-
-    Body:
-    {
-        "stops": [171, 3093, 3089, 1594, 171]
-    }
-    """
     token_data = kwargs.get("token_data") or {}
     payload = kwargs.get("payload") or {}
     user_id = token_data.get("employee_id")
@@ -24,13 +16,14 @@ def preview_ad_hoc(**kwargs):
     try:
         with session_scope() as s:
             svc = AdhocTripService(s, user_id)
-            res = svc.preview_ad_hoc_trip(payload)
-            return success_response(status_code=200, msg="", result=res)
+            result = svc.preview_ad_hoc_trip(payload)
+            return success_response(status_code=200, msg="", result=result)
+    except AdhocValidationError as ve:
+        return error_response(status_code=400, error="Invalid ad-hoc trip payload.", details=ve.errors)
     except Exception as e:
         print("🐍 preview_ad_hoc:", e)
         traceback.print_exc()
         return error_response(status_code=500, error="Error while previewing ad-hoc trip.")
-
 
 @require_scope_or_location([TRIP_WRITE], module="Trip Management")
 def create_ad_hoc(**kwargs):

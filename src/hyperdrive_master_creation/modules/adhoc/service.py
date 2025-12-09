@@ -1,273 +1,121 @@
+# modules/adhoc/service.py
 
 from __future__ import annotations
-from typing import Any, Dict, List, Tuple
-from datetime import datetime
 
+from typing import Any, Dict, List
 from sqlalchemy import text
 from sqlalchemy.engine import Connection
 
 from app_config.secrets import secrets
 from utils.helper import snake_to_camel_case
-from modules.approval.service import ApprovalService
+
+
+class AdhocValidationError(Exception):
+    """Raised when ad-hoc trip payload is invalid."""
+
+    def __init__(self, errors: Dict[str, str]):
+        super().__init__("Invalid ad-hoc trip payload")
+        self.errors = errors
 
 
 class AdhocTripService:
-    """
-    Service for:
-    - Previewing ad-hoc trip overlaps (no DB writes)
-    - Creating an ad-hoc trip + raising approval carrying YES/NO + overlap info
-    """
-
     def __init__(self, conn: Connection, owner_user_id: int):
         self.c = conn
         self.owner_user_id = owner_user_id
 
-    # ----------------- Helpers -----------------
-
-    def _normalize_stops_from_payload(self, raw_stops: List[Any]) -> List[Dict[str, Any]]:
+    def _normalize_stops(self, payload: Dict[str, Any]) -> List[Dict[str, int]]:
         """
-        Normalize incoming stops to:
+        Normalize stops into:
         [
-          { "loc": int, "sequenceOrder": 1 },
-          { "loc": int, "sequenceOrder": 2 },
+          {"loc": 171, "sequence_order": 1},
+          {"loc": 4065, "sequence_order": 2},
           ...
         ]
-        Accepts:
-        - [int, int, ...]
-        - [{"loc": 171}, {"loc": 3093}, ...]
-        - mix of both
         """
-        norm: List[Dict[str, Any]] = []
+        raw_stops = payload.get("stops") or []
+        norm: List[Dict[str, int]] = []
+
         for idx, s in enumerate(raw_stops, start=1):
             if isinstance(s, dict):
                 loc = s.get("loc")
             else:
                 loc = s
-            if loc is None:
-                continue
+
+            if loc is None or loc == "":
+                raise AdhocValidationError({"stops": "Each stop must have a 'loc' value."})
+
             try:
-                loc_int = int(str(loc))
-            except Exception:
-                continue
-            norm.append({"loc": loc_int, "sequenceOrder": idx})
+                loc_int = int(loc)
+            except (TypeError, ValueError):
+                raise AdhocValidationError({"stops": "All stop 'loc' values must be integers."})
+
+            norm.append({
+                "loc": loc_int,
+                "sequence_order": idx,
+            })
+
         return norm
 
-    def _fetch_loc_meta(self, loc_ids: List[int]) -> Dict[int, Dict[str, Any]]:
+    def _validate_adhoc_payload(self, payload: Dict[str, Any]) -> List[Dict[str, int]]:
         """
-        Load location metadata (name, city) for all involved loc IDs.
-        Adjust 'city' column name if your table uses a different one.
+        Validate incoming ad-hoc preview payload.
+        - Raises AdhocValidationError on any problem.
+        - Returns normalized stops on success.
         """
-        if not loc_ids:
-            return {}
+        errors: Dict[str, str] = {}
 
-        unique_ids = list({int(x) for x in loc_ids})
-        sql = text(f"""
-            SELECT loc, loc_name, city
-            FROM {secrets.MASTER_SCHEMA}.loc
-            WHERE loc = ANY(:ids)
-        """)
-        rows = self.c.execute(sql, {"ids": unique_ids}).mappings().all()
+        trip_name = payload.get("trip_name") or payload.get("tripName")
+        if not trip_name or not str(trip_name).strip():
+            errors["tripName"] = "Trip name is required."
 
-        meta: Dict[int, Dict[str, Any]] = {}
-        for r in rows:
-            loc = int(r["loc"])
-            meta[loc] = {
-                "name": r.get("loc_name"),
-                "city": r.get("city"),
-            }
-        return meta
+        stops = payload.get("stops")
+        if not isinstance(stops, list) or len(stops) < 2:
+            errors["stops"] = "At least two stops are required to preview ad-hoc trip."
 
-    def _load_active_trip_tracks(self) -> List[Dict[str, Any]]:
-        """
-        Load all active trips + their tracks for statuses:
-        Created, Assigned, ReadyToDispatch, R2D (if used).
-        We don't filter by overlap here; we'll do it in Python.
-        """
-        sql = text(f"""
-            SELECT 
-                t.trip_id,
-                t.trip_status,
-                t.is_adhoc,
-                tt.track_id,
-                tt.loc,
-                tt.sequence_order
-            FROM {secrets.SCHEMA}.trip t
-            JOIN {secrets.SCHEMA}.trip_track tt 
-              ON t.trip_id = tt.trip_id
-            WHERE 
-                COALESCE(t.is_active, TRUE) = TRUE
-                AND t.trip_status IN ('Created', 'Assigned', 'ReadyToDispatch', 'R2D')
-                AND COALESCE(tt.is_active, TRUE) = TRUE
-            ORDER BY t.trip_id, tt.sequence_order
-        """)
-        return [dict(r) for r in self.c.execute(sql).mappings().all()]
-
-    def _group_trip_tracks(self, rows: List[Dict[str, Any]]) -> Dict[int, Dict[str, Any]]:
-        """
-        Group raw trip/track rows into:
-        {
-          trip_id: {
-            "tripId": ...,
-            "tripStatus": ...,
-            "isAdhoc": bool,
-            "stops": [{loc, sequenceOrder}, ...]
-          },
-          ...
-        }
-        """
-        grouped: Dict[int, Dict[str, Any]] = {}
-        for r in rows:
-            tid = int(r["trip_id"])
-            if tid not in grouped:
-                grouped[tid] = {
-                    "tripId": tid,
-                    "tripStatus": r["trip_status"],
-                    "isAdhoc": bool(r.get("is_adhoc")),
-                    "stops": [],
-                }
-            grouped[tid]["stops"].append({
-                "loc": int(r["loc"]),
-                "sequenceOrder": int(r["sequence_order"]),
-            })
-        return grouped
-
-    # ----------------- Core Overlap Logic -----------------
-
-    def _compute_overlap(
-        self,
-        user_stops_norm: List[Dict[str, Any]],
-    ) -> Tuple[
-        List[Dict[str, Any]],      # overlappingTrips with stops + flags
-        Dict[str, List[Dict[str, Any]]]  # userStopsClassification
-    ]:
-        """
-        Implements:
-        5) If requested stops are 2 → compare only trips with 2 stops.
-        6) If requested stops > 2 → ignore first and last stop for overlap comparison.
-        """
-
-        if not user_stops_norm or len(user_stops_norm) < 2:
-            # No meaningful overlap
-            return [], {"overlappingStops": [], "nonOverlappingStops": user_stops_norm}
-
-        user_full_locs = [s["loc"] for s in user_stops_norm]
-        user_len = len(user_full_locs)
-
-        # Effective comparison set
-        if user_len == 2:
-            compare_locs = set(user_full_locs)
-            compare_on_full_len = True
-        else:
-            # Ignore first & last (source/destination)
-            inner = user_full_locs[1:-1]
-            compare_locs = set(inner)
-            compare_on_full_len = False
-
-        # Load all active trips + tracks
-        raw_rows = self._load_active_trip_tracks()
-        grouped_trips = self._group_trip_tracks(raw_rows)
-
-        # Build a master list of all locs (for name/city lookup)
-        all_loc_ids: List[int] = list(user_full_locs)
-        for trip in grouped_trips.values():
-            for s in trip["stops"]:
-                all_loc_ids.append(s["loc"])
-
-        loc_meta = self._fetch_loc_meta(all_loc_ids)
-
-        overlapping_trips: List[Dict[str, Any]] = []
-
-        # Build candidate trips based on rules
-        for tid, trip in grouped_trips.items():
-            stops = trip["stops"]
-            trip_locs = [s["loc"] for s in stops]
-
-            # Rule: if user len == 2 → only compare trips with exactly 2 stops
-            if compare_on_full_len and len(trip_locs) != 2:
-                continue
-
-            # Overlap = intersection between compare_locs and trip locs
-            overlap_set = compare_locs.intersection(set(trip_locs))
-            if not overlap_set:
-                continue
-
-            # Build stop list with name/city + isOverlapping
-            enriched_stops: List[Dict[str, Any]] = []
-            for s in stops:
-                loc = s["loc"]
-                meta = loc_meta.get(loc, {})
-                is_overlapping = loc in overlap_set
-                enriched_stops.append({
-                    "loc": loc,
-                    "name": meta.get("name") or "None",
-                    "city": meta.get("city") or "None",
-                    "sequenceOrder": s["sequenceOrder"],
-                    "isOverlapping": is_overlapping,
-                })
-
-            overlapping_trips.append({
-                "tripId": trip["tripId"],
-                "tripStatus": trip["tripStatus"],
-                "stops": enriched_stops,
-            })
-
-        # ---- Classify user stops (overlapping vs non overlapping) ----
-        overlapping_user_stops: List[Dict[str, Any]] = []
-        non_overlapping_user_stops: List[Dict[str, Any]] = []
-
-        # Build a set of locs that are overlapping anywhere in trips
-        overlapping_locs_global = set()
-        for trip in overlapping_trips:
-            for s in trip["stops"]:
-                if s["isOverlapping"]:
-                    overlapping_locs_global.add(s["loc"])
-
-        for s in user_stops_norm:
-            loc = s["loc"]
-            meta = loc_meta.get(loc, {})
-            is_overlap_here = (
-                (loc in overlapping_locs_global)
-                and (not compare_on_full_len and loc in compare_locs or compare_on_full_len)
-            )
-            item = {
-                "loc": loc,
-                "name": meta.get("name") or "None",
-                "city": meta.get("city") or "None",
-            }
-            if is_overlap_here:
-                overlapping_user_stops.append(item)
-            else:
-                non_overlapping_user_stops.append(item)
-
-        user_classification = {
-            "overlappingStops": overlapping_user_stops,
-            "nonOverlappingStops": non_overlapping_user_stops,
-        }
-
-        return overlapping_trips, user_classification
-
-
-    def preview_ad_hoc_trip(self, payload: Dict[str, Any]):
-        """
-        PREVIEW API:
-        - Validates adhoc payload
-        - Computes overlapping trips
-        - Returns UI-ready structure
-        - Does NOT modify DB
-        - Does NOT raise approval
-        """
-
-        errors, norm_stops = self._validate_adhoc_payload(payload)
         if errors:
-            return {
-                "valid": False,
-                "errors": errors,
-                "requestedTrip": {
-                    "tripName": payload.get("trip_name") or payload.get("tripName"),
-                    "stops": payload.get("stops") or [],
-                },
-            }, 400
+            raise AdhocValidationError(errors)
 
+        norm_stops = self._normalize_stops(payload)
+        if len(norm_stops) < 2:
+            raise AdhocValidationError({"stops": "At least two valid stops are required."})
+
+        return norm_stops
+
+    def preview_ad_hoc_trip(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        PREVIEW API (service layer):
+        - Validates payload (raises AdhocValidationError on error)
+        - Computes overlapping trips using rules:
+            * If user stops == 2 → only compare with trips with exactly 2 stops
+            * If user stops > 2 → ignore user first & last while computing overlap set
+        - Returns:
+          {
+            "requestedTrip": {
+              "tripName": "...",
+              "stops": [
+                {"loc": ..., "sequence_order": ..., "name": "...", "isOverlapping": true/false},
+                ...
+              ]
+            },
+            "overlappingTrips": [
+              {
+                "tripId": ...,
+                "tripName": "...",
+                "stops": [
+                  {"loc": ..., "sequence_order": ..., "name": "...", "isOverlapping": true/false},
+                  ...
+                ]
+              },
+              ...
+            ]
+          }
+        - DOES NOT:
+            * modify DB
+            * raise approval
+        """
+
+        # 1) Validate + normalize
+        norm_stops = self._validate_adhoc_payload(payload)
         user_locs = [s["loc"] for s in norm_stops]
         user_set = set(user_locs)
         stop_count = len(norm_stops)
@@ -289,74 +137,101 @@ class AdhocTripService:
             JOIN {secrets.SCHEMA}.trip_track tt ON t.trip_id = tt.trip_id
             WHERE 
                 t.is_active = TRUE
-                AND t.trip_status IN ('Created','Assigned','ReadyToDispatch')
+                AND t.trip_status IN ('Created','Assigned','R2D')
             GROUP BY t.trip_id, t.trip_reference
         """)
 
         rows = self.c.execute(trips_sql).mappings().all()
+        trips: List[Dict[str, Any]] = [
+            {snake_to_camel_case(k): v for k, v in dict(r).items()}
+            for r in rows
+        ]
 
-        overlapping_trips = []
-        non_overlapping_trips = []
-
-        for r in rows:
-            t_id = r["trip_id"]
-            seq = r["loc_seq"] or []
-            seq_set = set(seq)
-
-            if exact_len_required and len(seq) != 2:
-                non_overlapping_trips.append(r)
+        overlapping_raw: List[Dict[str, Any]] = []
+        for r in trips:
+            seq = r.get("locSeq") or []
+            if not isinstance(seq, list):
                 continue
 
-            overlap_stops = []
-            for loc in seq:
-                if loc in comp_set:
-                    overlap_stops.append(loc)
+            if exact_len_required and len(seq) != 2:
+                continue
 
-            if overlap_stops:
-                overlapping_trips.append({
-                    "tripId": t_id,
-                    "tripName": r["trip_reference"],
-                    "overlapStops": overlap_stops
-                })
-            else:
-                non_overlapping_trips.append(r)
+            has_overlap = any((loc in comp_set) for loc in seq)
+            if not has_overlap:
+                continue
 
-        loc_details_sql = text("""
-            SELECT loc, loc_name AS name
-            FROM master.loc
-            WHERE loc = ANY(:loc_ids)
-        """)
+            overlapping_raw.append(r)
 
-        all_locs = list(user_set)
-        details_map = {}
-        if all_locs:
-            loc_rows = self.c.execute(loc_details_sql, {"loc_ids": all_locs}).mappings().all()
+        all_loc_ids: set[int] = set(user_locs)
+        for t in overlapping_raw:
+            for loc in t.get("locSeq") or []:
+                try:
+                    all_loc_ids.add(int(loc))
+                except (TypeError, ValueError):
+                    continue
+
+        loc_name_map: Dict[int, str] = {}
+        if all_loc_ids:
+            loc_details_sql = text(f"""
+                SELECT loc, loc_name AS name
+                FROM {secrets.MASTER_SCHEMA}.loc
+                WHERE loc = ANY(:loc_ids)
+            """)
+            loc_rows = self.c.execute(
+                loc_details_sql,
+                {"loc_ids": list(all_loc_ids)},
+            ).mappings().all()
             for lr in loc_rows:
-                details_map[int(lr["loc"])] = lr["name"]
+                try:
+                    loc_int = int(lr["loc"])
+                except (TypeError, ValueError):
+                    continue
+                loc_name_map[loc_int] = lr["name"]
 
-        enriched_requested = []
+        enriched_requested: List[Dict[str, Any]] = []
         for s in norm_stops:
+            loc = s["loc"]
             enriched_requested.append({
-                "loc": s["loc"],
+                "loc": loc,
                 "sequence_order": s["sequence_order"],
-                "name": details_map.get(s["loc"], "Unknown"),
-                "isOverlapping": s["loc"] in comp_set
+                "name": loc_name_map.get(loc, "Unknown"),
+                "isOverlapping": (loc in comp_set),
             })
 
+        overlapping_trips: List[Dict[str, Any]] = []
+        for t in overlapping_raw:
+            seq = t.get("locSeq") or []
+            trip_stops: List[Dict[str, Any]] = []
+
+            for idx, loc in enumerate(seq, start=1):
+                try:
+                    loc_int = int(loc)
+                except (TypeError, ValueError):
+                    loc_int = loc
+
+                trip_stops.append({
+                    "loc": loc_int,
+                    "sequence_order": idx,
+                    "name": loc_name_map.get(loc_int, "Unknown"),
+                    "isOverlapping": (loc_int in comp_set),
+                })
+
+            overlapping_trips.append({
+                "tripId": t["tripId"],
+                "tripName": t["tripReference"],
+                "stops": trip_stops,
+            })
+
+        trip_name = payload.get("trip_name") or payload.get("tripName")
+
         return {
-            "valid": True,
-            "errors": {},
             "requestedTrip": {
-                "tripName": payload.get("trip_name") or payload.get("tripName"),
+                "tripName": trip_name,
                 "stops": enriched_requested,
             },
             "overlappingTrips": overlapping_trips,
-            "nonOverlappingTrips": non_overlapping_trips,
-            "userStopsClassification": {
-                "overlapLocIds": list(comp_set),
-                "nonOverlapLocIds": list(user_set - comp_set),
-            }
-        }, 200
+        }
+
 
     def create_ad_hoc_trip(self, payload: Dict[str, Any]):
         """
