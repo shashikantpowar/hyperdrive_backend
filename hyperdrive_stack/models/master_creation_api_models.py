@@ -399,7 +399,7 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
     )    
 
     preview_adhoc_model =  apigw.Model(
-        scope, "CreateAdHocModel",
+        scope, "PreviewAdHocModel",
         rest_api=rest_api,
         content_type="application/json",
         schema=apigw.JsonSchema(
