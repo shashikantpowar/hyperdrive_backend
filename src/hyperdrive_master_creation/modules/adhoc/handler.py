@@ -29,17 +29,6 @@ def preview_ad_hoc(**kwargs):
 def create_ad_hoc(**kwargs):
     """
     POST /adhoc/create
-
-    Body:
-    {
-        "stops": [171, 3093, 3089, 1594, 171],
-        "tripDate": "2025-12-31",
-        "routeId": 123,
-        "vehicleId": 456,
-        "rateId": 789,
-        "action": "yes" | "no",
-        "approverId": 381260
-    }
     """
     token_data = kwargs.get("token_data") or {}
     payload = kwargs.get("payload") or {}
@@ -48,12 +37,25 @@ def create_ad_hoc(**kwargs):
     try:
         with session_scope() as s:
             svc = AdhocTripService(s, user_id)
-            res, status = svc.create_ad_hoc_trip(payload)
-            return success_response(status_code=status, msg="Ad-hoc trip created and approval raised.", result=res)
+            result, status_code = svc.create_ad_hoc_trip(payload)
+
+            return success_response(
+                status_code=status_code,
+                msg="Ad-hoc trip created successfully. Pending approval.",
+                result=result,
+            )
+
+    except ValueError as ve:
+        # Validation errors
+        return error_response(status_code=400, error=str(ve))
+
     except Exception as e:
-        print("🐍 create_ad_hoc:", e)
+        print("🐍 create_ad_hoc | Exception:", e)
         traceback.print_exc()
-        return error_response(status_code=500, error="Error while creating ad-hoc trip.")
+        return error_response(
+            status_code=500,
+            error="Something went wrong while creating ad-hoc trip.",
+        )
 
 # @require_scope_or_location([TRIP_WRITE], module="Route Management")
 # def create_ad_hoc(**kwargs):

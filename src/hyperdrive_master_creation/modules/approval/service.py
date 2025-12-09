@@ -434,79 +434,64 @@ class ApprovalService:
 
         self.c.commit()    
 
-    def _apply_adhoc_trip_resolution(self, payload_json: dict):
+    def _apply_adhoc_trip_resolution(self, payload_json: Dict[str, Any]):
         """
-        Applies YES / NO action for AdHoc trip approval resolution.
+        Applies YES/NO effect **only after approval**.
 
-        YES → Mark overlapping stops in trip_track as NON_OP
-        NO  → Cancel all overlapping trips (trip_status = CANCELLED)
+        YES → mark overlapping stops as NON_OP (trip_track update)
+        NO  → cancel entire overlapping trips (trip update)
+
+        Expected payload_json:
+        {
+            "type": "adhoc_trip_resolution",
+            "resolution": "YES" or "NO",
+            "overlappingTrips": [...],
+            "adhocTripId": <newly created trip id>
+        }
         """
 
-        action = (payload_json.get("adhoc_action") or "").upper()
-        overlapping_trips = payload_json.get("overlapping_trips") or []
-        request_stops = payload_json.get("request_stops") or []
-        adhoc_trip_id = payload_json.get("adhoc_trip_id")
+        resolution = payload_json.get("resolution")
+        overlaps = payload_json.get("overlappingTrips") or []
 
-        if not overlapping_trips:
-            print("⚠️ No overlapping trips found for adhoc resolution.")
-            return
+        if resolution not in ("YES", "NO"):
+            raise Exception("Invalid resolution in approval payload.")
 
-        req_len = len(request_stops)
-        req_middle_stops = request_stops[1:-1] if req_len > 2 else request_stops
+        if resolution == "YES":
+            update_track_sql = text(f"""
+                UPDATE {secrets.SCHEMA}.trip_track
+                SET is_non_op = TRUE
+                WHERE trip_id = :trip_id
+                AND loc = ANY(:locs)
+            """)
 
-        if action == "NO":
-            trip_ids = [t.get("tripId") for t in overlapping_trips if t.get("tripId")]
+            for trip in overlaps:
+                locs = [
+                    s["loc"]
+                    for s in trip.get("stops", [])
+                    if s.get("isOverlapping")
+                ]
+                if not locs:
+                    continue
 
-            if not trip_ids:
-                return
+                self.c.execute(update_track_sql, {
+                    "trip_id": trip["tripId"],
+                    "locs": locs
+                })
 
-            cancel_sql = text(f"""
+        else:   # resolution == "NO"
+            # -------------------------------------------
+            # Cancel overlapping trips
+            # -------------------------------------------
+            update_trip_sql = text(f"""
                 UPDATE {secrets.SCHEMA}.trip
-                SET trip_status = 'CANCELLED',
-                    updated_at = NOW()
+                SET trip_status = 'CANCELLED'
                 WHERE trip_id = ANY(:trip_ids)
             """)
 
-            self.c.execute(cancel_sql, {"trip_ids": trip_ids})
-            print(f"❗ NO selected → Cancelled trips: {trip_ids}")
-            return
+            trip_ids = [t["tripId"] for t in overlaps]
 
-        if action == "YES":
-            for trip in overlapping_trips:
-                trip_id = trip.get("tripId")
-                stops = trip.get("stops") or []
-
-                trip_locs = [s.get("loc") for s in stops]
-                trip_len = len(trip_locs)
-
-                if req_len == 2:
-                    if trip_len != 2:
-                        continue
-                    matching_locs = set(request_stops) & set(trip_locs)
-                else:
-                    trip_middle = trip_locs[1:-1]
-                    matching_locs = set(req_middle_stops) & set(trip_middle)
-
-                if not matching_locs:
-                    continue
-
-                nonop_sql = text(f"""
-                    UPDATE {secrets.SCHEMA}.trip_track
-                    SET op_status = 'NON_OP',
-                        updated_at = NOW()
-                    WHERE trip_id = :trip_id
-                    AND loc = ANY(:locs)
-                """)
-
-                self.c.execute(
-                    nonop_sql,
-                    {"trip_id": trip_id, "locs": list(matching_locs)}
-                )
-
-                print(f"✔ YES → Marked NON_OP for Trip {trip_id}, stores: {list(matching_locs)}")
-
-            return
-
+            if trip_ids:
+                self.c.execute(update_trip_sql, {"trip_ids": trip_ids})
     def process_single(self, approver_id: int, approval_id: int, status: str, remarks: str = None):
 
         q = text(f"""
