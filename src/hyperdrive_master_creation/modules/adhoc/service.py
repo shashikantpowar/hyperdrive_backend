@@ -8,6 +8,10 @@ from sqlalchemy.engine import Connection
 
 from app_config.secrets import secrets
 from utils.helper import snake_to_camel_case
+from modules.approval.service import ApprovalService
+from datetime import datetime
+from sqlalchemy.exc import IntegrityError
+
 
 
 class AdhocValidationError(Exception):
@@ -233,164 +237,487 @@ class AdhocTripService:
         }
 
 
-    def create_ad_hoc_trip(self, payload: Dict[str, Any]):
+    # def create_ad_hoc_trip(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+    #     """
+    #     CREATE AD-HOC TRIP API:
+    #     - Inserts trip + trip_track immediately with approval_status = 'pending'
+    #     - Does NOT apply YES/NO logic now
+    #     - Creates approval_queue entry with resolution + overlapping trips
+    #     - Approval will later apply the non-op / cancellation effects
+
+    #     Payload contains:
+    #         tripName, stops, estimatedKm, tollCost, effectiveFrom, effectiveTo,
+    #         resolution (YES/NO), overlappingTrips
+    #     """
+
+    #     trip_name = payload.get("tripName") or payload.get("trip_name")
+    #     stops = payload.get("stops") or []
+    #     resolution = payload.get("resolution")
+    #     overlappingTrips = payload.get("overlappingTrips") or []
+
+    #     if not trip_name:
+    #         raise Exception("Trip name is required.")
+    #     if not stops or len(stops) < 2:
+    #         raise Exception("At least two stops are required.")
+    #     if resolution not in ("YES", "NO"):
+    #         raise Exception("resolution must be YES or NO")
+
+    #     insert_trip_sql = text(f"""
+    #         INSERT INTO {secrets.SCHEMA}.trip (
+    #             trip_reference,
+    #             trip_name,
+    #             estimated_km,
+    #             toll_cost,
+    #             effective_from,
+    #             effective_to,
+    #             approval_status,
+    #             created_by,
+    #             is_active
+    #         ) VALUES (
+    #             :trip_reference,
+    #             :trip_name,
+    #             :estimated_km,
+    #             :toll_cost,
+    #             :effective_from,
+    #             :effective_to,
+    #             'pending',
+    #             :created_by,
+    #             TRUE
+    #         )
+    #         RETURNING trip_id
+    #     """)
+
+    #     new_trip_reference = f"ADHOC-{self.owner_user_id}"
+
+    #     trip_id = self.c.execute(insert_trip_sql, {
+    #         "trip_reference": new_trip_reference,
+    #         "trip_name": trip_name,
+    #         "estimated_km": payload.get("estimatedKm"),
+    #         "toll_cost": payload.get("tollCost"),
+    #         "effective_from": payload.get("effectiveFrom"),
+    #         "effective_to": payload.get("effectiveTo"),
+    #         "created_by": self.owner_user_id,
+    #     }).scalar()
+
+    #     insert_track_sql = text(f"""
+    #         INSERT INTO {secrets.SCHEMA}.trip_track (
+    #             trip_id,
+    #             sequence_order,
+    #             loc,
+    #             distance_prev,
+    #             time_prev
+    #         ) VALUES (
+    #             :trip_id,
+    #             :sequence_order,
+    #             :loc,
+    #             :distance_prev,
+    #             :time_prev
+    #         )
+    #     """)
+
+    #     for idx, stop in enumerate(stops, start=1):
+    #         self.c.execute(insert_track_sql, {
+    #             "trip_id": trip_id,
+    #             "sequence_order": idx,
+    #             "loc": stop.get("loc"),
+    #             "distance_prev": stop.get("distancePrev") or 0,
+    #             "time_prev": stop.get("timePrev") or 0
+    #         })
+
+    #     approval_payload = {
+    #         "type": "adhoc_trip_resolution",
+    #         "resolution": resolution,
+    #         "overlappingTrips": overlappingTrips,
+    #         "adhocTripId": trip_id,
+    #         "adhocTripName": trip_name
+    #     }
+
+    #     insert_approval_sql = text(f"""
+    #         INSERT INTO {secrets.SCHEMA}.approval_queue (
+    #             entity_type,
+    #             entity_id,
+    #             action_type,
+    #             payload_json,
+    #             status,
+    #             requester_id
+    #         ) VALUES (
+    #             'trip',
+    #             :trip_id,
+    #             'create',
+    #             :payload_json,
+    #             'pending',
+    #             :requester_id
+    #         )
+    #     """)
+
+    #     self.c.execute(insert_approval_sql, {
+    #         "trip_id": trip_id,
+    #         "payload_json": approval_payload,
+    #         "requester_id": self.owner_user_id
+    #     })
+
+    #     self.c.commit()
+
+    #     return {
+    #         "message": "Ad-Hoc trip created and sent for approval.",
+    #         "tripId": trip_id,
+    #         "approvalPayload": approval_payload
+    #     }
+
+
+    def _normalize_adhoc_stops(self, raw_stops: List[Any]) -> List[Dict[str, Any]]:
         """
-        This endpoint:
-        - Validates (safety net)
-        - Creates a technical route_mast WITHOUT approval
-        - Inserts store_sequence_mast stops
-        - Creates the adhoc trip using that route_id
-        - Inserts trip_track rows
-        - Raises approval for adhoc YES/NO processing
+        Normalizes stops into:
+        [
+          {"loc": 171, "sequence_order": 1, "distance_prev": 0.0, "time_prev": 0},
+          ...
+        ]
+        distance_prev / time_prev are optional and default to 0.
         """
-        errors, norm_stops = self._validate_adhoc_payload(payload)
-        if errors:
-            return {
-                "error": "Invalid ad-hoc trip payload.",
-                "fieldErrors": errors
-            }, 400
+        if not raw_stops or len(raw_stops) < 2:
+            raise ValueError("At least two stops are required for an ad-hoc trip.")
 
-        trip_name = payload.get("trip_name") or payload.get("tripName")
-        trip_date = payload.get("trip_date") or datetime.utcnow().date()
+        norm: List[Dict[str, Any]] = []
+        for idx, s in enumerate(raw_stops, start=1):
+            if isinstance(s, dict):
+                try:
+                    loc = int(s.get("loc"))
+                except (TypeError, ValueError):
+                    raise ValueError(f"Invalid stop at index {idx}: 'loc' is required and must be numeric.")
+                distance_prev = float(s.get("distancePrev", 0) or 0)
+                time_prev = int(s.get("timePrev", 0) or 0)
+            else:
+                # raw integer / string loc
+                try:
+                    loc = int(s)
+                except (TypeError, ValueError):
+                    raise ValueError(f"Invalid stop value at index {idx}: must be loc id or object with 'loc'.")
+                distance_prev = 0.0
+                time_prev = 0
 
-        # ----------------------------------------------------
-        # 1) AUTO-CREATE ROUTE MAST FOR THIS ADHOC TRIP
-        # ----------------------------------------------------
-        auto_route_name = f"{trip_name} - Adhoc"
+            norm.append(
+                {
+                    "loc": loc,
+                    "sequence_order": idx,
+                    "distance_prev": distance_prev,
+                    "time_prev": time_prev,
+                }
+            )
+        return norm
 
-        est_km  = payload.get("estimated_km") or payload.get("estimatedKm") or 0
-        est_time = payload.get("estimated_time") or payload.get("estimatedTime") or 0
-        toll_cost = payload.get("toll_cost") or payload.get("tollCost") or 0
+    def _get_or_create_adhoc_route(
+        self,
+        *,
+        trip_name: str,
+        stops: List[Dict[str, Any]],
+        effective_from: datetime.date,
+        effective_to: datetime.date,
+        estimated_km: float | int | None,
+        toll_cost: float | int | None,
+        estimated_time: int | None,
+        explicit_route_name: str | None = None,
+    ) -> int:
+        """
+        For ad-hoc trips:
+        - Try to find an existing route with EXACT loc sequence and overlapping dates.
+        - If found, reuse that route_id.
+        - Else create a new route_mast + store_sequence_mast.
+        - DOES NOT raise approval for route.
+        """
+        ordered_locs = [s["loc"] for s in stops]
 
-        # Route dates same as trip date (Q1 = C)
-        eff_from = str(trip_date)
-        eff_to = str(trip_date)
+        # 1) Try to find existing exact-sequence route with overlapping dates
+        existing_routes_sql = text(f"""
+            SELECT s.route_id,
+                   ARRAY_AGG(s.loc ORDER BY s.sequence_order) AS store_seq,
+                   r.effective_from::date AS eff_from,
+                   r.effective_to::date   AS eff_to
+            FROM {secrets.SCHEMA}.store_sequence_mast s
+            JOIN {secrets.SCHEMA}.route_mast r
+              ON r.route_id = s.route_id
+             AND NOT (:eff_to < r.effective_from OR :eff_from > r.effective_to)
+            GROUP BY s.route_id, r.effective_from, r.effective_to
+        """)
 
-        route_sql = text(f"""
+        rows = (
+            self.c.execute(
+                existing_routes_sql,
+                {"eff_from": effective_from, "eff_to": effective_to},
+            )
+            .mappings()
+            .all()
+        )
+
+        for r in rows:
+            seq = list(r["store_seq"] or [])
+            if seq == ordered_locs:
+                # ✅ Exact match found: reuse
+                return int(r["route_id"])
+
+        # 2) No existing exact match: create a new route (NO approval)
+        source_loc = ordered_locs[0]
+        sink_dest = ordered_locs[-1]
+
+        route_name = (
+            explicit_route_name
+            or trip_name
+            or f"Adhoc-{source_loc}-{sink_dest}"
+        )
+
+        insert_route_sql = text(f"""
             INSERT INTO {secrets.SCHEMA}.route_mast
-                (route_name, est_km, toll_cost, frequency,
-                effective_from, effective_to,
-                is_active, approval_status,
-                created_by, updated_by,
-                source_loc, sink_dest, est_time)
+                (route_name,
+                 est_km,
+                 toll_cost,
+                 frequency,
+                 effective_from,
+                 effective_to,
+                 is_active,
+                 created_by,
+                 updated_by,
+                 source_loc,
+                 sink_dest,
+                 est_time)
             VALUES
-                (:route_name, :est_km, :toll_cost, NULL,
-                :eff_from, :eff_to,
-                TRUE, 'approved',
-                :created_by, :updated_by,
-                :source_loc, :sink_dest, :est_time)
+                (:route_name,
+                 :est_km,
+                 :toll_cost,
+                 :frequency,
+                 :effective_from,
+                 :effective_to,
+                 TRUE,
+                 :created_by,
+                 :updated_by,
+                 :source_loc,
+                 :sink_dest,
+                 :est_time)
             RETURNING route_id
         """)
 
-        route_row = self.c.execute(
-            route_sql,
-            {
-                "route_name": auto_route_name,
-                "est_km": est_km,
-                "toll_cost": toll_cost,
-                "eff_from": eff_from,
-                "eff_to": eff_to,
-                "created_by": self.owner_user_id,
-                "updated_by": str(self.owner_user_id),
-                "source_loc": norm_stops[0]["loc"],
-                "sink_dest": norm_stops[-1]["loc"],
-                "est_time": est_time,
-            },
-        ).mappings().first()
+        try:
+            route_row = (
+                self.c.execute(
+                    insert_route_sql,
+                    {
+                        "route_name": route_name,
+                        "est_km": float(estimated_km or 0),
+                        "toll_cost": float(toll_cost or 0),
+                        "frequency": None,  # Ad-hoc: no frequency
+                        "effective_from": effective_from,
+                        "effective_to": effective_to,
+                        "created_by": self.owner_user_id,
+                        "updated_by": str(self.owner_user_id),
+                        "source_loc": source_loc,
+                        "sink_dest": sink_dest,
+                        "est_time": estimated_time,
+                    },
+                )
+                .mappings()
+                .first()
+            )
+        except IntegrityError as e:
+            self.c.rollback()
+            error_text = str(e.orig)
+            # In case of duplicate route_name, surface a clear error
+            if "uniq_route_name" in error_text:
+                raise ValueError(
+                    f"Route name '{route_name}' already exists. Please use a different name for ad-hoc route."
+                )
+            raise
 
         if not route_row:
-            raise RuntimeError("Failed to auto-create route for adhoc trip.")
+            raise RuntimeError("Failed to create ad-hoc route.")
 
-        route_id = route_row["route_id"]
+        route_id = int(route_row["route_id"])
 
-        # ----------------------------------------------------
-        # 2) Insert store_sequence_mast for this route
-        # ----------------------------------------------------
-        insert_seq_sql = text(f"""
+        # Insert store sequence
+        insert_stop_sql = text(f"""
             INSERT INTO {secrets.SCHEMA}.store_sequence_mast
-                (route_id, loc, sequence_order, distance_prev, time_prev, updated_by)
+                (route_id,
+                 loc,
+                 sequence_order,
+                 distance_prev,
+                 time_prev,
+                 updated_by)
             VALUES
-                (:route_id, :loc, :sequence_order, 0, 0, :updated_by)
+                (:route_id,
+                 :loc,
+                 :sequence_order,
+                 :distance_prev,
+                 :time_prev,
+                 :updated_by)
         """)
 
-        for s in norm_stops:
+        for s in stops:
             self.c.execute(
-                insert_seq_sql,
+                insert_stop_sql,
                 {
                     "route_id": route_id,
                     "loc": s["loc"],
                     "sequence_order": s["sequence_order"],
+                    "distance_prev": s["distance_prev"],
+                    "time_prev": s["time_prev"],
                     "updated_by": str(self.owner_user_id),
                 },
             )
 
-        # ----------------------------------------------------
-        # 3) Create the adhoc trip using this new route_id
-        # ----------------------------------------------------
-        trip_sql = text(f"""
+        # ⚠️ No approval raised for this adhoc-created route
+        return route_id
+
+    # -----------------------------------------
+    # CREATE AD-HOC TRIP
+    # -----------------------------------------
+    def create_ad_hoc_trip(self, payload: Dict[str, Any]):
+        """
+        CREATE AD-HOC API
+
+        Behaviour:
+        - Validates input.
+        - Normalizes stops.
+        - Reuses existing route (exact sequence + overlapping dates) OR creates new adhoc route.
+        - Creates trip + trip_track with approval_status = 'pending'.
+        - Raises approval with payload type='adhoc_trip_resolution' containing YES/NO choice
+          and overlappingTripIds.
+        - DOES NOT directly apply non-ops / cancellation; that is done in apply_adhoc_trip_resolution
+          on approval.
+        """
+
+        # 1) Basic fields
+        trip_name = (
+            payload.get("trip_name")
+            or payload.get("tripName")
+            or ""
+        ).strip()
+        if not trip_name:
+            raise ValueError("tripName is required.")
+
+        raw_stops = payload.get("stops") or []
+        stops = self._normalize_adhoc_stops(raw_stops)
+
+        # Dates
+        eff_from_str = payload.get("effective_from") or payload.get("effectiveFrom")
+        eff_to_str = payload.get("effective_to") or payload.get("effectiveTo")
+
+        if not eff_from_str or not eff_to_str:
+            raise ValueError("effectiveFrom and effectiveTo are required for ad-hoc trip.")
+
+        try:
+            eff_from = datetime.strptime(eff_from_str, "%Y-%m-%d").date()
+            eff_to = datetime.strptime(eff_to_str, "%Y-%m-%d").date()
+        except ValueError:
+            raise ValueError("effectiveFrom/effectiveTo must be in 'YYYY-MM-DD' format.")
+
+        if eff_from > eff_to:
+            raise ValueError("effectiveFrom cannot be after effectiveTo.")
+
+        estimated_km = payload.get("estimated_km") or payload.get("estimatedKm")
+        toll_cost = payload.get("toll_cost") or payload.get("tollCost")
+        estimated_time = payload.get("estimated_time") or payload.get("estimatedTime")
+
+        # YES / NO decision (for how to treat overlapping trips vs adhoc trip)
+        decision_raw = (payload.get("decision") or "").strip().lower()
+        if decision_raw not in ("yes", "no"):
+            raise ValueError("decision must be either 'yes' or 'no'.")
+
+        overlapping_trip_ids = (
+            payload.get("overlappingTripIds")
+            or payload.get("overlapping_trip_ids")
+            or []
+        )
+        # We allow empty list even if decision='yes' – approval logic can deal with it.
+
+        # Optional routeName override
+        route_name_override = payload.get("route_name") or payload.get("routeName")
+
+        # 2) Route: reuse or create
+        route_id = self._get_or_create_adhoc_route(
+            trip_name=trip_name,
+            stops=stops,
+            effective_from=eff_from,
+            effective_to=eff_to,
+            estimated_km=estimated_km,
+            toll_cost=toll_cost,
+            estimated_time=estimated_time,
+            explicit_route_name=route_name_override,
+        )
+
+        # 3) Create trip (approval_status = 'pending')
+        trip_reference = trip_name  # you can adjust to your own naming logic (e.g., TR-XXX-XXX-Name)
+
+        insert_trip_sql = text(f"""
             INSERT INTO {secrets.SCHEMA}.trip
-                (trip_reference, route_id, trip_date,
-                toll_cost, is_adhoc, trip_status,
-                trip_source, created_at, updated_at,
-                updated_by, is_active)
+                (trip_reference,
+                 route_id,
+                 trip_status,
+                 is_active,
+                 approval_status,
+                 created_by,
+                 updated_by)
             VALUES
-                (:trip_reference, :route_id, :trip_date,
-                :toll_cost, TRUE, 'Created',
-                'adhoc', NOW(), NOW(),
-                :updated_by, TRUE)
-            RETURNING trip_id
+                (:trip_reference,
+                 :route_id,
+                 'Created',
+                 TRUE,
+                 'pending',
+                 :created_by,
+                 :updated_by)
+            RETURNING trip_id, trip_reference
         """)
 
-        trip_row = self.c.execute(
-            trip_sql,
-            {
-                "trip_reference": trip_name,
-                "route_id": route_id,   # Q4 = YES
-                "trip_date": trip_date,
-                "toll_cost": toll_cost,
-                "updated_by": str(self.owner_user_id),
-            },
-        ).mappings().first()
+        trip_row = (
+            self.c.execute(
+                insert_trip_sql,
+                {
+                    "trip_reference": trip_reference,
+                    "route_id": route_id,
+                    "created_by": self.owner_user_id,
+                    "updated_by": self.owner_user_id,
+                },
+            )
+            .mappings()
+            .first()
+        )
 
         if not trip_row:
-            raise RuntimeError("Failed to create adhoc trip.")
+            self.c.rollback()
+            raise RuntimeError("Failed to create ad-hoc trip.")
 
-        trip_id = trip_row["trip_id"]
+        trip_id = int(trip_row["trip_id"])
+        trip_reference = trip_row["trip_reference"]
 
-        # ----------------------------------------------------
-        # 4) Insert trip_track rows
-        # ----------------------------------------------------
-        track_sql = text(f"""
+        # 4) Create trip_track from stops
+        insert_track_sql = text(f"""
             INSERT INTO {secrets.SCHEMA}.trip_track
-                (trip_id, loc, sequence_order, updated_by, is_active)
+                (trip_id,
+                 loc,
+                 sequence_order)
             VALUES
-                (:trip_id, :loc, :sequence_order, :updated_by, TRUE)
+                (:trip_id,
+                 :loc,
+                 :sequence_order)
         """)
 
-        for s in norm_stops:
+        for s in stops:
             self.c.execute(
-                track_sql,
+                insert_track_sql,
                 {
                     "trip_id": trip_id,
                     "loc": s["loc"],
                     "sequence_order": s["sequence_order"],
-                    "updated_by": str(self.owner_user_id),
                 },
             )
 
-        # ----------------------------------------------------
-        # 5) Raise approval for the YES/NO decision
-        # ----------------------------------------------------
-        adhoc_action = (payload.get("adhoc_action") or payload.get("adhocAction") or "").upper()
-        overlap_trip_ids = payload.get("overlapTripIds") or []
-        overlap_stops_by_trip = payload.get("overlapStopsByTrip") or {}
-
+        # 5) Raise approval with adhoc resolution payload
         approval_payload = {
+            "type": "adhoc_trip_resolution",
+            "decision": decision_raw,              # "yes" / "no"
             "trip_id": trip_id,
-            "is_adhoc": True,
-            "adhoc_action": adhoc_action,
-            "overlap_trip_ids": overlap_trip_ids,
-            "overlap_stops_by_trip": overlap_stops_by_trip,
+            "trip_reference": trip_reference,
+            "route_id": route_id,
+            "stops": [s["loc"] for s in stops],
+            "overlappingTripIds": overlapping_trip_ids,
+            "effectiveFrom": eff_from_str,
+            "effectiveTo": eff_to_str,
         }
 
         approval_svc = ApprovalService(self.c, self.owner_user_id)
@@ -399,13 +726,13 @@ class AdhocTripService:
             entity_id=trip_id,
             action_type="create",
             payload_json=approval_payload,
-            approver_id=payload.get("approver_id"),
+            approver_id=None,
         )
 
         self.c.commit()
-
         return {
             "tripId": trip_id,
+            "tripReference": trip_reference,
             "routeId": route_id,
-            "status": "pendingApproval",
-        }, 200
+            "approvalStatus": "pending",
+        }, 201

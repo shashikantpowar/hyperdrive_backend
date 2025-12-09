@@ -509,6 +509,15 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
                     format="date",
                     description="End date (YYYY-MM-DD)"
                 ),
+                "decision": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.STRING
+                ),     
+                "overlappingTripIds": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.ARRAY,
+                    items=apigw.JsonSchema(
+                        type=apigw.JsonSchemaType.INTEGER,
+                    ),
+                ),
             }
         )
     )
