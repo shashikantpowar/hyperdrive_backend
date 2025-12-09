@@ -915,13 +915,31 @@ class ApprovalService:
             qparams["user_id"] = user_id
 
         entity_types = params.get("entity_types")
+        entity_type_param = params.get("entity_type").lower()
+
+        if entity_type_param == "trip":
+            where.append("entity_type = 'trip'")
+            where.append("(payload_json->>'type') IS DISTINCT FROM 'adhoc_trip_resolution'")
+
+        # Case 2: Only adhoc trip approvals
+        elif entity_type_param == "adhoctrip":
+            entity_types = {"trip"}
+            where.append("entity_type = 'trip'")
+            where.append("(payload_json->>'type') = 'adhoc_trip_resolution'")
+
+        # Case 3: User wants other entities (contract/rate/route/fleet)
+        elif entity_type_param:
+            where.append("entity_type = :entity_type")
+            qparams["entity_type"] = entity_type_param
+        
         if entity_types:
             where.append("entity_type IN :entity_types")
             qparams["entity_types"] = tuple(sorted(entity_types))
 
-        if params.get("entity_type"):
-            where.append("entity_type = :entity_type")
-            qparams["entity_type"] = params.get("entity_type")
+        # if params.get("entity_type"):
+        #     where.append("entity_type = :entity_type")
+        #     qparams["entity_type"] = params.get("entity_type")
+            
 
         if params.get("status"):
             where.append("status = :status")
@@ -1045,7 +1063,6 @@ class ApprovalService:
             diff = r["diff_json"] or {}
             remarks = r["remarks"]
 
-            # ---------- SPECIAL CASE: Ad-hoc trip approvals ----------
             if et == "trip" and isinstance(pay, dict) and pay.get("type") == "adhoc_trip_resolution":
                 adhoc_trip_id = eid
                 overlapping_ids = pay.get("overlappingTripIds") or []
@@ -1061,24 +1078,25 @@ class ApprovalService:
                 origin_name = req_stops[0]["name"] if req_stops else None
                 destination_name = req_stops[-1]["name"] if req_stops else None
 
-                # Route info (for tripTime etc.)
                 trip_route_id = preview.get("route_id") or pay.get("route_id")
                 route_name = None
                 trip_time = None
-                if trip_route_id:
-                    route_row = self.c.execute(
-                        text(f"""
-                            SELECT route_name, est_time
-                            FROM {secrets.SCHEMA}.route_mast
-                            WHERE route_id = :rid
-                        """),
-                        {"rid": trip_route_id},
-                    ).mappings().first()
-                    if route_row:
-                        route_name = route_row["route_name"]
-                        trip_time = route_row["est_time"]
 
-                record: Dict[str, Any] = {
+                if trip_route_id:
+                    row = self.c.execute(
+                        text("""
+                            SELECT route_name, est_time
+                            FROM {schema}.route_mast
+                            WHERE route_id = :rid
+                        """.format(schema=secrets.SCHEMA)),
+                        {"rid": trip_route_id}
+                    ).mappings().first()
+
+                    if row:
+                        route_name = row["route_name"]
+                        trip_time = row["est_time"]
+
+                record = {
                     "approval_id": r["approval_id"],
                     "entity_type": et,
                     "entity_id": eid,
@@ -1088,34 +1106,31 @@ class ApprovalService:
                     "updated_at": r["updated_at"],
                     "remarks": remarks,
 
-                    # Adhoc-specific
                     "trip_id": adhoc_trip_id,
-                    "trip_reference": pay.get("trip_reference") or requested.get("trip_name"),
-                    "trip_date": pay.get("effectiveFrom") or preview.get("trip_date"),
+                    "trip_reference": pay.get("tripReference") or requested.get("trip_name"),
+                    "trip_date": pay.get("tripDate"),
+                    "origin_city": origin_name,
                     "origin_name": origin_name,
                     "destination_name": destination_name,
-                    "origin_city": origin_name,  # as discussed
                     "route_id": trip_route_id,
                     "route_name": route_name,
                     "trip_time": trip_time,
                     "overlapping_trips_count": preview.get("overlapping_trips_count", 0),
-                    "decision": pay.get("decision"),  # "yes" / "no"
-                    "preview": preview,  # full requestedTrip + overlappingTrips
+                    "decision": pay.get("decision"), 
                 }
 
-                original: Dict[str, Any] = {}
-                updated: Dict[str, Any] = {
-                    "adhoc_payload": pay,
-                    "preview": preview,
+                original = {}
+                updated = {
+                    "adhoc_payload": pay
                 }
 
                 record["original"] = self._prune_nones(original)
                 record["updated"] = self._prune_nones(updated)
                 record = self._prune_nones(record)
                 approvals.append(record)
-                continue  # 👈 skip normal contract/rate/route/fleet handling
 
-            # ---------- NORMAL (existing) FLOW FOR OTHER ENTITY TYPES ----------
+                continue
+
 
             record: Dict[str, Any] = {
                 "approval_id": r["approval_id"],
@@ -1132,7 +1147,6 @@ class ApprovalService:
             original: Dict[str, Any] = {}
             updated: Dict[str, Any] = {}
 
-            # ---- Action type handling (existing logic) ----
             if act == "create":
                 updated = pay
                 self._enrich_names_in_blocks(original, updated)
