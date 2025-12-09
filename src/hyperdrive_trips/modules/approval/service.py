@@ -66,7 +66,7 @@ class ApprovalService:
                 return {}
             snap = dict(row)
             if enrich and snap.get("vendor_id"):
-                vq = text(f"SELECT sup_name FROM {secrets.MASTER_SCHEMA}.supplier WHERE supplier = :vid")
+                vq = text(f"SELECT sup_name FROM master.supplier WHERE supplier = :vid")
                 vrow = self.c.execute(vq, {"vid": snap["vendor_id"]}).mappings().first()
                 snap["vendor_name"] = vrow["sup_name"] if vrow else None
             return snap
@@ -103,7 +103,7 @@ class ApprovalService:
                         "contract_effective_to":   crow["contract_effective_to"],
                     })
                     if crow.get("vendor_id"):
-                        vq = text(f"SELECT sup_name FROM {secrets.MASTER_SCHEMA}.supplier WHERE supplier = :vid")
+                        vq = text(f"SELECT sup_name FROM master.supplier WHERE supplier = :vid")
                         vrow = self.c.execute(vq, {"vid": crow["vendor_id"]}).mappings().first()
                         snap["vendor_name"] = vrow["sup_name"] if vrow else None
             return snap
@@ -147,7 +147,7 @@ class ApprovalService:
                 return {}
             snap = dict(row)
             if enrich and snap.get("vendor_id"):
-                vq = text(f"SELECT sup_name FROM {secrets.MASTER_SCHEMA}.supplier WHERE supplier = :vid")
+                vq = text(f"SELECT sup_name FROM master.supplier WHERE supplier = :vid")
                 vrow = self.c.execute(vq, {"vid": snap["vendor_id"]}).mappings().first()
                 snap["vendor_name"] = vrow["sup_name"] if vrow else None
             return snap
