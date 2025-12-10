@@ -607,9 +607,6 @@ def mark_non_ops_route(event, token_data=None, _is_global=False, _allowed_locati
     """Mark a trip route as non-operational with reason and details."""
     trip_id = None  # Initialize for error handling
 
-    print("_is_global:", _is_global)
-    print("_allowed_locations:", _allowed_locations)
-    
     try:
         # 1. Extract and validate payload
         payload = get_payload(event)
@@ -777,8 +774,8 @@ def mark_non_ops_route(event, token_data=None, _is_global=False, _allowed_locati
         )
 
 
-#@require_scope_for_any_location(TRIP_WRITE)
-def assign_vehicle(event, token_data=None, _allowed_locations=None):
+@require_scope_or_location([TRIP_WRITE])
+def assign_vehicle(event, token_data=None, _is_global=False, _allowed_locations=None):
     """
     Assigns vehicle_id and a corresponding rate_id to a trip.
     """
@@ -812,12 +809,13 @@ def assign_vehicle(event, token_data=None, _allowed_locations=None):
 
         with postgres_c.begin() as connection:
             # Authorization check
-            if not is_user_authorized_for_trip(connection, trip_id, _allowed_locations):
-                return error_response(
-                    error="Failed",
-                    status_code=403,
-                    details="Forbidden: You do not have permission to modify this trip."
-                )
+            if not _is_global:
+                if not is_user_authorized_for_trip(connection, trip_id, _allowed_locations):
+                    return error_response(
+                        error="Failed",
+                        status_code=403,
+                        details="Forbidden: You do not have permission to modify this trip."
+                    )
 
             # 1. Check if the vehicle exists and is available
             available_check_sql = text("""
