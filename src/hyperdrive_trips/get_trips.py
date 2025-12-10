@@ -9,7 +9,7 @@ from utils.funcs import *
 import math
 from utils.http_response import *
 from utils.constants import TRIP_VIEW, TRIP_WRITE, SUCCESS
-from auth import require_scope, require_scope_for_any_location, is_user_authorized_for_trip
+from auth import require_scope, require_scope_for_any_location, is_user_authorized_for_trip, require_scope_or_location
 from decimal import Decimal
 from modules.approval.service import ApprovalService
 from ast import literal_eval
@@ -602,10 +602,13 @@ def get_trip_route(event, token_data):
     
 from decimal import Decimal
 
-@require_scope_for_any_location(TRIP_WRITE)
-def mark_non_ops_route(event, token_data=None, _allowed_locations=None):
+@require_scope_or_location([TRIP_WRITE])
+def mark_non_ops_route(event, token_data=None, _is_global=False, _allowed_locations=None):
     """Mark a trip route as non-operational with reason and details."""
     trip_id = None  # Initialize for error handling
+
+    print("_is_global:", _is_global)
+    print("_allowed_locations:", _allowed_locations)
     
     try:
         # 1. Extract and validate payload
@@ -648,13 +651,14 @@ def mark_non_ops_route(event, token_data=None, _allowed_locations=None):
 
         # 2. Perform all database operations in a single, atomic transaction
         with postgres_c.begin() as connection:
-            # 3. Authorization check
-            if not is_user_authorized_for_trip(connection, trip_id, _allowed_locations):
-                return error_response(
-                    error="Failed",
-                    status_code=403,
-                    details="Forbidden: You do not have permission to modify this trip."
-                )
+            # 3. Authorization check - only if user doesn't have global access
+            if not _is_global:
+                if not is_user_authorized_for_trip(connection, trip_id, _allowed_locations):
+                    return error_response(
+                        error="Failed",
+                        status_code=403,
+                        details="Forbidden: You do not have permission to modify this trip."
+                    )
 
             # 4. Get current trip state and validate
             check_sql = text("""
@@ -677,10 +681,10 @@ def mark_non_ops_route(event, token_data=None, _allowed_locations=None):
                 return error_response(
                     error="Failed",
                     status_code=400,
-                    details=f"Non-ops cannot be marked for trip {trip_id}. Trip must be in 'Created' state, currently '{trip_status}'."
+                    details=f"Non-ops cannot be marked for trip {trip_id}. Trip must be in 'Created', 'Assigned', or 'R2D' state, currently '{trip_status}'."
                 )
 
-            # 7. Update trip track with non-ops information
+            # 5. Update trip track with non-ops information
             update_track_sql = text("""
                 UPDATE {schema}.trip_track
                 SET
@@ -718,6 +722,7 @@ def mark_non_ops_route(event, token_data=None, _allowed_locations=None):
                 f"sequence {sequence_order} by user {user_id}"
             )
 
+            # 6. Recalculate trip distance based on active stops
             all_stops_sql = text(f"""
                 SELECT loc, is_active, sequence_order 
                 FROM {HYPERDRIVE_SCHEMA}.trip_track 
@@ -731,16 +736,20 @@ def mark_non_ops_route(event, token_data=None, _allowed_locations=None):
 
             total_km, total_min = calculate_updated_distance(stops_list)
             
-            # 6. UPDATE the Trip with new distance
+            # 7. Update the Trip with new distance
             if total_km > 0:
                 update_trip_sql = text(f"""
                     UPDATE {HYPERDRIVE_SCHEMA}.trip
                     SET nonops_rev_km = :total_km,
-                    nonops_rev_time = :total_min,
-                    updated_at = CURRENT_TIMESTAMP
+                        nonops_rev_time = :total_min,
+                        updated_at = CURRENT_TIMESTAMP
                     WHERE trip_id = :trip_id
                 """)
-                connection.execute(update_trip_sql, {'total_km': float(total_km), 'trip_id': trip_id, 'total_min': total_min})
+                connection.execute(update_trip_sql, {
+                    'total_km': float(total_km), 
+                    'trip_id': trip_id, 
+                    'total_min': total_min
+                })
                 logger.info(f"Recalculated distance for trip {trip_id}: {total_km} km")
 
             response_result = {
