@@ -941,22 +941,29 @@ class AdhocTripService:
                  :updated_by)
             RETURNING trip_id, trip_reference, created_at
         """)
-
-        trip_row = (
-            self.c.execute(
-                insert_trip_sql,
-                {
-                    "trip_reference": trip_reference,
-                    "route_id": route_id,
-                    "updated_by": self.owner_user_id,
-                    "trip_date": eff_from_str,
-                    "trip_start_time": trip_time_str,
-                },
+        try:
+            trip_row = (
+                self.c.execute(
+                    insert_trip_sql,
+                    {
+                        "trip_reference": trip_reference,
+                        "route_id": route_id,
+                        "updated_by": self.owner_user_id,
+                        "trip_date": eff_from_str,
+                        "trip_start_time": trip_time_str,
+                    },
+                )
+                .mappings()
+                .first()
             )
-            .mappings()
-            .first()
-        )
-
+        except IntegrityError as e:
+            self.c.rollback()
+            if "unique_trip" in str(e):
+                raise ValueError(
+                    f"A trip already exists on {eff_from_str} for this route. "
+                    f"Please select a different date or modify stops so a new route is created."
+                )
+            raise
         if not trip_row:
             self.c.rollback()
             raise RuntimeError("Failed to create ad-hoc trip.")
