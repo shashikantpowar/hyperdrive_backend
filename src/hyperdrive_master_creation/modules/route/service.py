@@ -331,7 +331,7 @@ class RouteService:
                     rm.route_id, rm.route_name, est_km, toll_cost::float, frequency,
                     rm.effective_from::varchar, rm.effective_to::varchar,
                     rm.is_active, rm.created_at::varchar, rm.updated_at::varchar,
-                    rm.updated_by, rm.freight_method, est_time, rm.created_by,
+                    rm.updated_by, est_time, rm.created_by,
                     CASE 
                         WHEN EXISTS (
                             SELECT 1 
