@@ -921,13 +921,11 @@ class ApprovalService:
             where.append("entity_type = 'trip'")
             where.append("(payload_json->>'type') IS DISTINCT FROM 'adhoc_trip_resolution'")
 
-        # Case 2: Only adhoc trip approvals
         elif entity_type_param == "adhoctrip":
             entity_types = {"trip"}
             where.append("entity_type = 'trip'")
             where.append("(payload_json->>'type') = 'adhoc_trip_resolution'")
 
-        # Case 3: User wants other entities (contract/rate/route/fleet)
         elif entity_type_param:
             where.append("entity_type = :entity_type")
             qparams["entity_type"] = entity_type_param
