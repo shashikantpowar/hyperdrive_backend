@@ -173,13 +173,38 @@ class PadlockProcess():
         if not status:
             raise Exception(f"No devices found nearby")
         
-        update_q = text(f"""
-            UPDATE {HYPERDRIVE_SCHEMA}.trip_track
-            SET loc_arr_act = NOW(), pl_open = :s,
-            updated_by = :u, updated_at = NOW()
-            WHERE trip_id = :t AND is_active = TRUE and loc = :l and track_id = :tid
-            RETURNING trip_id as tripId, {trip.get("padlock_id")} as padlockId, pl_open as plOpen, loc_arr_act::varchar as locArrAct, updated_at::varchar as updatedAt;
+
+        last_stop_sql = text(f"""
+            SELECT loc, track_id
+            FROM {HYPERDRIVE_SCHEMA}.trip_track
+            WHERE trip_id = :trip_id 
+            AND is_active = TRUE
+            ORDER BY sequence_order DESC
+            LIMIT 1;
         """)
+
+        last_stop = self.session.execute(last_stop_sql, {"trip_id": trip_id}).mappings().fetchone()
+
+        last_loc = last_stop["loc"]
+        last_track_id = last_stop["track_id"]
+        
+        is_last_stop = (int(store_id) == int(last_loc) and int(track_id) == int(last_track_id))
+        if is_last_stop:
+            update_q = text(f"""
+                UPDATE {HYPERDRIVE_SCHEMA}.trip_track
+                SET loc_arr_act = NOW(),loc_dep_act = NOW(),pl_open = :s,updated_by = :u,updated_at = NOW()
+                WHERE trip_id = :t AND is_active = TRUE 
+                AND loc = :l AND track_id = :tid
+                RETURNING trip_id as tripId,{trip.get("padlock_id")} as padlockId,pl_open as plOpen, loc_arr_act::varchar as locArrAct,loc_dep_act::varchar as locDepAct,updated_at::varchar as updatedAt;
+            """)            
+        else:
+            update_q = text(f"""
+                UPDATE {HYPERDRIVE_SCHEMA}.trip_track
+                SET loc_arr_act = NOW(), pl_open = :s,
+                updated_by = :u, updated_at = NOW()
+                WHERE trip_id = :t AND is_active = TRUE and loc = :l and track_id = :tid
+                RETURNING trip_id as tripId, {trip.get("padlock_id")} as padlockId, pl_open as plOpen, loc_arr_act::varchar as locArrAct, updated_at::varchar as updatedAt;
+            """)
         row = self.session.execute(update_q,{"t": trip_id,"l": store_id, "u": str(self.user_id), "s": status, "tid": track_id}).mappings().fetchone()
         self.session.commit()
 
