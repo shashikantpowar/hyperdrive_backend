@@ -1600,30 +1600,24 @@ def trip_progress_details(event, token_data):
         else:
             total_km = 0
             total_min = 0
+            behind_schedule = False
 
             initial_departure_time = trip_stops.loc[0, "loc_dep_act"]
-            departure_dt = datetime.fromisoformat(initial_departure_time)
-            print("🐍 File: hyperdrive_trips/get_trips.py | Line: 1608 | trip_progress_details ~ departure_dt",departure_dt)
+            if initial_departure_time not in ("None", "", None):
+                departure_dt = datetime.fromisoformat(initial_departure_time)
 
-            for i in range(len(trip_stops)):
-                if i == 0:
-                    print("First stop, skipping distance calculation")
-                    continue
-                from_loc = int(trip_stops.loc[i - 1, "loc"])
-                to_loc   = int(trip_stops.loc[i, "loc"])
-                print("from_loc:", from_loc)
-                print("to_loc:", to_loc)
-                with DBSession() as session:
-                    distance_km, duration_min = _get_or_fetch_distance(session, from_loc, to_loc)
-                total_km  += distance_km
-                total_min += duration_min + 30 
-
-        now = datetime.now(timezone.utc)
-        minutes_since_departure = (now - departure_dt).total_seconds() / 60.0
-        print("🐍 File: hyperdrive_trips/get_trips.py | Line: 1631 | trip_progress_details ~ minutes_since_departure",minutes_since_departure)
-
-        behind_schedule = minutes_since_departure > total_min
-        print("🐍 File: hyperdrive_trips/get_trips.py | Line: 1634 | trip_progress_details ~ behind_schedule",behind_schedule)
+                for i in range(len(trip_stops)):
+                    if i == 0:
+                        continue
+                    from_loc = int(trip_stops.loc[i - 1, "loc"])
+                    to_loc   = int(trip_stops.loc[i, "loc"])
+                    with DBSession() as session:
+                        distance_km, duration_min = _get_or_fetch_distance(session, from_loc, to_loc)
+                    total_km  += distance_km
+                    total_min += duration_min + 30 
+                now = datetime.now(timezone.utc)
+                minutes_since_departure = (now - departure_dt).total_seconds() / 60.0
+                behind_schedule = minutes_since_departure > total_min
 
         trip_progress_df['stops'] = trip_progress_df['stops'].apply(lambda x: json.loads(x) if x else [])
         trip_progress_df['behind_schedule'] = behind_schedule
