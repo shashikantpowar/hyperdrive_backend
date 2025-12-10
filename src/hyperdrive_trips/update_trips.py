@@ -9,7 +9,7 @@ from utils.funcs import *
 import math
 from utils.http_response import *
 from utils.constants import TRIP_VIEW, TRIP_WRITE, SUCCESS
-from auth import require_scope, require_scope_for_any_location, is_user_authorized_for_trip
+from auth import require_scope, require_scope_for_any_location, is_user_authorized_for_trip, require_scope_or_location
 
 
 # Setup logger
@@ -254,3 +254,125 @@ def update_trip_status(event, token_data):
     except Exception as e:
         logger.error(f"Error updating trip status: {str(e)}", exc_info=True)
         return error_response(error="Failed", status_code=500, details=f"An unexpected error occurred: {str(e)}")
+    
+@require_scope_or_location([TRIP_WRITE])
+def update_trip_track(event, token_data=None, _is_global=False, _allowed_locations=None):
+    """
+    Marks trip status at a specific stop in a secure and robust manner.
+    """
+    try:
+        print("_is_global", _is_global)
+        print("_allowed_locations", _allowed_locations)
+        payload = get_payload(event)
+
+        trip_id = payload.get('tripId')
+        loc = payload.get('storeId')
+        status = payload.get('status')
+        # Extract user ID from token data
+        user_id = token_data.get('employee_id') if token_data else 'unknown'
+
+        with postgres_c.begin() as connection:
+            # Authorization check
+            if not _is_global:
+                if not is_user_authorized_for_trip(connection, trip_id, _allowed_locations):
+                    return error_response(
+                        error="Failed",
+                        status_code=403,
+                        details="Forbidden: You do not have permission to modify this trip."
+                    )
+            # Check the current trip track record
+            check_sql = text(f"""
+                SELECT tt.loc_arr_act, tt.loc_dep_act, tt.sequence_order
+                FROM {HYPERDRIVE_SCHEMA}.trip_track tt
+                WHERE tt.trip_id = :trip_id
+                AND tt.loc = :loc
+            """)
+
+            current_record = connection.execute(check_sql, {'trip_id': trip_id, 'loc': loc}).fetchone()
+
+            if not current_record:
+                return error_response(error="Failed", details=f"Active trip track not found for trip {trip_id}, store {loc}", status_code=404)
+
+            existing_arrival, existing_departure, seq_order = current_record
+
+            # --- DISPATCH BEFORE ARRIVAL CHECK ---
+            if status == 'dispatched' and not existing_arrival:
+                return error_response(error="Failed", details="Cannot dispatch - arrival must be recorded first.", status_code=400)
+
+            # --- NEW CHECK: PREVENT REPEATED ARRIVALS ---
+            if status == 'arrived' and existing_arrival is not None:
+                return error_response(error="Failed", details="Arrival for this location has already been recorded.", status_code=409)
+
+            # --- NEW CHECK: PREVENT REPEATED DISPATCH ---
+            if status == 'dispatched' and existing_departure is not None:
+                return error_response(error="Failed", details="Dispatch for this location has already been recorded.", status_code=409)
+
+            # Check for previous incomplete stops
+            if seq_order > 1:
+                previous_incomplete_sql = text(f"""
+                    SELECT count(*)
+                    FROM {HYPERDRIVE_SCHEMA}.trip_track
+                    WHERE trip_id = :trip_id
+                    AND sequence_order < :sequence_order
+                    AND is_active IS TRUE
+                    AND NOT (
+                        (loc_arr_act IS NOT NULL AND loc_dep_act IS NOT NULL)
+                    )
+                """)
+
+                incomplete_stops_count = connection.execute(previous_incomplete_sql, {'trip_id': trip_id, 'sequence_order': seq_order}).scalar()
+
+                if incomplete_stops_count and incomplete_stops_count > 0:
+                    return error_response(error="Failed", details=f"Cannot update. Previous stops must be completed first.", status_code=400)
+
+            # Check if doc_gen is required from shipment table -- enable once schema access is granted
+            # is_doc_gen_req = text(f"""
+            #         SELECT count(*)
+            #         FROM {TRAN_SCHEMA}.shipment
+            #         WHERE from_loc = :loc
+            #         AND ship_date::date = CURRENT_DATE
+            #     """)
+
+            # doc_get_count = connection.execute(is_doc_gen_req, {'loc': loc}).scalar()
+
+            # if doc_get_count > 0:
+            #     return error_response(error="Failed", details=f"Cannot Dispatch. Document generation is required for {loc} before dispatch for current date.", status_code=400)
+
+            params = {
+                'trip_id': trip_id,
+                'loc': loc,
+                'status': status,
+                'user_id': user_id
+            }
+
+            update_sql = text(f"""
+                UPDATE {HYPERDRIVE_SCHEMA}.trip_track
+                SET
+                    loc_arr_act = CASE WHEN :status = 'arrived' AND loc_arr_act IS NULL THEN CURRENT_TIMESTAMP ELSE loc_arr_act END,
+                    loc_dep_act = CASE WHEN :status = 'dispatched' AND loc_dep_act IS NULL THEN CURRENT_TIMESTAMP ELSE loc_dep_act END,
+                    status = CASE
+                        WHEN :status = 'arrived' THEN 'Arrived'
+                        WHEN :status = 'dispatched' THEN 'Completed'
+                        ELSE status
+                    END,
+                    updated_by = :user_id
+                WHERE trip_id = :trip_id AND loc = :loc
+            """)
+
+            result = connection.execute(update_sql, params)
+
+            if result.rowcount == 0:
+                return error_response(error="Failed", details="Failed to update trip status. Trip is already marked Arrived or Dispatched", status_code=500)
+
+            logger.info(f"Updated trip status to '{status}' for trip {trip_id}, store {loc}, sequence {seq_order}")
+
+            res =  {
+                "statusCode": 200,
+                "msg": "Success",
+                "result": {"tripId": trip_id, "storeId": loc, "status": status, "sequenceOrder": seq_order}
+            }
+            return to_proxy_response(res)
+
+    except Exception as e:
+        logger.error(f"Error updating trip status: {str(e)}", exc_info=True)
+        return error_response(error="Failed", status_code=500, details=str(e))
