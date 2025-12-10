@@ -156,6 +156,13 @@ def is_user_authorized_for_trip(connection, trip_id: int, allowed_locations: lis
     if allowed_locations is None:
         return True
 
+    # Convert allowed_locations to integers since ssm.loc is an integer column
+    try:
+        allowed_loc_ints = [int(loc) for loc in allowed_locations]
+    except (ValueError, TypeError) as e:
+        logger.error(f"Invalid location format in allowed_locations: {allowed_locations}, error: {e}")
+        return False
+
     # If they are a location-specific user, they must have at least one stop in common.
     # SECURE: This query is parameterized and uses plain text.
     auth_sql = text(f"""
@@ -169,7 +176,7 @@ def is_user_authorized_for_trip(connection, trip_id: int, allowed_locations: lis
 
     auth_result = connection.execute(
         auth_sql,
-        {'trip_id': trip_id, 'allowed_locations': allowed_locations}
+        {'trip_id': trip_id, 'allowed_locations': allowed_loc_ints}
     ).fetchone()
 
     # Returns True if a matching record was found, False otherwise
