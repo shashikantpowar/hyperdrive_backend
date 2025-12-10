@@ -158,13 +158,15 @@ def update_trip_stop_sequence(event, token_data=None, _allowed_locations=None):
             details=f"An unexpected error occurred: {str(e)}"
         )
 
-#@require_scope_for_any_location(TRIP_WRITE)
-def update_trip_status(event, token_data):
+@require_scope_or_location([TRIP_WRITE])
+def update_trip_status(event, token_data, _is_global=False, _allowed_locations=None):
     """
     Updates the status of a trip.
     Validates that a vehicle is assigned before allowing status 'InTransit'.
     """
     try:
+        print("_is_global", _is_global)
+        print("_allowed_locations", _allowed_locations)
         payload = get_payload(event)
 
         trip_id = payload.get('tripId')
@@ -177,6 +179,14 @@ def update_trip_status(event, token_data):
             return error_response("Failed", 400, "Missing required parameters: tripId or status")
 
         with postgres_c.begin() as connection:
+            # Authorization check
+            if not _is_global:
+                if not is_user_authorized_for_trip(connection, trip_id, _allowed_locations):
+                    return error_response(
+                        error="Failed",
+                        status_code=403,
+                        details="Forbidden: You do not have permission to modify this trip."
+                    )
             # 1. Fetch current trip details to validate
             check_sql = text(f"""
                 SELECT vehicle_id 
@@ -261,8 +271,6 @@ def update_trip_track(event, token_data=None, _is_global=False, _allowed_locatio
     Marks trip status at a specific stop in a secure and robust manner.
     """
     try:
-        print("_is_global", _is_global)
-        print("_allowed_locations", _allowed_locations)
         payload = get_payload(event)
 
         trip_id = payload.get('tripId')
