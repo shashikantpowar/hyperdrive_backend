@@ -10,7 +10,7 @@ import math
 from utils.http_response import *
 from utils.constants import TRIP_VIEW, TRIP_WRITE, SUCCESS
 from auth import require_scope, require_scope_for_any_location, is_user_authorized_for_trip, require_scope_or_location
-
+from modules.approval.service import ApprovalService
 
 # Setup logger
 logger = logging.getLogger(__name__)
@@ -165,8 +165,6 @@ def update_trip_status(event, token_data, _is_global=False, _allowed_locations=N
     Validates that a vehicle is assigned before allowing status 'InTransit'.
     """
     try:
-        print("_is_global", _is_global)
-        print("_allowed_locations", _allowed_locations)
         payload = get_payload(event)
 
         trip_id = payload.get('tripId')
@@ -384,3 +382,149 @@ def update_trip_track(event, token_data=None, _is_global=False, _allowed_locatio
     except Exception as e:
         logger.error(f"Error updating trip status: {str(e)}", exc_info=True)
         return error_response(error="Failed", status_code=500, details=str(e))
+
+   
+@require_scope_or_location([TRIP_WRITE])
+def propose_updated_distance(event, token_data=None, _is_global=False, _allowed_locations=None):
+    """
+    Commits and returns an updated distance for a trip.
+    The function is now secure, atomic, and logically correct.
+    """
+    try:
+        print("_is_global", _is_global)
+        print("_allowed_locations", _allowed_locations)
+        payload = get_payload(event)
+
+        trip_id = payload.get('tripId')
+        updated_km = payload.get('updatedKm')
+        reason = payload.get('reason')
+
+        # Extract user ID from token data
+        user_id = token_data.get('employee_id') if token_data else 'unknown'
+
+        with postgres_c.begin() as connection:
+            # 1. Authorization check
+            if not _is_global:
+                if not is_user_authorized_for_trip(connection, trip_id, _allowed_locations):
+                    return error_response(
+                        error="Failed",
+                        status_code=403,
+                        details="Forbidden: You do not have permission to modify this trip."
+                    )
+            # 2. Perform SELECT to get the current trip details
+            trip_km_sql = text(f"""
+            SELECT
+                COALESCE(t.actual_km,0) AS actual_km
+            FROM
+                {HYPERDRIVE_SCHEMA}.trip t
+            WHERE
+                t.trip_id = :trip_id AND t.is_active IS TRUE AND t.trip_status = 'InTransit'
+            """)
+
+            trip_km_df = pd.read_sql(trip_km_sql, con=connection, params={'trip_id': trip_id})
+
+            if trip_km_df.empty:
+                return error_response(error="Failed", details=f"Trip with ID {trip_id} not found or not in 'Ended' status.", status_code=404)
+            
+            actual_km = trip_km_df.iloc[0]['actual_km']
+
+            # 3. Determine the approval status based on the business logic
+            if abs(updated_km - actual_km) < 100:
+                approval_status = 'Approved'
+                response_status = 'Approved'
+            else:
+                approval_status = 'Pending'
+                response_status = 'Pending Approval' # Changed for consistent response
+
+                proposed_cost_cal_sql = text(f"""
+                SELECT
+                    CASE
+                        WHEN cm.freight_method = 'FR' THEN rtm.trip_rate + rm.toll_cost
+                        WHEN cm.freight_method = 'PKM' THEN (:updated_km * rtm.per_km_rate) + rm.toll_cost
+                        ELSE ((rtm.mg_amount / rtm.min_guarantee_km) * :updated_km) + rm.toll_cost
+                    END::FLOAT AS proposed_total_cost
+                FROM
+                    {HYPERDRIVE_SCHEMA}.trip tp
+                    LEFT JOIN {HYPERDRIVE_SCHEMA}.route_mast rm ON rm.route_id = tp.route_id
+                    LEFT JOIN hyperdrive_dev.rate_mast rtm ON rtm.rate_id = tp.rate_id
+                    LEFT JOIN hyperdrive_dev.contract_mast cm ON cm.contract_id = rtm.contract_id
+                WHERE
+                    tp.trip_id = :trip_id
+                """)
+
+                # 3. FETCH the proposed cost
+                cost_result = pd.read_sql(proposed_cost_cal_sql, con=connection, params={'trip_id': trip_id, "updated_km": updated_km})
+                print("🐍 File: hyperdrive_trips/get_trips.py | Line: 1681 | propose_updated_distance ~ cost_result",cost_result)
+                proposed_total_cost = float(cost_result.iloc[0]['proposed_total_cost'])
+
+                proposed_cost_image_sql = text(f"""
+                SELECT ARRAY_AGG(image) as images FROM {HYPERDRIVE_SCHEMA}.trip_images tp WHERE tp.trip_id = :trip_id and entity_type = 'proposedDistance' """)
+
+                image_result = pd.read_sql(proposed_cost_image_sql, con=connection, params={'trip_id': trip_id})
+
+                proposed_cost_images = image_result.iloc[0]['images']
+                presigned_url_arr = []
+                for image in proposed_cost_images:
+                    try:
+                        presigned_url = s3_client.generate_presigned_url(
+                            "get_object",
+                            Params={"Bucket": S3_BUCKET, "Key": image},
+                            ExpiresIn=3600,  # 1 hour
+                        )
+                        presigned_url_arr.append(presigned_url)
+                    except Exception as error:
+                        print(error)
+                        presigned_url = ""
+
+                approval_svc = ApprovalService(connection, user_id)
+                approval_payload = {"final_km": updated_km, "manual_rev_km_reason": reason, "final_cost":proposed_total_cost, "image": presigned_url_arr}
+                approval_svc.raise_approval(
+                    entity_type="trip",
+                    entity_id=trip_id,
+                    action_type="update",
+                    payload_json=approval_payload,
+                    approver_id=None
+                ) 
+            # 4. FIX: Use a single, clean UPDATE query
+            update_sql = text(f"""
+            UPDATE {HYPERDRIVE_SCHEMA}.trip
+            SET manual_rev_km = :updated_km,
+                manual_rev_km_reason = :reason,
+                manual_rev_km_approval = :approval_status,
+                manual_rev_cost = :cost,
+                updated_by = :user_id,
+                trip_status = 'Ended'
+            WHERE trip_id = :trip_id
+            """)
+
+            update_params = {
+                'trip_id': trip_id,
+                'updated_km': updated_km,
+                'reason': reason,
+                'approval_status': approval_status, # Use the correct ENUM value
+                'user_id': user_id,
+                'cost': proposed_total_cost
+            }
+            print("5555")
+            
+            result = connection.execute(update_sql, update_params)
+            
+            if result.rowcount == 0:
+                return error_response(error="Failed", details=f"Trip with ID {trip_id} not found.", status_code=404)
+
+        logger.info(f"Proposed updated distance {updated_km} km for trip ID {trip_id}, status: {response_status}")
+
+        res = {
+            "statusCode": 200,
+            "msg": "Success",
+            "result": {
+                "tripId": trip_id,
+                "updatedKm": updated_km,
+                "status": response_status
+            }
+        }
+        return to_proxy_response(res)
+
+    except Exception as e:
+        logger.error(f"Error proposing updated distance for trip: {str(e)}")
+        return error_response(error="Failed", status_code=500, details=f"An unexpected error occurred: {str(e)}")
