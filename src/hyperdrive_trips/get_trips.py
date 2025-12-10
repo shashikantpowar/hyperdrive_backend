@@ -1,6 +1,6 @@
 import boto3
 import json 
-from datetime import datetime
+from datetime import datetime, timezone
 import pandas as pd
 from sqlalchemy import text
 import logging
@@ -1569,6 +1569,7 @@ def trip_progress_details(event, token_data):
         WHERE
             t.trip_id = :trip_id;
         """)
+        print("🐍 File: hyperdrive_trips/get_trips.py | Line: 1574 | trip_progress_details ~ trip_progress_sql",trip_progress_sql)
 
         params = {'trip_id': trip_id}
         logger.info(f"Executing trip_progress_sql query for trip_id: {trip_id}")
@@ -1582,9 +1583,50 @@ def trip_progress_details(event, token_data):
 
         logger.info(f"Successfully retrieved details for trip_id: {trip_id}")
 
-        # Handle JSON serialization for the stops_details column
-        trip_progress_df['stops'] = trip_progress_df['stops'].apply(lambda x: json.loads(x) if x else [])
+        trip_stops_sql = text(f"""
+            SELECT loc, loc_dep_act::varchar
+            FROM {HYPERDRIVE_SCHEMA}.trip_track t
+            where trip_id = :trip_id and is_active = True order by sequence_order;
+        """)
+        with postgres_c.begin() as connection:
+            trip_stops = pd.read_sql(trip_stops_sql, con=connection, params={'trip_id': trip_id})
+        
+        print("🐍 File: hyperdrive_trips/get_trips.py | Line: 1595 | trip_progress_details ~ trip_stops",trip_stops)
+        
+        if trip_stops.empty:
+            total_km = 0
+            total_min = 0
+            behind_schedule = False
+        else:
+            total_km = 0
+            total_min = 0
 
+            initial_departure_time = trip_stops.loc[0, "loc_dep_act"]
+            departure_dt = datetime.fromisoformat(initial_departure_time)
+            print("🐍 File: hyperdrive_trips/get_trips.py | Line: 1608 | trip_progress_details ~ departure_dt",departure_dt)
+
+            for i in range(len(trip_stops)):
+                if i == 0:
+                    print("First stop, skipping distance calculation")
+                    continue
+                from_loc = int(trip_stops.loc[i - 1, "loc"])
+                to_loc   = int(trip_stops.loc[i, "loc"])
+                print("from_loc:", from_loc)
+                print("to_loc:", to_loc)
+                with DBSession() as session:
+                    distance_km, duration_min = _get_or_fetch_distance(session, from_loc, to_loc)
+                total_km  += distance_km
+                total_min += duration_min + 30 
+
+        now = datetime.now(timezone.utc)
+        minutes_since_departure = (now - departure_dt).total_seconds() / 60.0
+        print("🐍 File: hyperdrive_trips/get_trips.py | Line: 1631 | trip_progress_details ~ minutes_since_departure",minutes_since_departure)
+
+        behind_schedule = minutes_since_departure > total_min
+        print("🐍 File: hyperdrive_trips/get_trips.py | Line: 1634 | trip_progress_details ~ behind_schedule",behind_schedule)
+
+        trip_progress_df['stops'] = trip_progress_df['stops'].apply(lambda x: json.loads(x) if x else [])
+        trip_progress_df['behind_schedule'] = behind_schedule
         trip_progress_df.columns = [snack_to_camel_case(col) for col in trip_progress_df.columns]
 
         response_data = trip_progress_df.to_dict("records")[0]
@@ -1709,7 +1751,8 @@ def propose_updated_distance(event, token_data=None, _allowed_locations=None):
                 manual_rev_km_reason = :reason,
                 manual_rev_km_approval = :approval_status,
                 manual_rev_cost = :cost,
-                updated_by = :user_id
+                updated_by = :user_id,
+                trip_status = 'Ended'
             WHERE trip_id = :trip_id
             """)
 
