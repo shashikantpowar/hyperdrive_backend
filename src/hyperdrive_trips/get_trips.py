@@ -1650,8 +1650,8 @@ def propose_updated_distance(event, token_data=None, _allowed_locations=None):
                 SELECT
                     CASE
                         WHEN cm.freight_method = 'FR' THEN rtm.trip_rate + rm.toll_cost
-                        WHEN cm.freight_method = 'PKM' THEN (tp.nonops_rev_km * rtm.per_km_rate) + rm.toll_cost
-                        ELSE ((rtm.mg_amount / rtm.min_guarantee_km) * tp.nonops_rev_km) + rm.toll_cost
+                        WHEN cm.freight_method = 'PKM' THEN (:updated_km * rtm.per_km_rate) + rm.toll_cost
+                        ELSE ((rtm.mg_amount / rtm.min_guarantee_km) * :updated_km) + rm.toll_cost
                     END::FLOAT AS proposed_total_cost
                 FROM
                     {HYPERDRIVE_SCHEMA}.trip tp
@@ -1663,12 +1663,31 @@ def propose_updated_distance(event, token_data=None, _allowed_locations=None):
                 """)
 
                 # 3. FETCH the proposed cost
-                cost_result = pd.read_sql(proposed_cost_cal_sql, con=connection, params={'trip_id': trip_id})
+                cost_result = pd.read_sql(proposed_cost_cal_sql, con=connection, params={'trip_id': trip_id, "updated_km": updated_km})
                 print("🐍 File: hyperdrive_trips/get_trips.py | Line: 1681 | propose_updated_distance ~ cost_result",cost_result)
                 proposed_total_cost = cost_result.iloc[0]['proposed_total_cost']
 
+                proposed_cost_image_sql = text(f"""
+                SELECT ARRAY_AGG(image) FROM {HYPERDRIVE_SCHEMA}.trip_image tp WHERE tp.trip_id = :trip_id""")
+
+                image_result = pd.read_sql(proposed_cost_image_sql, con=connection, params={'trip_id': trip_id})
+                print("🐍 File: hyperdrive_trips/get_trips.py | Line: 1681 | propose_updated_distance ~ cost_result",cost_result)
+                proposed_cost_images = image_result.iloc[0]['image']
+                presigned_url_arr = []
+                for image in proposed_cost_images:
+                    try:
+                        presigned_url = s3_client.generate_presigned_url(
+                            "get_object",
+                            Params={"Bucket": S3_BUCKET, "Key": image},
+                            ExpiresIn=3600,  # 1 hour
+                        )
+                        presigned_url_arr.append(presigned_url)
+                    except Exception as error:
+                        print(error)
+                        presigned_url = ""
+
                 approval_svc = ApprovalService(connection, user_id)
-                approval_payload = {"final_km": updated_km, "manual_rev_km_reason": reason, "final_cost":proposed_total_cost}
+                approval_payload = {"final_km": updated_km, "manual_rev_km_reason": reason, "final_cost":proposed_total_cost, "image": presigned_url_arr}
                 approval_svc.raise_approval(
                     entity_type="trip",
                     entity_id=trip_id,
