@@ -1674,14 +1674,14 @@ def propose_updated_distance(event, token_data=None, _allowed_locations=None):
                 # 3. FETCH the proposed cost
                 cost_result = pd.read_sql(proposed_cost_cal_sql, con=connection, params={'trip_id': trip_id, "updated_km": updated_km})
                 print("🐍 File: hyperdrive_trips/get_trips.py | Line: 1681 | propose_updated_distance ~ cost_result",cost_result)
-                proposed_total_cost = cost_result.iloc[0]['proposed_total_cost']
+                proposed_total_cost = float(cost_result.iloc[0]['proposed_total_cost'])
 
                 proposed_cost_image_sql = text(f"""
-                SELECT ARRAY_AGG(image) FROM {HYPERDRIVE_SCHEMA}.trip_image tp WHERE tp.trip_id = :trip_id""")
+                SELECT ARRAY_AGG(image) as images FROM {HYPERDRIVE_SCHEMA}.trip_images tp WHERE tp.trip_id = :trip_id and entity_type = 'proposedDistance' """)
 
                 image_result = pd.read_sql(proposed_cost_image_sql, con=connection, params={'trip_id': trip_id})
-                print("🐍 File: hyperdrive_trips/get_trips.py | Line: 1681 | propose_updated_distance ~ cost_result",cost_result)
-                proposed_cost_images = image_result.iloc[0]['image']
+
+                proposed_cost_images = image_result.iloc[0]['images']
                 presigned_url_arr = []
                 for image in proposed_cost_images:
                     try:

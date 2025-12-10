@@ -1172,11 +1172,18 @@ class ApprovalService:
 
             elif act == "update":
                 recomputed_diff = self._compute_diff(cur, pay)
-                recomputed_diff = {
-                    k: v
-                    for k, v in recomputed_diff.items()
-                    if v["new"] is not None and v["old"] is not None
-                }
+                if et == "trip":
+                    recomputed_diff = {
+                        k: v
+                        for k, v in recomputed_diff.items()
+                        if v["new"] is not None
+                    }
+                else:
+                    recomputed_diff = {
+                        k: v
+                        for k, v in recomputed_diff.items()
+                        if v["new"] is not None and v["old"] is not None
+                    }
 
                 for k, ch in recomputed_diff.items():
                     original[k] = ch.get("old")
@@ -1185,7 +1192,7 @@ class ApprovalService:
                 if any(k in recomputed_diff for k in ("stops", "source_loc", "sink_dest", "frequency")):
                     original = self._enrich_route_geo_and_frequency(original)
                     updated = self._enrich_route_geo_and_frequency(updated)
-
+                print(updated, "UPPPPP")
                 self._enrich_names_in_blocks(original, updated)
 
             else:
@@ -1339,6 +1346,8 @@ class ApprovalService:
                     record["vendor_name"] = vname
 
             # ---- Finalize record ----
+            print("🐍 File: approval/service.py | Line: 1344 | _get_contract_vendor_id_cached ~ updated",updated)
+
             record["original"] = self._prune_nones(original)
             record["updated"] = self._prune_nones(updated)
             record = self._prune_nones(record)
@@ -1431,24 +1440,6 @@ class ApprovalService:
                 return sorted([str(x).strip() for x in v])
 
             return v
-        # def canon_value(key: str, v):
-        #     # Parse JSON-looking strings first
-        #     v = maybe_parse_json_string(v)
-
-        #     # Special-case canonicalization
-        #     if key in ("frequency",):
-        #         if isinstance(v, list):
-        #             return sorted([str(x).strip() for x in v])
-        #         return v  # non-list values will be handled by generic normalizer
-
-        #     if key in ("stops",):
-        #         if isinstance(v, list):
-        #             canon = [canon_stop_item(x) for x in v if isinstance(x, dict)]
-        #             # Sort in a stable way (by loc, timePrev, distancePrev)
-        #             return sorted(canon, key=lambda x: (x.get("loc"), x.get("timePrev"), x.get("distancePrev")))
-        #         return v
-
-        #     return v
 
         def normalize_val(key: str, v):
             v = canon_value(key, v)
@@ -1459,16 +1450,13 @@ class ApprovalService:
                 return round(float(v), 6)
             if isinstance(v, str):
                 s = v.strip()
-                # Try numeric coercion for numeric-looking strings
                 try:
                     return round(float(s), 6)
                 except Exception:
                     return s
             if isinstance(v, list):
-                # Normalize list elements
                 return [normalize_val(key, x) for x in v]
             if isinstance(v, dict):
-                # Drop ignored keys and normalize recursively
                 out = {}
                 for k, vv in v.items():
                     nk = normalize_key(k)
@@ -1490,6 +1478,8 @@ class ApprovalService:
         for k in keys:
             if old_norm.get(k) != new_norm.get(k):
                 diff[k] = {"old": old_norm.get(k), "new": new_norm.get(k)}
+        print("🐍 File: approval/service.py | Line: 1473 | normalize_val ~ diff",diff)
+
         return diff
 
 
