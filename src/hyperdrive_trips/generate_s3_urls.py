@@ -4,7 +4,7 @@ import pandas as pd
 from sqlalchemy import text
 from config import *
 from utils.funcs import *
-from auth import require_scope_for_any_location, is_user_authorized_for_trip, require_scope
+from auth import require_scope_for_any_location, is_user_authorized_for_trip, require_scope, require_scope_or_location
 from utils.constants import TRIP_VIEW, TRIP_WRITE, SUCCESS
 from utils.http_response import *
 
@@ -20,8 +20,8 @@ logger.addHandler(handler)
 session = boto3.session.Session()
 s3_client = boto3.client("s3", region_name="ap-south-1")
 
-@require_scope([TRIP_VIEW])
-def pre_signed_url_post(event: dict, token_data=None) -> dict:
+@require_scope_or_location([TRIP_WRITE], "presigned url generation")
+def pre_signed_url_post(event: dict, token_data=None, _is_global=False, _allowed_locations=None) -> dict:
     """
     Generate a pre-signed S3 POST URL for uploading a document image.
     """
