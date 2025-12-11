@@ -215,8 +215,8 @@ def update_s3_key(event: dict, token_data: dict | None = None, _allowed_location
             details=f"An unexpected error occurred: {exc}"
         )
 
-#@require_scope_for_any_location(TRIP_WRITE)
-def delete_trip_image(event: dict, token_data: dict | None = None, _allowed_locations: list | None = None) -> dict:
+@require_scope_or_location([TRIP_WRITE], "delete_trip_image")
+def delete_trip_image(event: dict, token_data=None, _is_global=False, _allowed_locations=None) -> dict:
     """
     Delete a trip image from S3 and update the database to remove the S3 path reference.
     Expects query parameters: tripId, photoType
@@ -280,12 +280,13 @@ def delete_trip_image(event: dict, token_data: dict | None = None, _allowed_loca
 
         with postgres_c.begin() as connection:
             # Authorization check
-            if not is_user_authorized_for_trip(connection, trip_id, _allowed_locations):
-                return error_response(
-                    error="Failed",
-                    status_code=403,
-                    details="Forbidden: You do not have permission to modify this trip."
-                )
+            if not _is_global:
+                if not is_user_authorized_for_trip(connection, trip_id, _allowed_locations):
+                    return error_response(
+                        error="Failed",
+                        status_code=403,
+                        details="Forbidden: You do not have permission to modify this trip."
+                    )
 
             # Get current S3 path from database
             get_path_sql = text(f"""
