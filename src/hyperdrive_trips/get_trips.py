@@ -260,9 +260,8 @@ def handle_get_created_trips(event, token_data=None, _is_global=False, _allowed_
         logger.error(f"Error retrieving trips: {str(e)}")
         return error_response(error="Failed", status_code=500, details=f"An unexpected error occurred: {str(e)}")
 
-
-@require_scope([TRIP_VIEW])
-def get_available_vehicles(event: dict, token_data) -> dict:
+@require_scope_or_location([TRIP_VIEW], "get_available_vehicles")
+def get_available_vehicles(event: dict, token_data=None, _is_global=False, _allowed_locations=None) -> dict:
     """
     Retrieve a list of vehicles for a given contract.
     `contractId` is mandatory.
@@ -411,9 +410,8 @@ def get_vehicle_details(event, token_data=None, _is_global=False, _allowed_locat
         logger.error(f"Error retrieving vehicle details : {str(e)}")
         return error_response("Failed", 500, details=f"An unexpected error occurred: {str(e)}")
 
-
-@require_scope([TRIP_VIEW])
-def get_trip_route(event, token_data):
+@require_scope_or_location([TRIP_VIEW], "get_trip_route")
+def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=None):
     """
     Retrieves route data and returns pre-signed download URLs for photos.
     """
@@ -812,8 +810,8 @@ def get_rate_details(event, token_data):
         )
 
 
-@require_scope([TRIP_VIEW])
-def get_trip_vehicle_details(event, token_data):
+@require_scope_or_location([TRIP_WRITE], "get_trip_vehicle_details")
+def get_trip_vehicle_details(event, token_data=None, _is_global=False, _allowed_locations=None):
     """
     Retrieves the details of a single vehicle assigned to a trip in a specific, formatted response.
     """

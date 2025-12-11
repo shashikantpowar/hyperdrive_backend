@@ -7,6 +7,9 @@ import logging
 from config import *
 from utils.funcs import *
 import math
+from utils.http_response import *
+from utils.constants import TRIP_VIEW, TRIP_WRITE, SUCCESS
+from auth import require_scope_or_location
 
 # Setup logger (assuming setup is complete)
 logger = logging.getLogger(__name__)
@@ -22,15 +25,8 @@ logger.addHandler(handler)
 GEOFENCE_RADIUS_METERS = 500 
 EARTH_RADIUS_METERS = 6371000
 
-def _error_response(message, status_code, detail=None):
-    """Standardized error response format."""
-    return {
-        'statusCode': status_code,
-        'msg': message,
-        'result': detail
-        }
-
-def check_loc_shipment(event):
+@require_scope_or_location([TRIP_VIEW], "check_loc_shipment")
+def check_loc_shipment(event, token_data=None, _is_global=False, _allowed_locations=None):
     """
     Checks the existence of active shipments for a given trip and source location.
     """
@@ -42,7 +38,7 @@ def check_loc_shipment(event):
         
         # 1. Input Validation
         if not trip_id or not loc:
-            return _error_response("Required parameters 'tripId' and 'locCode' are missing.", 400)
+            return error_response(error="Failed", details="Required parameters 'tripId' and 'locCode' are missing.", status_code=400)
 
         # 2. SECURE SQL Query (No f-strings; use named parameters)
         check_loc_shipment_sql = text("""
@@ -67,7 +63,7 @@ def check_loc_shipment(event):
 
         if not shipment_exists:
             logger.warning(f"No shipment found for trip {trip_id} at location {loc}.")
-            return {
+            res = {
                 "statusCode": 200,
                 "msg": "Success",
                 "result": {
@@ -76,10 +72,11 @@ def check_loc_shipment(event):
                     "shipmentFound": False
                 }
             }
+            return to_proxy_response(res)
 
         logger.info(f"Shipment found for trip ID {trip_id} at location {loc}")
 
-        return {
+        res =  {
             "statusCode": 200,
             "msg": "Success",
             "result": {
@@ -88,10 +85,11 @@ def check_loc_shipment(event):
                 "shipmentFound": True
             }
         }
+        return to_proxy_response(res)
 
     except Exception as e:
         logger.error(f"Error checking location shipment: {str(e)}")
-        return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
+        return error_response(error="Failed", status_code=500, details=f"An unexpected error occurred: {str(e)}")
 
 def calculate_haversine_distance(lat1, lon1, lat2, lon2):
     """
@@ -128,7 +126,7 @@ def check_geo_fencing(event):
             user_lat = float(user_lat_str)
             user_lng = float(user_lng_str)
         except ValueError:
-            return _error_response("Invalid 'userLatitude' or 'userLongitude' parameters. Must be valid numbers.", 400)
+            return error_response(error="Failed", details="Invalid 'userLatitude' or 'userLongitude' parameters. Must be valid numbers.", status_code=400)
 
         # Database Execution
         geo_fencing_sql = text("""
@@ -143,7 +141,7 @@ def check_geo_fencing(event):
             result = connection.execute(geo_fencing_sql, params).fetchone()
 
         if not result:
-            return _error_response(f"Location not found for locCode: {loc_code}", 404)
+            return error_response(error="Failed", details=f"Location not found for locCode: {loc_code}", status_code=404)
 
         db_latitude, db_longitude = float(result[0]), float(result[1])
 
@@ -170,12 +168,13 @@ def check_geo_fencing(event):
         
         camel_case_result = {snack_to_camel_case(key): value for key, value in base_result.items()}
 
-        return {
+        res = {
             "statusCode": 200,
             "msg": "Success",
             "result": camel_case_result
         }
+        return to_proxy_response(res)
 
     except Exception as e:
         logger.error(f"Error checking geo-fencing: {str(e)}")
-        return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
+        return error_response(error="Failed", status_code=500, details=f"An unexpected error occurred: {str(e)}")
