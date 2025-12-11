@@ -68,14 +68,11 @@ def main(event, context=None):
     logger.info("Routing path: %s", raw_path)
 
     try:
-        if raw_path == '/v1/trips/tripsList': # rename to get_new_projects
+        if raw_path == '/v1/trips/tripsList':
             #return get_trips.handle_get_created_trips(event)
             try:
-                print("inside /v1/trips function.....")
-                #query_params = event.get('queryStringParameters', {}) or {}
-                #user_id = auth_res['user_info']['user_id']
                 query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
-                user_id = 'admin_user'
+                user_id = token_data.get('employee_id') if token_data else 'system'
                 # Extract parameters with defaults
                 params = {
                     "page": int(query_params.get("page", 1)),
