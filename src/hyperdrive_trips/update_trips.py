@@ -21,8 +21,8 @@ handler.setFormatter(formatter)
 logger.addHandler(handler)
 
 
-# @require_scope_for_any_location(TRIP_WRITE)
-def update_trip_stop_sequence(event, token_data=None, _allowed_locations=None):
+@require_scope_or_location([TRIP_WRITE], "update_trip_stop_sequence")
+def update_trip_stop_sequence(event, token_data=None, _is_global=False, _allowed_locations=None):
     """
     Updates the sequence order of stops for a specific trip and returns the updated list.
     """
@@ -39,13 +39,14 @@ def update_trip_stop_sequence(event, token_data=None, _allowed_locations=None):
             )
 
         with postgres_c.begin() as connection:
-            # 1. Authorization Check
-            if not is_user_authorized_for_trip(connection, trip_id, _allowed_locations):
-                return error_response(
-                    error="Failed", 
-                    status_code=403, 
-                    details="Forbidden: You do not have permission to modify this trip."
-                )
+            # 1. Authorization check
+            if not _is_global:
+                if not is_user_authorized_for_trip(connection, trip_id, _allowed_locations):
+                    return error_response(
+                        error="Failed",
+                        status_code=403,
+                        details="Forbidden: You do not have permission to modify this trip."
+                    )
 
             # 2. Validate Trip Status
             status_sql = text(f"SELECT trip_status FROM {HYPERDRIVE_SCHEMA}.trip WHERE trip_id = :trip_id")
