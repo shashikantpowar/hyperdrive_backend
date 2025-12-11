@@ -10,7 +10,6 @@ import math
 from utils.http_response import *
 from utils.constants import TRIP_VIEW, TRIP_WRITE, SUCCESS
 from auth import require_scope, require_scope_for_any_location, is_user_authorized_for_trip, require_scope_or_location
-from decimal import Decimal
 from ast import literal_eval
 
 # Setup logger
@@ -51,15 +50,13 @@ def calculate_updated_distance(stops_sorted):
         total_min += duration_min
     return total_km, total_min
 
-@require_scope([TRIP_VIEW])
-def handle_get_created_trips(event, token_data=None):
+@require_scope_or_location([TRIP_VIEW], "handle_get_created_trips")
+def handle_get_created_trips(event, token_data=None, _is_global=False, _allowed_locations=None):
     """
     Retrieves trips with dynamic filtering, using the user's claims for authorization.
     All error responses are standardized and SQL injection is prevented.
     """
     try:
-        print("inside handle_get_created_trips")
-
         query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
 
         # Authorization check and parameter validation
@@ -335,8 +332,8 @@ def get_available_vehicles(event: dict, token_data) -> dict:
         return error_response("Failed", 500, details=str(exc))
 
 
-@require_scope([TRIP_VIEW])
-def get_vehicle_details(event, token_data):
+@require_scope_or_location([TRIP_VIEW], "get_vehicle_details")
+def get_vehicle_details(event, token_data=None, _is_global=False, _allowed_locations=None):
     """
     Retrieves the details of a single vehicle in a specific, formatted response.
     """
@@ -599,8 +596,8 @@ def get_trip_route(event, token_data):
         logger.error(f"Error retrieving trip route: {str(e)}")
         return error_response("Failed", 500, details=f"An unexpected error occurred: {str(e)}")
 
-@require_scope([TRIP_VIEW])
-def get_route_details(event, token_data):
+@require_scope_or_location([TRIP_VIEW], "get_route_details")
+def get_route_details(event, token_data=None, _is_global=False, _allowed_locations=None):
     """
     Retrieves the details of a route in a specific, formatted response.
     """
@@ -714,7 +711,7 @@ def get_route_details(event, token_data):
         )
 
 
-@require_scope([TRIP_VIEW])
+@require_scope_or_location([TRIP_VIEW], "get_rate_details")
 def get_rate_details(event, token_data):
     """
     Retrieves the details of a rate in a specific, formatted response.
@@ -887,8 +884,8 @@ def get_trip_vehicle_details(event, token_data):
         logger.error(f"Error retrieving vehicle details for trip_id {trip_id}: {str(e)}")
         return error_response(error="Failed", status_code=500, details=f"An unexpected error occurred: {str(e)}")
 
-@require_scope([TRIP_VIEW])
-def trip_progress_details(event, token_data):
+@require_scope_or_location([TRIP_WRITE], "trip_progress_details")
+def trip_progress_details(event, token_data=None, _is_global=False, _allowed_locations=None):
     """
     Retrieves the in-transit details of a trip.
     """
@@ -1263,8 +1260,8 @@ def doc_gen_status(event, token_data=None, _allowed_locations=None):
         logger.error(f"Error retrieving document generation status for trip_id {trip_id}: {str(e)}")
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
 
-#@require_scope_for_any_location(TRIP_VIEW)
-def is_doc_gen_required(event, token_data=None, _allowed_locations=None):
+@require_scope_or_location([TRIP_VIEW], "is_doc_gen_required")
+def is_doc_gen_required(event, token_data=None, _is_global=False, _allowed_locations=None):
     """
     Checks if document generation is required for a specific trip,
     after validating user authorization for the location.
@@ -1324,8 +1321,8 @@ def is_doc_gen_required(event, token_data=None, _allowed_locations=None):
         logger.error(f"Error checking location shipment for trip_id {trip_id}: {str(e)}")
         return error_response(error="Failed", status_code=500, details=f"An unexpected error occurred: {str(e)}")
 
-@require_scope([TRIP_VIEW])
-def fms_vendor_list(event: dict, token_data: dict | None = None, _allowed_locations: list | None = None) -> dict:
+@require_scope_or_location([TRIP_VIEW], "fms_vendor_list")
+def fms_vendor_list(event: dict, token_data=None, _is_global=False, _allowed_locations=None) -> dict:
     """
     Retrieve all active FMS vendor details from master.supplier.
 
@@ -1372,8 +1369,8 @@ def fms_vendor_list(event: dict, token_data: dict | None = None, _allowed_locati
         return error_response("Failed", 500, details=str(exc))
 
 
-@require_scope([TRIP_VIEW])
-def contracts(event, token_data=None):
+@require_scope_or_location([TRIP_VIEW], "contracts list")
+def contracts(event, token_data=None, _is_global=False, _allowed_locations=None):
     """
     Retrieves all active contracts for a given vendor.
     """
