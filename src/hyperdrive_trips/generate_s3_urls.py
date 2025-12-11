@@ -102,8 +102,8 @@ def pre_signed_url_post(event: dict, token_data=None, _is_global=False, _allowed
             details=f"Failed to generate presigned URL: {exc}"
         )
 
-@require_scope_for_any_location(TRIP_WRITE)
-def update_s3_key(event: dict, token_data: dict | None = None, _allowed_locations: list | None = None) -> dict:
+@require_scope_or_location([TRIP_WRITE], "update_s3_key")
+def update_s3_key(event: dict, token_data=None, _is_global=False, _allowed_locations=None) -> dict:
     """
     Updates the S3 file path for a specific photo type after authorizing the user.
     Expects payload with: tripId, photoType, s3Key
@@ -161,12 +161,13 @@ def update_s3_key(event: dict, token_data: dict | None = None, _allowed_location
 
         with postgres_c.begin() as connection:
             # Authorization check (should use the DB connection for any necessary lookups)
-            if not is_user_authorized_for_trip(connection, trip_id, _allowed_locations):
-                return error_response(
-                    error="Failed",
-                    status_code=403,
-                    details="Forbidden: You do not have permission to modify this trip."
-                )
+            if not _is_global:
+                if not is_user_authorized_for_trip(connection, trip_id, _allowed_locations):
+                    return error_response(
+                        error="Failed",
+                        status_code=403,
+                        details="Forbidden: You do not have permission to modify this trip."
+                    )
 
             result = connection.execute(insert_sql, params_db)
             # result = connection.execute(update_sql, params_db)
