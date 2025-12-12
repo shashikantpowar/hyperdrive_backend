@@ -111,7 +111,8 @@ def calculate_haversine_distance(lat1, lon1, lat2, lon2):
     distance = EARTH_RADIUS_METERS * c
     return distance
 
-def check_geo_fencing(event):
+@require_scope_or_location([TRIP_VIEW], "check_geo_fencing")
+def check_geo_fencing(event, token_data=None, _is_global=False, _allowed_locations=None):
     """
     Checks if a given latitude and longitude fall within the geo-fenced area of a location.
     """
