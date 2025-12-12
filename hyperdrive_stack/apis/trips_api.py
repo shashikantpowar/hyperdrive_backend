@@ -390,7 +390,7 @@ class TripsApi(Construct):
             method_responses=method_response
         )
 
-        create_brkdown_trip_resource = create_brkdown_trip_resource.add_resource("createBrkdownTrip")
+        create_brkdown_trip_resource = trips_resource.add_resource("createBrkdownTrip")
         create_brkdown_trip_model = models["create_brkdown_trip_model"]
         create_brkdown_trip_resource.add_method(
             "POST",
