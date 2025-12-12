@@ -4,7 +4,7 @@ import pandas as pd
 from sqlalchemy import text
 from config import *
 from utils.funcs import *
-from auth import require_scope_for_any_location, is_user_authorized_for_trip, require_scope
+from auth import require_scope_for_any_location, is_user_authorized_for_trip, require_scope, require_scope_or_location
 from utils.constants import TRIP_VIEW, TRIP_WRITE, SUCCESS
 from utils.http_response import *
 
@@ -20,8 +20,8 @@ logger.addHandler(handler)
 session = boto3.session.Session()
 s3_client = boto3.client("s3", region_name="ap-south-1")
 
-@require_scope([TRIP_VIEW])
-def pre_signed_url_post(event: dict, token_data=None) -> dict:
+@require_scope_or_location([TRIP_WRITE], "presigned url generation")
+def pre_signed_url_post(event: dict, token_data=None, _is_global=False, _allowed_locations=None) -> dict:
     """
     Generate a pre-signed S3 POST URL for uploading a document image.
     """
@@ -102,8 +102,8 @@ def pre_signed_url_post(event: dict, token_data=None) -> dict:
             details=f"Failed to generate presigned URL: {exc}"
         )
 
-@require_scope_for_any_location(TRIP_WRITE)
-def update_s3_key(event: dict, token_data: dict | None = None, _allowed_locations: list | None = None) -> dict:
+@require_scope_or_location([TRIP_WRITE], "update_s3_key")
+def update_s3_key(event: dict, token_data=None, _is_global=False, _allowed_locations=None) -> dict:
     """
     Updates the S3 file path for a specific photo type after authorizing the user.
     Expects payload with: tripId, photoType, s3Key
@@ -161,12 +161,13 @@ def update_s3_key(event: dict, token_data: dict | None = None, _allowed_location
 
         with postgres_c.begin() as connection:
             # Authorization check (should use the DB connection for any necessary lookups)
-            if not is_user_authorized_for_trip(connection, trip_id, _allowed_locations):
-                return error_response(
-                    error="Failed",
-                    status_code=403,
-                    details="Forbidden: You do not have permission to modify this trip."
-                )
+            if not _is_global:
+                if not is_user_authorized_for_trip(connection, trip_id, _allowed_locations):
+                    return error_response(
+                        error="Failed",
+                        status_code=403,
+                        details="Forbidden: You do not have permission to modify this trip."
+                    )
 
             result = connection.execute(insert_sql, params_db)
             # result = connection.execute(update_sql, params_db)
@@ -215,8 +216,8 @@ def update_s3_key(event: dict, token_data: dict | None = None, _allowed_location
             details=f"An unexpected error occurred: {exc}"
         )
 
-#@require_scope_for_any_location(TRIP_WRITE)
-def delete_trip_image(event: dict, token_data: dict | None = None, _allowed_locations: list | None = None) -> dict:
+@require_scope_or_location([TRIP_WRITE], "delete_trip_image")
+def delete_trip_image(event: dict, token_data=None, _is_global=False, _allowed_locations=None) -> dict:
     """
     Delete a trip image from S3 and update the database to remove the S3 path reference.
     Expects query parameters: tripId, photoType
@@ -280,12 +281,13 @@ def delete_trip_image(event: dict, token_data: dict | None = None, _allowed_loca
 
         with postgres_c.begin() as connection:
             # Authorization check
-            if not is_user_authorized_for_trip(connection, trip_id, _allowed_locations):
-                return error_response(
-                    error="Failed",
-                    status_code=403,
-                    details="Forbidden: You do not have permission to modify this trip."
-                )
+            if not _is_global:
+                if not is_user_authorized_for_trip(connection, trip_id, _allowed_locations):
+                    return error_response(
+                        error="Failed",
+                        status_code=403,
+                        details="Forbidden: You do not have permission to modify this trip."
+                    )
 
             # Get current S3 path from database
             get_path_sql = text(f"""

@@ -6,6 +6,8 @@ import logging
 from config import *
 from utils.funcs import *
 from utils.http_response import *
+from utils.constants import TRIP_VIEW, TRIP_WRITE, SUCCESS
+from auth import require_scope_or_location
 
 # Setup logger
 logger = logging.getLogger(__name__)
@@ -15,8 +17,8 @@ formatter = logging.Formatter('%(asctime)s - %(levelname)s - %(message)s')
 handler.setFormatter(formatter)
 logger.addHandler(handler)
 
-
-def get_locations(event, token_data):
+@require_scope_or_location([TRIP_VIEW], "get_locations")
+def get_locations(event, token_data=None, _is_global=False, _allowed_locations=None):
     """
     Returns the dict of source_locs and sink_destinations
     """

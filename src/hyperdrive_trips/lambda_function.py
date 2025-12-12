@@ -68,14 +68,11 @@ def main(event, context=None):
     logger.info("Routing path: %s", raw_path)
 
     try:
-        if raw_path == '/v1/trips/tripsList': # rename to get_new_projects
+        if raw_path == '/v1/trips/tripsList':
             #return get_trips.handle_get_created_trips(event)
             try:
-                print("inside /v1/trips function.....")
-                #query_params = event.get('queryStringParameters', {}) or {}
-                #user_id = auth_res['user_info']['user_id']
                 query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
-                user_id = 'admin_user'
+                user_id = token_data.get('employee_id') if token_data else 'system'
                 # Extract parameters with defaults
                 params = {
                     "page": int(query_params.get("page", 1)),
@@ -138,15 +135,15 @@ def main(event, context=None):
             req_type = payload.get("type")
             if req_type == 'route':
                 validate(event=payload, schema=schemas.MARK_NON_OPS_ROUTE)
-                return get_trips.mark_non_ops_route(event, token_data=token_data)
+                return update_trips.mark_non_ops_route(event, token_data=token_data)
             else:
                 validate(event=payload, schema=schemas.MARK_NON_OPS_TRIP)
-                return get_trips.mark_non_ops_trip(event, token_data=token_data)
+                return update_trips.mark_non_ops_trip(event, token_data=token_data)
 
         if raw_path == '/v1/trips/assignVehicle':
             payload = get_payload(event)
             validate(event=payload, schema=schemas.ASSIGN_VEHICLE)
-            return get_trips.assign_vehicle(event, token_data=token_data)
+            return update_trips.assign_vehicle(event, token_data=token_data)
 
         if raw_path == '/v1/updateS3Key':
             payload = get_payload(event)
@@ -212,12 +209,12 @@ def main(event, context=None):
         if raw_path == '/v1/trips/proposeUpdatedDistance':
             payload = get_payload(event)
             validate(event=payload, schema=schemas.PROPOSE_UPDATED_DISTANCE)
-            return get_trips.propose_updated_distance(event, token_data=token_data)
+            return update_trips.propose_updated_distance(event, token_data=token_data)
 
         if raw_path == '/v1/trips/updateTripTrack':
             payload = get_payload(event)
             validate(event=payload, schema=schemas.UPDATE_TRIP_TRACK)
-            return get_trips.update_trip_track(event, token_data=token_data)
+            return update_trips.update_trip_track(event, token_data=token_data)
 
         if raw_path == '/v1/trips/updateTripStatus':
             payload = get_payload(event)

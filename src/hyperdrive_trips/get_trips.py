@@ -10,8 +10,6 @@ import math
 from utils.http_response import *
 from utils.constants import TRIP_VIEW, TRIP_WRITE, SUCCESS
 from auth import require_scope, require_scope_for_any_location, is_user_authorized_for_trip, require_scope_or_location
-from decimal import Decimal
-from modules.approval.service import ApprovalService
 from ast import literal_eval
 
 # Setup logger
@@ -52,15 +50,13 @@ def calculate_updated_distance(stops_sorted):
         total_min += duration_min
     return total_km, total_min
 
-@require_scope([TRIP_VIEW])
-def handle_get_created_trips(event, token_data=None):
+@require_scope_or_location([TRIP_VIEW], "handle_get_created_trips")
+def handle_get_created_trips(event, token_data=None, _is_global=False, _allowed_locations=None):
     """
     Retrieves trips with dynamic filtering, using the user's claims for authorization.
     All error responses are standardized and SQL injection is prevented.
     """
     try:
-        print("inside handle_get_created_trips")
-
         query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
 
         # Authorization check and parameter validation
@@ -264,9 +260,8 @@ def handle_get_created_trips(event, token_data=None):
         logger.error(f"Error retrieving trips: {str(e)}")
         return error_response(error="Failed", status_code=500, details=f"An unexpected error occurred: {str(e)}")
 
-
-@require_scope([TRIP_VIEW])
-def get_available_vehicles(event: dict, token_data) -> dict:
+@require_scope_or_location([TRIP_VIEW], "get_available_vehicles")
+def get_available_vehicles(event: dict, token_data=None, _is_global=False, _allowed_locations=None) -> dict:
     """
     Retrieve a list of vehicles for a given contract.
     `contractId` is mandatory.
@@ -336,8 +331,8 @@ def get_available_vehicles(event: dict, token_data) -> dict:
         return error_response("Failed", 500, details=str(exc))
 
 
-@require_scope([TRIP_VIEW])
-def get_vehicle_details(event, token_data):
+@require_scope_or_location([TRIP_VIEW], "get_vehicle_details")
+def get_vehicle_details(event, token_data=None, _is_global=False, _allowed_locations=None):
     """
     Retrieves the details of a single vehicle in a specific, formatted response.
     """
@@ -415,9 +410,8 @@ def get_vehicle_details(event, token_data):
         logger.error(f"Error retrieving vehicle details : {str(e)}")
         return error_response("Failed", 500, details=f"An unexpected error occurred: {str(e)}")
 
-
-@require_scope([TRIP_VIEW])
-def get_trip_route(event, token_data):
+@require_scope_or_location([TRIP_VIEW], "get_trip_route")
+def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=None):
     """
     Retrieves route data and returns pre-signed download URLs for photos.
     """
@@ -599,589 +593,9 @@ def get_trip_route(event, token_data):
     except Exception as e:
         logger.error(f"Error retrieving trip route: {str(e)}")
         return error_response("Failed", 500, details=f"An unexpected error occurred: {str(e)}")
-    
-from decimal import Decimal
 
-@require_scope_or_location([TRIP_WRITE])
-def mark_non_ops_route(event, token_data=None, _is_global=False, _allowed_locations=None):
-    """Mark a trip route as non-operational with reason and details."""
-    trip_id = None  # Initialize for error handling
-
-    try:
-        # 1. Extract and validate payload
-        payload = get_payload(event)
-
-        trip_id = payload.get('tripId')
-        sequence_order = payload.get('sequenceOrder')
-        stop_code = payload.get('stopCode')
-        reason = payload.get('nonopsReason')
-        details = payload.get('nonopsDetails', '')
-        is_active = payload.get('isActive')
-
-        # Validate required fields
-        required_fields = {
-            'tripId': trip_id,
-            'sequenceOrder': sequence_order,
-            'stopCode': stop_code,
-            'nonopsReason': reason,
-            'isActive': is_active
-        }
-        
-        missing_fields = [k for k, v in required_fields.items() if v is None]
-        if missing_fields:
-            return error_response(
-                error="Failed",
-                status_code=400,
-                details=f"Missing required fields: {', '.join(missing_fields)}"
-            )
-
-        # Validate is_active is boolean
-        if not isinstance(is_active, bool):
-            return error_response(
-                error="Failed",
-                status_code=400,
-                details="isActive must be a boolean value"
-            )
-
-        # Extract user ID from token data
-        user_id = token_data.get('employee_id') if token_data else 'unknown'
-
-        # 2. Perform all database operations in a single, atomic transaction
-        with postgres_c.begin() as connection:
-            # 3. Authorization check - only if user doesn't have global access
-            if not _is_global:
-                if not is_user_authorized_for_trip(connection, trip_id, _allowed_locations):
-                    return error_response(
-                        error="Failed",
-                        status_code=403,
-                        details="Forbidden: You do not have permission to modify this trip."
-                    )
-
-            # 4. Get current trip state and validate
-            check_sql = text("""
-                SELECT trip_status
-                FROM {schema}.trip
-                WHERE trip_id = :trip_id AND is_active IS TRUE
-            """.format(schema=HYPERDRIVE_SCHEMA))
-            
-            current_record = connection.execute(check_sql, {'trip_id': trip_id}).fetchone()
-
-            if not current_record:
-                return error_response(
-                    error="Failed",
-                    status_code=404,
-                    details=f"Active trip not found with ID: {trip_id}"
-                )
-
-            trip_status = current_record[0]
-            if trip_status not in ('Created', 'Assigned', 'R2D'):
-                return error_response(
-                    error="Failed",
-                    status_code=400,
-                    details=f"Non-ops cannot be marked for trip {trip_id}. Trip must be in 'Created', 'Assigned', or 'R2D' state, currently '{trip_status}'."
-                )
-
-            # 5. Update trip track with non-ops information
-            update_track_sql = text("""
-                UPDATE {schema}.trip_track
-                SET
-                    is_active = :is_active,
-                    nonops_reason = :reason,
-                    nonops_details = :details,
-                    updated_by = :user_id,
-                    updated_at = NOW()
-                WHERE trip_id = :trip_id 
-                  AND loc = :stop_code 
-                  AND sequence_order = :sequence_order
-            """.format(schema=HYPERDRIVE_SCHEMA))
-
-            track_params = {
-                'trip_id': trip_id,
-                'stop_code': stop_code,
-                'sequence_order': sequence_order,
-                'reason': reason,
-                'details': details,
-                'is_active': is_active,
-                'user_id': user_id
-            }
-
-            result = connection.execute(update_track_sql, track_params)
-
-            if result.rowcount == 0:
-                return error_response(
-                    error="Failed",
-                    status_code=404,
-                    details=f"No matching active trip track found for trip {trip_id}, store {stop_code}, sequence {sequence_order}."
-                )
-
-            logger.info(
-                f"Successfully marked non-ops for trip {trip_id}, store {stop_code}, "
-                f"sequence {sequence_order} by user {user_id}"
-            )
-
-            # 6. Recalculate trip distance based on active stops
-            all_stops_sql = text(f"""
-                SELECT loc, is_active, sequence_order 
-                FROM {HYPERDRIVE_SCHEMA}.trip_track 
-                WHERE trip_id = :trip_id 
-                ORDER BY sequence_order ASC
-            """)
-            stops_rows = connection.execute(all_stops_sql, {'trip_id': trip_id}).fetchall()
-            
-            # Convert to list of dicts for the helper function
-            stops_list = [{'stopCode': r[0], 'isActive': r[1]} for r in stops_rows]
-
-            total_km, total_min = calculate_updated_distance(stops_list)
-            
-            # 7. Update the Trip with new distance
-            if total_km > 0:
-                update_trip_sql = text(f"""
-                    UPDATE {HYPERDRIVE_SCHEMA}.trip
-                    SET nonops_rev_km = :total_km,
-                        nonops_rev_time = :total_min,
-                        updated_at = CURRENT_TIMESTAMP
-                    WHERE trip_id = :trip_id
-                """)
-                connection.execute(update_trip_sql, {
-                    'total_km': float(total_km), 
-                    'trip_id': trip_id, 
-                    'total_min': total_min
-                })
-                logger.info(f"Recalculated distance for trip {trip_id}: {total_km} km")
-
-            response_result = {
-                "tripId": trip_id,
-                "stopCode": stop_code,
-                "sequenceOrder": sequence_order,
-                "reason": reason,
-                "details": details,
-                "isActive": is_active,
-                "updatedBy": user_id
-            }
-
-            return to_proxy_response({
-                "statusCode": 200,
-                "msg": "Success",
-                "result": response_result
-            })
-
-    except Exception as e:
-        logger.error(f"Error marking non-ops route for trip {trip_id}: {str(e)}", exc_info=True)
-        return error_response(
-            error="Failed",
-            status_code=500,
-            details=f"Failed to mark non-ops route: {str(e)}"
-        )
-
-
-@require_scope_or_location([TRIP_WRITE])
-def assign_vehicle(event, token_data=None, _is_global=False, _allowed_locations=None):
-    """
-    Assigns vehicle_id and a corresponding rate_id to a trip.
-    """
-    try:
-        payload = get_payload(event)
-
-        trip_id = payload.get('tripId')
-        vehicle_id = payload.get('vehicleId')
-        contract_id = payload.get('contractId')
-        vendor_id = payload.get('vendorId')
-
-        # Validate required fields
-        if trip_id is None:
-            return error_response(
-                error="Failed",
-                status_code=400,
-                details="Missing required field: tripId"
-            )
-        
-        if vehicle_id is None:
-            return error_response(
-                error="Failed",
-                status_code=400,
-                details="Missing required field: vehicleId"
-            )
-
-        # Extract user ID from token data
-        user_id = token_data.get('employee_id') if token_data else 'unknown'
-
-        active_statuses = ('R2D', 'InTransit', 'Assigned')
-
-        with postgres_c.begin() as connection:
-            # Authorization check
-            if not _is_global:
-                if not is_user_authorized_for_trip(connection, trip_id, _allowed_locations):
-                    return error_response(
-                        error="Failed",
-                        status_code=403,
-                        details="Forbidden: You do not have permission to modify this trip."
-                    )
-
-            # 1. Check if the vehicle exists and is available
-            available_check_sql = text("""
-                SELECT 1
-                FROM {schema}.fleet_mast fm
-                WHERE fm.is_active IS TRUE
-                  AND fm.fleet_id = :vehicle_id
-                  AND NOT EXISTS (
-                    SELECT 1
-                    FROM {schema}.trip t
-                    WHERE t.vehicle_id = fm.fleet_id
-                      AND t.is_active IS TRUE
-                      AND t.trip_status IN :active_statuses
-                      AND t.trip_id != :trip_id
-                  )
-            """.format(schema=HYPERDRIVE_SCHEMA))
-
-            available_params = {
-                'vehicle_id': vehicle_id,
-                'trip_id': trip_id,
-                'active_statuses': active_statuses
-            }
-            available_df = pd.read_sql(available_check_sql, con=connection, params=available_params)
-            
-            if available_df.empty:
-                return error_response(
-                    error="Failed",
-                    status_code=409,
-                    details=f"Vehicle {vehicle_id} is not available or is currently assigned to an active trip."
-                )
-
-            # 2. Check if the trip exists and is in a valid state for assignment
-            trip_status_check_sql = text("""
-                SELECT trip_status, vehicle_id
-                FROM {schema}.trip
-                WHERE trip_id = :trip_id
-                  AND is_active IS TRUE
-            """.format(schema=HYPERDRIVE_SCHEMA))
-            
-            trip_df = pd.read_sql(trip_status_check_sql, con=connection, params={'trip_id': trip_id})
-            
-            if trip_df.empty:
-                return error_response(
-                    error="Failed",
-                    status_code=404,
-                    details=f"Active trip not found with ID: {trip_id}"
-                )
-            
-            current_status = trip_df.iloc[0]['trip_status']
-            current_vehicle_id = trip_df.iloc[0]['vehicle_id']
-            
-            # Validate trip status
-            valid_statuses = ['Created', 'Assigned']
-            if current_status not in valid_statuses:
-                return error_response(
-                    error="Failed",
-                    status_code=409,
-                    details=f"Trip is in '{current_status}' state. Vehicle can only be assigned to trips in 'Created' or 'Assigned' state."
-                )
-            
-            # Check if already assigned to the same vehicle
-            if current_vehicle_id == vehicle_id:
-                logger.info(f"Trip {trip_id} is already assigned to vehicle {vehicle_id}")
-                return to_proxy_response({
-                    "statusCode": 200,
-                    "msg": "Success",
-                    "result": {
-                        "tripId": trip_id,
-                        "vehicleId": vehicle_id,
-                        "message": "Trip already assigned to this vehicle"
-                    }
-                })
-                
-            # Fetch route_id
-            
-            route_id_sql = text("""
-            SELECT
-                route_id
-            FROM
-                {schema}.trip
-            WHERE trip_id = :trip_id
-            """.format(schema=HYPERDRIVE_SCHEMA))
-
-            route_df = pd.read_sql(route_id_sql, con=connection, params={'trip_id': trip_id})
-            route_id = int(route_df.iloc[0]['route_id'])
-
-            # 3. Fetch the rate_id
-            rate_id_check_sql = text("""
-            SELECT
-                rate_id
-            FROM
-                {schema}.rate_mast rtm
-                JOIN {schema}.contract_mast cm ON cm.contract_id = rtm.contract_id
-                JOIN {schema}.fleet_mast fm ON fm.vendor_id = cm.vendor_id
-            WHERE
-                cm.contract_id = :contract_id
-                AND fm.payload_wt BETWEEN rtm.payload_capacity_min AND rtm.payload_capacity_max
-                AND CURRENT_DATE BETWEEN rtm.effective_from AND rtm.effective_to
-                AND fm.fleet_id = :fleet_id
-            """.format(schema=HYPERDRIVE_SCHEMA))
-
-            rate_id_check_params = {
-                'contract_id': contract_id,
-                'fleet_id': vehicle_id
-            }
-            print("🐍 File: hyperdrive_trips/get_trips.py | Line: 993 | assign_vehicle ~ rate_id_check_params",rate_id_check_params)
-
-            rate_df = pd.read_sql(rate_id_check_sql, con=connection, params=rate_id_check_params)
-            
-            if rate_df.empty or pd.isna(rate_df.iloc[0]['rate_id']):
-                return error_response(
-                    error="Failed",
-                    status_code=409,
-                    details=f"No valid rate configuration found for vehicle {vehicle_id} and trip {trip_id}. Please verify contract and rate master data."
-                )
-            
-            rate_id = int(rate_df.iloc[0]['rate_id'])
-
-            # 4. Update the trip record
-            update_sql = text("""
-                UPDATE {schema}.trip
-                SET 
-                    vehicle_id = :vehicle_id,
-                    trip_status = 'Assigned',
-                    rate_id = :rate_id,
-                    contract_id = :contract_id,
-                    updated_by = :user_id,
-                    updated_at = NOW()
-                WHERE trip_id = :trip_id
-                  AND is_active IS TRUE
-            """.format(schema=HYPERDRIVE_SCHEMA))
-            
-            update_params = {
-                'trip_id': trip_id,
-                'vehicle_id': vehicle_id,
-                'rate_id': rate_id,
-                'vendor_id': vendor_id,
-                'contract_id': contract_id,
-                'user_id': user_id
-            }
-            
-            result = connection.execute(update_sql, update_params)
-            
-            if result.rowcount == 0:
-                return error_response(
-                    error="Failed",
-                    status_code=500,
-                    details=f"Failed to update trip {trip_id}. Trip may have been modified by another process."
-                )
-
-            logger.info(
-                f"Successfully assigned vehicle {vehicle_id} (rate_id: {rate_id}) to trip {trip_id} by user {user_id}"
-            )
-
-        return to_proxy_response({
-            "statusCode": 200,
-            "msg": "Success",
-            "result": {
-                "tripId": trip_id,
-                "vehicleId": vehicle_id,
-                "rateId": rate_id,
-                "tripStatus": "Assigned",
-                "updatedBy": user_id
-            }
-        })
-
-    except Exception as e:
-        logger.error(f"Error assigning vehicle to trip {trip_id}: {str(e)}", exc_info=True)
-        return error_response(
-            error="Failed",
-            status_code=500,
-            details=f"Failed to assign vehicle: {str(e)}"
-        )
-
-
-@require_scope_for_any_location(TRIP_WRITE)
-def mark_non_ops_trip(event, token_data=None, _allowed_locations=None):
-    """
-    Marks a trip as non-operational (inactive) or reactivates it (active).
-    When isActive=False: Sets trip to NonOps status
-    When isActive=True: Reactivates trip to its previous operational status
-    """
-    trip_id = None  # Initialize for error handling
-    
-    try:
-        payload = get_payload(event)
-
-        trip_id = payload.get('tripId')
-        is_active = payload.get('isActive')
-
-        # Validate required fields
-        if trip_id is None:
-            return error_response(
-                error="Failed",
-                status_code=400,
-                details="Missing required field: tripId"
-            )
-        
-        if is_active is None:
-            return error_response(
-                error="Failed",
-                status_code=400,
-                details="Missing required field: isActive"
-            )
-        
-        # Validate is_active is boolean
-        if not isinstance(is_active, bool):
-            return error_response(
-                error="Failed",
-                status_code=400,
-                details="isActive must be a boolean value"
-            )
-
-        # Extract user ID from token data
-        user_id = token_data.get('employee_id') if token_data else 'unknown'
-
-        with postgres_c.begin() as connection:
-            # Authorization check
-            if not is_user_authorized_for_trip(connection, trip_id, _allowed_locations):
-                return error_response(
-                    error="Failed",
-                    status_code=403,
-                    details="Forbidden: You do not have permission to modify this trip."
-                )
-
-            # Check current trip status
-            trip_status_check_sql = text("""
-                SELECT trip_status, is_active, is_nonops
-                FROM {schema}.trip
-                WHERE trip_id = :trip_id
-            """.format(schema=HYPERDRIVE_SCHEMA))
-            
-            trip_status_df = pd.read_sql(
-                trip_status_check_sql, 
-                con=connection, 
-                params={'trip_id': trip_id}
-            )
-            
-            if trip_status_df.empty:
-                return error_response(
-                    error="Failed",
-                    status_code=404,
-                    details=f"Trip with ID {trip_id} not found."
-                )
-            
-            current_status = trip_status_df.iloc[0]['trip_status']
-            current_is_active = trip_status_df.iloc[0]['is_active']
-            current_is_nonops = trip_status_df.iloc[0]['is_nonops']
-            
-            # Validate trip can be modified
-            if current_status == 'Ended':
-                return error_response(
-                    error="Failed",
-                    status_code=409,
-                    details="Trip has already ended. Cannot modify status."
-                )
-            
-            # Check if already in desired state
-            if current_is_active == is_active:
-                # Check if status matches too
-                if (not is_active and current_status == 'NonOps') or (is_active and current_status != 'NonOps'):
-                    logger.info(f"Trip {trip_id} is already in requested state: is_active={is_active}")
-                    return to_proxy_response({
-                        "statusCode": 200,
-                        "msg": "Success",
-                        "result": {
-                            "tripId": trip_id,
-                            "isActive": is_active,
-                            "tripStatus": current_status,
-                            "message": "Trip already in requested state"
-                        }
-                    })
-
-            # Determine action based on is_active
-            if is_active:
-                # Reactivating trip - restore to previous operational status
-                # Default to 'Created' if we can't determine previous status
-                new_status = 'Created'  # Safe default for reactivation
-                
-                # If trip has vehicle assigned, it should go back to 'Assigned'
-                vehicle_check_sql = text("""
-                    SELECT vehicle_id
-                    FROM {schema}.trip
-                    WHERE trip_id = :trip_id
-                """.format(schema=HYPERDRIVE_SCHEMA))
-                
-                vehicle_result = connection.execute(vehicle_check_sql, {'trip_id': trip_id}).fetchone()
-                if vehicle_result and vehicle_result[0]:
-                    new_status = 'Assigned'
-                
-                update_sql = text("""
-                    UPDATE {schema}.trip
-                    SET 
-                        is_active = TRUE,
-                        trip_status = :new_status,
-                        is_nonops = FALSE,
-                        updated_by = :user_id,
-                        updated_at = NOW()
-                    WHERE trip_id = :trip_id
-                """.format(schema=HYPERDRIVE_SCHEMA))
-                
-                params = {
-                    'trip_id': trip_id,
-                    'new_status': new_status,
-                    'user_id': user_id
-                }
-                
-                action_msg = f"reactivated with status '{new_status}'"
-                
-            else:
-                # Marking as non-ops (inactive)
-                update_sql = text("""
-                    UPDATE {schema}.trip
-                    SET 
-                        is_active = FALSE,
-                        trip_status = 'NonOps',
-                        is_nonops = TRUE,
-                        updated_by = :user_id,
-                        updated_at = NOW()
-                    WHERE trip_id = :trip_id
-                """.format(schema=HYPERDRIVE_SCHEMA))
-                
-                params = {
-                    'trip_id': trip_id,
-                    'user_id': user_id
-                }
-                
-                new_status = 'NonOps'
-                action_msg = "marked as non-ops"
-
-            result = connection.execute(update_sql, params)
-            
-            if result.rowcount == 0:
-                return error_response(
-                    error="Failed",
-                    status_code=500,
-                    details=f"Failed to update trip {trip_id}. Trip may have been modified."
-                )
-
-            logger.info(
-                f"Successfully {action_msg} trip {trip_id} (is_active={is_active}) by user {user_id}"
-            )
-        
-        return to_proxy_response({
-            "statusCode": 200,
-            "msg": "Success",
-            "result": {
-                "tripId": trip_id,
-                "isActive": is_active,
-                "tripStatus": new_status,
-                "updatedBy": user_id,
-                "action": "reactivated" if is_active else "marked_non_ops"
-            }
-        })
-
-    except Exception as e:
-        logger.error(f"Error updating trip status for trip {trip_id}: {str(e)}", exc_info=True)
-        return error_response(
-            error="Failed",
-            status_code=500,
-            details=f"Failed to update trip status: {str(e)}"
-        )
-
-
-@require_scope([TRIP_VIEW])
-def get_route_details(event, token_data):
+@require_scope_or_location([TRIP_VIEW], "get_route_details")
+def get_route_details(event, token_data=None, _is_global=False, _allowed_locations=None):
     """
     Retrieves the details of a route in a specific, formatted response.
     """
@@ -1295,7 +709,7 @@ def get_route_details(event, token_data):
         )
 
 
-@require_scope([TRIP_VIEW])
+@require_scope_or_location([TRIP_VIEW], "get_rate_details")
 def get_rate_details(event, token_data):
     """
     Retrieves the details of a rate in a specific, formatted response.
@@ -1396,8 +810,8 @@ def get_rate_details(event, token_data):
         )
 
 
-@require_scope([TRIP_VIEW])
-def get_trip_vehicle_details(event, token_data):
+@require_scope_or_location([TRIP_WRITE], "get_trip_vehicle_details")
+def get_trip_vehicle_details(event, token_data=None, _is_global=False, _allowed_locations=None):
     """
     Retrieves the details of a single vehicle assigned to a trip in a specific, formatted response.
     """
@@ -1468,8 +882,8 @@ def get_trip_vehicle_details(event, token_data):
         logger.error(f"Error retrieving vehicle details for trip_id {trip_id}: {str(e)}")
         return error_response(error="Failed", status_code=500, details=f"An unexpected error occurred: {str(e)}")
 
-@require_scope([TRIP_VIEW])
-def trip_progress_details(event, token_data):
+@require_scope_or_location([TRIP_WRITE], "trip_progress_details")
+def trip_progress_details(event, token_data=None, _is_global=False, _allowed_locations=None):
     """
     Retrieves the in-transit details of a trip.
     """
@@ -1639,268 +1053,6 @@ def trip_progress_details(event, token_data):
         logger.error(f"Error retrieving trip progress details for trip_id {trip_id}: {str(e)}")
         return error_response(error="Failed", status_code=500, details=f"An unexpected error occurred: {str(e)}")
     
-
-#@require_scope_for_any_location(TRIP_WRITE)
-def propose_updated_distance(event, token_data=None, _allowed_locations=None):
-    """
-    Commits and returns an updated distance for a trip.
-    The function is now secure, atomic, and logically correct.
-    """
-    try:
-        payload = get_payload(event)
-
-        trip_id = payload.get('tripId')
-        updated_km = payload.get('updatedKm')
-        reason = payload.get('reason')
-
-        # Extract user ID from token data
-        user_id = token_data.get('employee_id') if token_data else 'unknown'
-
-        with postgres_c.begin() as connection:
-            # 1. Authorization check
-            if not is_user_authorized_for_trip(connection, trip_id, _allowed_locations):
-                return error_response(
-                    error="Failed",
-                    details="Forbidden: You do not have permission to modify this trip.",
-                    status_code=403
-                )
-            # 2. Perform SELECT to get the current trip details
-            trip_km_sql = text(f"""
-            SELECT
-                COALESCE(t.actual_km,0) AS actual_km
-            FROM
-                {HYPERDRIVE_SCHEMA}.trip t
-            WHERE
-                t.trip_id = :trip_id AND t.is_active IS TRUE AND t.trip_status = 'InTransit'
-            """)
-
-            trip_km_df = pd.read_sql(trip_km_sql, con=connection, params={'trip_id': trip_id})
-
-            if trip_km_df.empty:
-                return error_response(error="Failed", details=f"Trip with ID {trip_id} not found or not in 'Ended' status.", status_code=404)
-            
-            actual_km = trip_km_df.iloc[0]['actual_km']
-
-            # 3. Determine the approval status based on the business logic
-            if abs(updated_km - actual_km) < 100:
-                approval_status = 'Approved'
-                response_status = 'Approved'
-            else:
-                approval_status = 'Pending'
-                response_status = 'Pending Approval' # Changed for consistent response
-
-                proposed_cost_cal_sql = text(f"""
-                SELECT
-                    CASE
-                        WHEN cm.freight_method = 'FR' THEN rtm.trip_rate + rm.toll_cost
-                        WHEN cm.freight_method = 'PKM' THEN (:updated_km * rtm.per_km_rate) + rm.toll_cost
-                        ELSE ((rtm.mg_amount / rtm.min_guarantee_km) * :updated_km) + rm.toll_cost
-                    END::FLOAT AS proposed_total_cost
-                FROM
-                    {HYPERDRIVE_SCHEMA}.trip tp
-                    LEFT JOIN {HYPERDRIVE_SCHEMA}.route_mast rm ON rm.route_id = tp.route_id
-                    LEFT JOIN hyperdrive_dev.rate_mast rtm ON rtm.rate_id = tp.rate_id
-                    LEFT JOIN hyperdrive_dev.contract_mast cm ON cm.contract_id = rtm.contract_id
-                WHERE
-                    tp.trip_id = :trip_id
-                """)
-
-                # 3. FETCH the proposed cost
-                cost_result = pd.read_sql(proposed_cost_cal_sql, con=connection, params={'trip_id': trip_id, "updated_km": updated_km})
-                print("🐍 File: hyperdrive_trips/get_trips.py | Line: 1681 | propose_updated_distance ~ cost_result",cost_result)
-                proposed_total_cost = float(cost_result.iloc[0]['proposed_total_cost'])
-
-                proposed_cost_image_sql = text(f"""
-                SELECT ARRAY_AGG(image) as images FROM {HYPERDRIVE_SCHEMA}.trip_images tp WHERE tp.trip_id = :trip_id and entity_type = 'proposedDistance' """)
-
-                image_result = pd.read_sql(proposed_cost_image_sql, con=connection, params={'trip_id': trip_id})
-
-                proposed_cost_images = image_result.iloc[0]['images']
-                presigned_url_arr = []
-                for image in proposed_cost_images:
-                    try:
-                        presigned_url = s3_client.generate_presigned_url(
-                            "get_object",
-                            Params={"Bucket": S3_BUCKET, "Key": image},
-                            ExpiresIn=3600,  # 1 hour
-                        )
-                        presigned_url_arr.append(presigned_url)
-                    except Exception as error:
-                        print(error)
-                        presigned_url = ""
-
-                approval_svc = ApprovalService(connection, user_id)
-                approval_payload = {"final_km": updated_km, "manual_rev_km_reason": reason, "final_cost":proposed_total_cost, "image": presigned_url_arr}
-                approval_svc.raise_approval(
-                    entity_type="trip",
-                    entity_id=trip_id,
-                    action_type="update",
-                    payload_json=approval_payload,
-                    approver_id=None
-                ) 
-            # 4. FIX: Use a single, clean UPDATE query
-            update_sql = text(f"""
-            UPDATE {HYPERDRIVE_SCHEMA}.trip
-            SET manual_rev_km = :updated_km,
-                manual_rev_km_reason = :reason,
-                manual_rev_km_approval = :approval_status,
-                manual_rev_cost = :cost,
-                updated_by = :user_id,
-                trip_status = 'Ended'
-            WHERE trip_id = :trip_id
-            """)
-
-            update_params = {
-                'trip_id': trip_id,
-                'updated_km': updated_km,
-                'reason': reason,
-                'approval_status': approval_status, # Use the correct ENUM value
-                'user_id': user_id,
-                'cost': proposed_total_cost
-            }
-            print("5555")
-            
-            result = connection.execute(update_sql, update_params)
-            
-            if result.rowcount == 0:
-                return error_response(error="Failed", details=f"Trip with ID {trip_id} not found.", status_code=404)
-
-        logger.info(f"Proposed updated distance {updated_km} km for trip ID {trip_id}, status: {response_status}")
-
-        res = {
-            "statusCode": 200,
-            "msg": "Success",
-            "result": {
-                "tripId": trip_id,
-                "updatedKm": updated_km,
-                "status": response_status
-            }
-        }
-        return to_proxy_response(res)
-
-    except Exception as e:
-        logger.error(f"Error proposing updated distance for trip: {str(e)}")
-        return error_response(error="Failed", status_code=500, details=f"An unexpected error occurred: {str(e)}")
-
-
-#@require_scope_for_any_location(TRIP_WRITE)
-def update_trip_track(event, token_data=None, _allowed_locations=None):
-    """
-    Marks trip status at a specific stop in a secure and robust manner.
-    """
-    try:
-        payload = get_payload(event)
-
-        trip_id = payload.get('tripId')
-        loc = payload.get('storeId')
-        status = payload.get('status')
-        # Extract user ID from token data
-        user_id = token_data.get('employee_id') if token_data else 'unknown'
-
-        with postgres_c.begin() as connection:
-            # Authorization check
-            if not is_user_authorized_for_trip(connection, trip_id, _allowed_locations):
-                return error_response(
-                    details="Forbidden: You do not have permission to modify this trip.",
-                    status_code=403,
-                    error="Failed"
-                )
-            # Check the current trip track record
-            check_sql = text(f"""
-                SELECT tt.loc_arr_act, tt.loc_dep_act, tt.sequence_order
-                FROM {HYPERDRIVE_SCHEMA}.trip_track tt
-                WHERE tt.trip_id = :trip_id
-                AND tt.loc = :loc
-            """)
-
-            current_record = connection.execute(check_sql, {'trip_id': trip_id, 'loc': loc}).fetchone()
-
-            if not current_record:
-                return error_response(error="Failed", details=f"Active trip track not found for trip {trip_id}, store {loc}", status_code=404)
-
-            existing_arrival, existing_departure, seq_order = current_record
-
-            # --- DISPATCH BEFORE ARRIVAL CHECK ---
-            if status == 'dispatched' and not existing_arrival:
-                return error_response(error="Failed", details="Cannot dispatch - arrival must be recorded first.", status_code=400)
-
-            # --- NEW CHECK: PREVENT REPEATED ARRIVALS ---
-            if status == 'arrived' and existing_arrival is not None:
-                return error_response(error="Failed", details="Arrival for this location has already been recorded.", status_code=409)
-
-            # --- NEW CHECK: PREVENT REPEATED DISPATCH ---
-            if status == 'dispatched' and existing_departure is not None:
-                return error_response(error="Failed", details="Dispatch for this location has already been recorded.", status_code=409)
-
-            # Check for previous incomplete stops
-            if seq_order > 1:
-                previous_incomplete_sql = text(f"""
-                    SELECT count(*)
-                    FROM {HYPERDRIVE_SCHEMA}.trip_track
-                    WHERE trip_id = :trip_id
-                    AND sequence_order < :sequence_order
-                    AND is_active IS TRUE
-                    AND NOT (
-                        (loc_arr_act IS NOT NULL AND loc_dep_act IS NOT NULL)
-                    )
-                """)
-
-                incomplete_stops_count = connection.execute(previous_incomplete_sql, {'trip_id': trip_id, 'sequence_order': seq_order}).scalar()
-
-                if incomplete_stops_count and incomplete_stops_count > 0:
-                    return error_response(error="Failed", details=f"Cannot update. Previous stops must be completed first.", status_code=400)
-
-            # Check if doc_gen is required from shipment table -- enable once schema access is granted
-            # is_doc_gen_req = text(f"""
-            #         SELECT count(*)
-            #         FROM {TRAN_SCHEMA}.shipment
-            #         WHERE from_loc = :loc
-            #         AND ship_date::date = CURRENT_DATE
-            #     """)
-
-            # doc_get_count = connection.execute(is_doc_gen_req, {'loc': loc}).scalar()
-
-            # if doc_get_count > 0:
-            #     return error_response(error="Failed", details=f"Cannot Dispatch. Document generation is required for {loc} before dispatch for current date.", status_code=400)
-
-            params = {
-                'trip_id': trip_id,
-                'loc': loc,
-                'status': status,
-                'user_id': user_id
-            }
-
-            update_sql = text(f"""
-                UPDATE {HYPERDRIVE_SCHEMA}.trip_track
-                SET
-                    loc_arr_act = CASE WHEN :status = 'arrived' AND loc_arr_act IS NULL THEN CURRENT_TIMESTAMP ELSE loc_arr_act END,
-                    loc_dep_act = CASE WHEN :status = 'dispatched' AND loc_dep_act IS NULL THEN CURRENT_TIMESTAMP ELSE loc_dep_act END,
-                    status = CASE
-                        WHEN :status = 'arrived' THEN 'Arrived'
-                        WHEN :status = 'dispatched' THEN 'Completed'
-                        ELSE status
-                    END,
-                    updated_by = :user_id
-                WHERE trip_id = :trip_id AND loc = :loc
-            """)
-
-            result = connection.execute(update_sql, params)
-
-            if result.rowcount == 0:
-                return error_response(error="Failed", details="Failed to update trip status. Trip is already marked Arrived or Dispatched", status_code=500)
-
-            logger.info(f"Updated trip status to '{status}' for trip {trip_id}, store {loc}, sequence {seq_order}")
-
-            res =  {
-                "statusCode": 200,
-                "msg": "Success",
-                "result": {"tripId": trip_id, "storeId": loc, "status": status, "sequenceOrder": seq_order}
-            }
-            return to_proxy_response(res)
-
-    except Exception as e:
-        logger.error(f"Error updating trip status: {str(e)}", exc_info=True)
-        return error_response(error="Failed", status_code=500, details=str(e))
 
 @require_scope_for_any_location(TRIP_WRITE)
 def end_trip(payload, token_data=None, _allowed_locations=None):
@@ -2106,8 +1258,8 @@ def doc_gen_status(event, token_data=None, _allowed_locations=None):
         logger.error(f"Error retrieving document generation status for trip_id {trip_id}: {str(e)}")
         return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
 
-#@require_scope_for_any_location(TRIP_VIEW)
-def is_doc_gen_required(event, token_data=None, _allowed_locations=None):
+@require_scope_or_location([TRIP_VIEW], "is_doc_gen_required")
+def is_doc_gen_required(event, token_data=None, _is_global=False, _allowed_locations=None):
     """
     Checks if document generation is required for a specific trip,
     after validating user authorization for the location.
@@ -2167,8 +1319,8 @@ def is_doc_gen_required(event, token_data=None, _allowed_locations=None):
         logger.error(f"Error checking location shipment for trip_id {trip_id}: {str(e)}")
         return error_response(error="Failed", status_code=500, details=f"An unexpected error occurred: {str(e)}")
 
-@require_scope([TRIP_VIEW])
-def fms_vendor_list(event: dict, token_data: dict | None = None, _allowed_locations: list | None = None) -> dict:
+@require_scope_or_location([TRIP_VIEW], "fms_vendor_list")
+def fms_vendor_list(event: dict, token_data=None, _is_global=False, _allowed_locations=None) -> dict:
     """
     Retrieve all active FMS vendor details from master.supplier.
 
@@ -2215,8 +1367,8 @@ def fms_vendor_list(event: dict, token_data: dict | None = None, _allowed_locati
         return error_response("Failed", 500, details=str(exc))
 
 
-@require_scope([TRIP_VIEW])
-def contracts(event, token_data=None):
+@require_scope_or_location([TRIP_VIEW], "contracts list")
+def contracts(event, token_data=None, _is_global=False, _allowed_locations=None):
     """
     Retrieves all active contracts for a given vendor.
     """
