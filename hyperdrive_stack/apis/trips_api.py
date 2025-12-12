@@ -389,3 +389,13 @@ class TripsApi(Construct):
             },
             method_responses=method_response
         )
+
+        create_brkdown_trip_resource = create_brkdown_trip_resource.add_resource("createBrkdownTrip")
+        create_brkdown_trip_model = models["create_brkdown_trip_model"]
+        create_brkdown_trip_resource.add_method(
+            "POST",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            request_models={"application/json": create_brkdown_trip_model},
+            method_responses=method_response
+        )

@@ -931,7 +931,7 @@ class AdhocTripService:
                  :updated_by)
             RETURNING trip_id, trip_reference, created_at
         """)
-        
+
         try:
             trip_row = (
                 self.c.execute(
@@ -1004,31 +1004,26 @@ class AdhocTripService:
         # 5c) Route details section for detail page
         route_details = self._fetch_route_details_for_adhoc(route_id)
 
-        # 6) Raise approval with rich payload
+        # 6) Raise approval
         approval_payload = {
             "type": "adhoc_trip_resolution",
 
-            # decision + ids
-            "decision": decision_raw,                  # "yes" / "no"
+            "decision": decision_raw, 
             "tripId": trip_id,
             "tripReference": trip_reference,
             "routeId": route_id,
             "overlappingTripIds": overlapping_trip_ids,
 
-            # metadata for listing cards (image 1)
             "tripDate": eff_from_str,
-            "tripTime": trip_time_str,                 # may be null
+            "tripTime": trip_time_str, 
             "createdAt": created_at_iso,
             "originCity": origin_city,
             "overlappingTripsCount": overlapping_trips_count,
 
-            # stops for listing/detail
             "stopsDetailed": stops_detailed,
 
-            # full preview result for detail page (image 2)
             "previewData": preview_data,
 
-            # route section for detail page
             "routeDetails": route_details,
         }
 

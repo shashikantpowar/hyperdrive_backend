@@ -36,3 +36,20 @@ def update_trip_breakdown_vehicle(**kwargs):
     except Exception as error:
         return error_response(error=str(error))
     
+@require_scope_or_location([TRIP_WRITE])
+def create_brkdown_trip(**kwargs):
+    payload = kwargs.get("event")
+    print("🐍 File: breakdown/handler.py | Line: 43 | create_brkdown_trip ~ payload",payload)
+    token_data = kwargs.get("token_data")
+    user_id = token_data.get("user_id")
+    trip_id = payload.get("trip_id")
+    allowed_locations = kwargs.get("_allowed_locations")
+
+    try:
+        with DBSession() as session:
+            bdp = BreakdownProcess(session, user_id, allowed_locations)
+            result = bdp.create_breakdown_trip(trip_id)
+        return success_response(msg="Updated successfully",result=result)
+    except Exception as error:
+        return error_response(error=str(error))
+    

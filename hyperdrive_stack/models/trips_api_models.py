@@ -220,6 +220,19 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
         )
     )
 
+    create_brkdown_trip_model = apigw.Model(
+        scope, "createBrkdownTrip",
+        rest_api=rest_api,
+        content_type="application/json",
+        schema=apigw.JsonSchema(
+            type=apigw.JsonSchemaType.OBJECT,
+            required=["tripId"],
+            properties={
+                "tripId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+            }
+        )
+    )
+    
     return {
         "presigned_url": presigned_url_model,
         "mark_non_ops": mark_non_ops_model,
@@ -233,5 +246,6 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
         "assign_padlock_model": assign_padlock_model,
         "open_padlock_model": open_padlock_model,
         "update_padlock_status_model": update_padlock_status_model,
-        "trip_status_webhook": trip_status_webhook_model
+        "trip_status_webhook": trip_status_webhook_model,
+        "create_brkdown_trip_model": create_brkdown_trip_model
     }
