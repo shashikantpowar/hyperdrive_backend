@@ -22,16 +22,25 @@ class BreakdownProcess():
     
     def _get_trip(self, trip_id):
         q = text(f"""
-            SELECT trip_id, vehicle_id, breakdown_vehicle_id, t.is_active, ARRAY_AGG(ssm.loc ORDER BY ssm.sequence_order) as routes, trip_status
+            SELECT  t.*, ARRAY_AGG(ssm.loc ORDER BY ssm.sequence_order) as routes  
+            -- trip_id, vehicle_id, breakdown_vehicle_id, t.is_active, ARRAY_AGG(ssm.loc ORDER BY ssm.sequence_order) as routes, trip_status
             FROM {HYPERDRIVE_SCHEMA}.trip t
-            INNER JOIN hyperdrive_dev.store_sequence_mast ssm on ssm.route_id = t.route_id
+            INNER JOIN {HYPERDRIVE_SCHEMA}.store_sequence_mast ssm on ssm.route_id = t.route_id
             WHERE trip_id = :t
-            GROUP BY 1,2,3,4
+            GROUP BY 1
         """)
         print("🐍 File: breakdown/service.py | Line: 28 | _get_trip ~ q",q)
         return self.session.execute(q, {"t": trip_id}).mappings().fetchone()
 
-    
+    def _get_all_trip_track(self, trip_id):
+        q = text(f"""
+            SELECT *
+            FROM {HYPERDRIVE_SCHEMA}.trip_track
+            WHERE trip_id = :t
+            ORDER BY sequence_order
+        """)
+        return self.session.execute(q, {"t": trip_id}).mappings().fetchall()  
+  
     def _get_contract(self, contract_id):
         q = text(f"""
             SELECT contract_name, freight_method
@@ -132,3 +141,108 @@ class BreakdownProcess():
         result = {snack_to_camel_case(k): v for k, v in dict(row).items()} if row else {}
 
         return result
+
+    def _insert_trip(self, payload):
+        sql = text(f"""
+            INSERT INTO {HYPERDRIVE_SCHEMA}.trip
+            (trip_reference, route_id, trip_status, is_active, 
+            adhoc_approval_status, trip_date, trip_start_time, 
+            is_adhoc, trip_source, updated_by, trip_brkdwn_id)
+            VALUES
+            (:trip_reference, :route_id, 'Created', TRUE, 'Pending',
+            :trip_date, :trip_start_time, TRUE, 'fleet', :updated_by, :trip_id)
+            RETURNING trip_id, trip_reference, created_at
+        """)
+        return self.session.execute(sql, payload).mappings().first()
+    
+    def _insert_trip_track(self, payload):
+        sql = text(f"""
+            INSERT INTO {HYPERDRIVE_SCHEMA}.trip_track
+            (trip_id, loc, loc_arr_act, loc_dep_act, updated_at, updated_by,
+            status, is_active, sequence_order, loc_type, pl_open, is_doc_gen_req)
+            VALUES
+            (:trip_id, :loc, :loc_arr_act, :loc_dep_act, NOW(), :updated_by,
+            :status, :is_active, :sequence_order, :loc_type, :pl_open, :is_doc_gen_req)
+        """)
+        self.session.execute(sql, payload)
+
+
+    def create_breakdown_trip(self, trip_id):
+        
+        trip = self._get_trip(trip_id)
+        if not trip:
+            raise Exception("Trip not found")
+
+        tracks = self._get_all_trip_track(trip_id)
+        if not tracks:
+            raise Exception("Trip tracks not found")
+
+        breakdown_row = next(
+            (r for r in tracks if r["is_active"] and r["status"].lower() != "completed"),
+            None
+        )
+
+        if not breakdown_row:
+            raise Exception("No breakdown row found — all stops completed")
+
+        breakdown_seq = breakdown_row["sequence_order"]
+
+        filtered_rows = []
+
+        for r in tracks:
+            seq = r["sequence_order"]
+
+            if seq < breakdown_seq:
+                if r["is_active"]:
+                    filtered_rows.append(r)
+            else:
+                filtered_rows.append(r)
+
+        new_trip_payload = {
+            "trip_reference": f"Breakdown - {trip['trip_reference']}",
+            "route_id": trip["route_id"],
+            "trip_date": trip["trip_date"],
+            "trip_start_time": trip["trip_start_time"],
+            "updated_by": self.user_id,
+            "trip_id": trip_id
+        }
+
+        new_trip = self._insert_trip(new_trip_payload)
+        new_trip_id = new_trip["trip_id"]
+
+        new_seq = 1
+        for row in filtered_rows:
+            self._insert_trip_track(row, new_trip_id, new_seq)
+            new_seq += 1
+
+        self.session.commit()
+
+        return {
+            "message": "Breakdown trip created successfully",
+            "originalTripId": trip_id,
+            "newTripId": new_trip_id,
+            "rowsCopied": len(filtered_rows)
+        }
+    
+    # def create_breakdown_trip(self, trip_id):
+        
+    #     trip = self._get_trip(trip_id)
+    #     trip_track_details = self._get_trip_track_details(trip_id)
+    #     print("🐍 File: breakdown/service.py | Line: 191 | create_breakdown_trip ~ trip_track_details",trip_track_details)
+
+    #     if trip:
+    #         trip_payload = {
+    #             "trip_reference": f"Breakdown - {trip.get('trip_reference')}",
+    #             "route_id": trip.get("route_id"),
+    #             "updated_by": self.owner_user_id,
+    #             "trip_date": trip.get("trip_date"),
+    #             "trip_start_time": trip.get("trip_start_time"),
+    #             "trip_id": trip_id
+    #         }
+    #         self.create_trip(trip_payload)
+    #         trip_track_payload = {}
+
+    #         self.create_trip_track(payload)
+
+
+
