@@ -86,50 +86,21 @@ class AdhocTripService:
         return norm_stops
 
     def preview_ad_hoc_trip(self, payload: Dict[str, Any]) -> Dict[str, Any]:
-        """
-        PREVIEW API (service layer):
-        - Validates payload (raises AdhocValidationError on error)
-        - Computes overlapping trips using rules:
-            * If user stops == 2 → only compare with trips with exactly 2 stops
-            * If user stops > 2 → ignore user first & last while computing overlap set
-        - Returns:
-          {
-            "requestedTrip": {
-              "tripName": "...",
-              "stops": [
-                {"loc": ..., "sequence_order": ..., "name": "...", "isOverlapping": true/false},
-                ...
-              ]
-            },
-            "overlappingTrips": [
-              {
-                "tripId": ...,
-                "tripName": "...",
-                "stops": [
-                  {"loc": ..., "sequence_order": ..., "name": "...", "isOverlapping": true/false},
-                  ...
-                ]
-              },
-              ...
-            ]
-          }
-        - DOES NOT:
-            * modify DB
-            * raise approval
-        """
 
-        # 1) Validate + normalize
+
         norm_stops = self._validate_adhoc_payload(payload)
-        user_locs = [s["loc"] for s in norm_stops]
+        if not norm_stops or not isinstance(norm_stops, list):
+            raise ValueError("Invalid stops payload.")
+
+        user_locs = [int(s["loc"]) for s in norm_stops]
         user_set = set(user_locs)
         stop_count = len(norm_stops)
 
         if stop_count == 2:
-            comp_set = user_set
+            comp_set = set(user_locs)
             exact_len_required = True
         else:
-            middle = user_locs[1:-1]
-            comp_set = set(middle)
+            comp_set = set(user_locs[1:-1])
             exact_len_required = False
 
         trips_sql = text(f"""
@@ -142,6 +113,7 @@ class AdhocTripService:
             WHERE 
                 t.is_active = TRUE
                 AND t.trip_status IN ('Created','Assigned','R2D')
+                -- AND t.trip_date::date BETWEEN (CURRENT_DATE - INTERVAL '3 day')::date AND CURRENT_DATE
             GROUP BY t.trip_id, t.trip_reference
         """)
 
@@ -157,27 +129,40 @@ class AdhocTripService:
             if not isinstance(seq, list):
                 continue
 
-            if exact_len_required and len(seq) != 2:
+            try:
+                seq_ints = [int(s) for s in seq]
+            except Exception:
+                seq_ints = seq
+
+            if exact_len_required and len(seq_ints) != 2:
                 continue
 
-            has_overlap = any((loc in comp_set) for loc in seq)
-            if not has_overlap:
+            if exact_len_required:
+                matching_locs = set(seq_ints) & comp_set
+            else:
+                if len(seq_ints) <= 2:
+                    matching_locs = set()
+                else:
+                    trip_middle = seq_ints[1:-1]
+                    matching_locs = set(trip_middle) & comp_set
+
+            if not matching_locs:
                 continue
 
-            overlapping_raw.append(r)
+            overlapping_raw.append({**r, "locSeqInts": seq_ints})
 
         all_loc_ids: set[int] = set(user_locs)
         for t in overlapping_raw:
-            for loc in t.get("locSeq") or []:
+            for loc in (t.get("locSeqInts") or []):
                 try:
                     all_loc_ids.add(int(loc))
-                except (TypeError, ValueError):
-                    continue
+                except Exception:
+                    pass
 
         loc_name_map: Dict[int, str] = {}
         if all_loc_ids:
             loc_details_sql = text(f"""
-                SELECT loc, loc_name AS name
+                SELECT loc, loc_name AS name, latitude, longitude
                 FROM {secrets.MASTER_SCHEMA}.loc
                 WHERE loc = ANY(:loc_ids)
             """)
@@ -190,39 +175,45 @@ class AdhocTripService:
                     loc_int = int(lr["loc"])
                 except (TypeError, ValueError):
                     continue
-                loc_name_map[loc_int] = lr["name"]
+                loc_name_map[loc_int] = lr.get("name") or "Unknown"
+
+        overlapped_locs: set[int] = set()
+        for t in overlapping_raw:
+            seq_ints = t.get("locSeqInts") or []
+            for loc in seq_ints:
+                try:
+                    li = int(loc)
+                except Exception:
+                    continue
+                if li in user_set:
+                    overlapped_locs.add(li)
 
         enriched_requested: List[Dict[str, Any]] = []
         for s in norm_stops:
-            loc = s["loc"]
+            loc = int(s["loc"])
             enriched_requested.append({
                 "loc": loc,
                 "sequence_order": s["sequence_order"],
                 "name": loc_name_map.get(loc, "Unknown"),
-                "isOverlapping": (loc in comp_set),
+                "isOverlapping": (loc in overlapped_locs),
             })
 
         overlapping_trips: List[Dict[str, Any]] = []
         for t in overlapping_raw:
-            seq = t.get("locSeq") or []
+            seq_ints = t.get("locSeqInts") or []
             trip_stops: List[Dict[str, Any]] = []
-
-            for idx, loc in enumerate(seq, start=1):
-                try:
-                    loc_int = int(loc)
-                except (TypeError, ValueError):
-                    loc_int = loc
-
+            for idx, loc in enumerate(seq_ints, start=1):
+                loc_int = int(loc)
                 trip_stops.append({
                     "loc": loc_int,
                     "sequence_order": idx,
                     "name": loc_name_map.get(loc_int, "Unknown"),
-                    "isOverlapping": (loc_int in comp_set),
+                    "isOverlapping": (loc_int in overlapped_locs),
                 })
 
             overlapping_trips.append({
                 "tripId": t["tripId"],
-                "tripName": t["tripReference"],
+                "tripName": t.get("tripReference"),
                 "stops": trip_stops,
             })
 
@@ -913,8 +904,7 @@ class AdhocTripService:
             explicit_route_name=route_name_override,
         )
 
-        # 3) Create trip (approval_status = 'Pending')
-        trip_reference = trip_name  # or your TR-XXX style if you add that
+        trip_reference = trip_name 
 
         insert_trip_sql = text(f"""
             INSERT INTO {secrets.SCHEMA}.trip
@@ -941,6 +931,7 @@ class AdhocTripService:
                  :updated_by)
             RETURNING trip_id, trip_reference, created_at
         """)
+        
         try:
             trip_row = (
                 self.c.execute(
