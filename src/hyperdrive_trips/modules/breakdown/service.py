@@ -146,16 +146,16 @@ class BreakdownProcess():
         sql = text(f"""
             INSERT INTO {HYPERDRIVE_SCHEMA}.trip
             (trip_reference, route_id, trip_status, is_active, 
-            adhoc_approval_status, trip_date, trip_start_time, 
+            trip_date, trip_start_time, 
             is_adhoc, trip_source, updated_by, trip_brkdwn_id)
             VALUES
-            (:trip_reference, :route_id, 'Created', TRUE, 'Pending',
+            (:trip_reference, :route_id, 'Created', TRUE,
             :trip_date, :trip_start_time, TRUE, 'fleet', :updated_by, :trip_id)
             RETURNING trip_id, trip_reference, created_at
         """)
         return self.session.execute(sql, payload).mappings().first()
     
-    def _insert_trip_track(self, payload):
+    def _insert_trip_track(self, row, new_trip_id, new_seq):
         sql = text(f"""
             INSERT INTO {HYPERDRIVE_SCHEMA}.trip_track
             (trip_id, loc, loc_arr_act, loc_dep_act, updated_at, updated_by,
@@ -164,6 +164,19 @@ class BreakdownProcess():
             (:trip_id, :loc, :loc_arr_act, :loc_dep_act, NOW(), :updated_by,
             :status, :is_active, :sequence_order, :loc_type, :pl_open, :is_doc_gen_req)
         """)
+        payload = {
+            "trip_id": new_trip_id,
+            "loc": row["loc"],
+            "loc_arr_act": row["loc_arr_act"],
+            "loc_dep_act": row["loc_dep_act"],
+            "updated_by": self.user_id,
+            "status": row["status"],
+            "is_active": row["is_active"],
+            "sequence_order": new_seq,
+            "loc_type": row["loc_type"],
+            "pl_open": row["pl_open"],
+            "is_doc_gen_req": row["is_doc_gen_req"],
+        }        
         self.session.execute(sql, payload)
 
 
