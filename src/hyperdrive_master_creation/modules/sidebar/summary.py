@@ -84,9 +84,9 @@ def sidebar(**kwargs):
                 CASE
                     WHEN entity_type = 'trip'
                         AND payload_json ->> 'type' = 'adhoc_trip_resolution'
-                        THEN 'adhoc_trip'
+                        THEN 'adhocTrips'
                     WHEN entity_type = 'trip'
-                        THEN 'ended_trip'
+                        THEN 'endedTrips'
                     ELSE entity_type
                 END AS sidebar_entity,                     
                 COUNT(*) AS pending_count
@@ -99,7 +99,7 @@ def sidebar(**kwargs):
             approval_counts = {r["sidebar_entity"]: int(r["pending_count"]) for r in rows}
             print("🐍 File: sidebar/summary.py | Line: 92 | sidebar ~ approval_counts",approval_counts)
 
-            default_entities = ["contract", "rate", "route", "fleet", "adhoc_trip", "ended_trip"]
+            default_entities = ["contract", "rate", "route", "fleet", "adhocTrips", "endedTrips"]
             result = {
                 "approvals": {et: approval_counts.get(et, 0) for et in default_entities}
             }
