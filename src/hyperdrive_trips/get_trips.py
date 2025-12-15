@@ -468,8 +468,8 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
                         'stopCode', tt.loc,
                         'stopName', ssml.loc_name,
                         'sequenceOrder', tt.sequence_order,
-                        'latitude', ssml.latitude,
-                        'longitude', ssml.longitude,
+                        'latitude', COALESCE(ssml.latitude::text, tt.latitude::text),
+                        'longitude', COALESCE(ssml.longitude::text, tt.longitude::text),
                         'status', tt.status,
                         'isActive', tt.is_active,
                         'nonOpsReason', tt.nonops_reason,
@@ -477,8 +477,8 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
                         'departureActual', tt.loc_dep_act
                     ) ORDER BY tt.sequence_order)
                     FROM {HYPERDRIVE_SCHEMA}.trip_track tt
-                    INNER JOIN master.loc ssml ON tt.loc = ssml.loc
-                    WHERE trip_id = :trip_id AND tt.loc_type = 'stop'
+                    LEFT JOIN master.loc ssml ON tt.loc = ssml.loc
+                    WHERE trip_id = :trip_id AND tt.loc_type in ('stop', 'breakdown')
                 )::TEXT AS stops
             FROM {HYPERDRIVE_SCHEMA}.trip t
             LEFT JOIN {HYPERDRIVE_SCHEMA}.trip_images preload  ON preload.trip_id = t.trip_id AND preload.entity_type = 'preload'
