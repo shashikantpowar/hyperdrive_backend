@@ -24,14 +24,9 @@ APPROVAL_MAPPINGS = {
     "rate_approve": "rate",
     "veh_approve": "fleet",
     "route_approve": "route",
+    "trip_approve": "trip",
 }
 
-APPROVAL_MAPPINGS = {
-    "contract_approve": "contract",
-    "rate_approve": "rate",
-    "veh_approve": "fleet",
-    "route_approve": "route",
-}
 
 @require_scope_or_location([ANY_ENTITY_SCOPES], module="list approvals")
 def sidebar(**kwargs):
@@ -67,7 +62,7 @@ def sidebar(**kwargs):
     qparams = {}
 
     if not has_approve_scope:
-        result = {"approvals": {"contract": 0, "rate": 0, "route": 0, "fleet": 0}}
+        result = {"approvals": {"contract": 0, "rate": 0, "route": 0, "fleet": 0, "trip": 0}}
         return success_response(
             status_code=200,
             msg="Sidebar summary fetched successfully (user requester view).",
@@ -85,16 +80,26 @@ def sidebar(**kwargs):
     try:
         with session_scope() as s:
             q = text(f"""
-                SELECT entity_type, COUNT(*) AS pending_count
+                SELECT 
+                CASE
+                    WHEN entity_type = 'trip'
+                        AND payload_json ->> 'type' = 'adhoc_trip_resolution'
+                        THEN 'adhoc_trip'
+                    WHEN entity_type = 'trip'
+                        THEN 'ended_trip'
+                    ELSE entity_type
+                END AS sidebar_entity,                     
+                COUNT(*) AS pending_count
                 FROM {secrets.SCHEMA}.approval_queue
                 WHERE {final_where}
-                GROUP BY entity_type
+                GROUP BY sidebar_entity
             """)
             rows = s.execute(q, qparams).mappings().all()
 
-            approval_counts = {r["entity_type"]: int(r["pending_count"]) for r in rows}
+            approval_counts = {r["sidebar_entity"]: int(r["pending_count"]) for r in rows}
+            print("🐍 File: sidebar/summary.py | Line: 92 | sidebar ~ approval_counts",approval_counts)
 
-            default_entities = ["contract", "rate", "route", "fleet"]
+            default_entities = ["contract", "rate", "route", "fleet", "adhoc_trip", "ended_trip"]
             result = {
                 "approvals": {et: approval_counts.get(et, 0) for et in default_entities}
             }
