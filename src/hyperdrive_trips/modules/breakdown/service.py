@@ -200,7 +200,7 @@ class BreakdownProcess():
 
         self.session.execute(sql, payload)
     
-    def fetch_gps_location(fleet):
+    def fetch_gps_location(self, fleet):
         lat, lng = 0.00, 0.00
         gps_provider = fleet.gps_provider
         vehicle_num = fleet.vehicle_num

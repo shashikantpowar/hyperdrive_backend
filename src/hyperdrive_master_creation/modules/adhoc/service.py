@@ -855,7 +855,6 @@ class AdhocTripService:
         raw_stops = payload.get("stops") or []
         stops = self._normalize_adhoc_stops(raw_stops)  # [{loc, sequence_order}, ...]
 
-        # Dates
         eff_from_str = payload.get("effective_from") or payload.get("effectiveFrom")
         eff_to_str = payload.get("effective_to") or payload.get("effectiveTo")
 
@@ -875,10 +874,8 @@ class AdhocTripService:
         toll_cost = payload.get("toll_cost") or payload.get("tollCost")
         estimated_time = payload.get("estimated_time") or payload.get("estimatedTime")
 
-        # Optional trip start time (for listing detail)
         trip_time_str = payload.get("trip_start_time") or payload.get("tripStartTime")
 
-        # YES / NO decision (for how to treat overlapping trips vs adhoc trip)
         decision_raw = (payload.get("decision") or "").strip().lower()
         if decision_raw not in ("yes", "no"):
             raise ValueError("decision must be either 'yes' or 'no'.")
@@ -889,10 +886,8 @@ class AdhocTripService:
             or []
         )
 
-        # Optional routeName override
         route_name_override = payload.get("route_name") or payload.get("routeName")
 
-        # 2) Route: reuse or create (no approval for this adhoc route)
         route_id = self._get_or_create_adhoc_route(
             trip_name=trip_name,
             stops=stops,
@@ -968,27 +963,27 @@ class AdhocTripService:
         else:
             created_at_iso = str(created_at_db) if created_at_db is not None else datetime.utcnow().isoformat()
 
-        # 4) Create trip_track from stops
-        insert_track_sql = text(f"""
-            INSERT INTO {secrets.SCHEMA}.trip_track
-                (trip_id,
-                 loc,
-                 sequence_order)
-            VALUES
-                (:trip_id,
-                 :loc,
-                 :sequence_order)
-        """)
+        # # 4) Create trip_track from stops
+        # insert_track_sql = text(f"""
+        #     INSERT INTO {secrets.SCHEMA}.trip_track
+        #         (trip_id,
+        #          loc,
+        #          sequence_order)
+        #     VALUES
+        #         (:trip_id,
+        #          :loc,
+        #          :sequence_order)
+        # """)
 
-        for s in stops:
-            self.c.execute(
-                insert_track_sql,
-                {
-                    "trip_id": trip_id,
-                    "loc": s["loc"],
-                    "sequence_order": s["sequence_order"],
-                },
-            )
+        # for s in stops:
+        #     self.c.execute(
+        #         insert_track_sql,
+        #         {
+        #             "trip_id": trip_id,
+        #             "loc": s["loc"],
+        #             "sequence_order": s["sequence_order"],
+        #         },
+        #     )
 
         # 5) Build extra data needed for Approval UI
 
