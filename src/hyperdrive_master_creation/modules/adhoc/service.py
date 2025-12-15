@@ -1020,6 +1020,7 @@ class AdhocTripService:
             "previewData": preview_data,
 
             "routeDetails": route_details,
+            
         }
 
         approval_svc = ApprovalService(self.c, self.owner_user_id)

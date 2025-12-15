@@ -447,9 +447,9 @@ class ApprovalService:
         }
         """
 
-        adhoc_trip_id = payload_json.get("adhocTripId")
+        adhoc_trip_id = payload_json.get("tripId")
         overlapping_ids = payload_json.get("overlappingTripIds") or []
-        action = (payload_json.get("adhoc_action") or "").upper()
+        action = (payload_json.get("decision") or "").upper()
 
         if action not in ("YES", "NO"):
             raise Exception("Invalid adhoc_action in approval payload")
@@ -491,7 +491,7 @@ class ApprovalService:
         if action == "YES":
             update_track_sql = text(f"""
                 UPDATE {secrets.SCHEMA}.trip_track
-                SET is_non_op = TRUE
+                SET is_active = False
                 WHERE trip_id = :trip_id
                 AND loc = ANY(:locs)
             """)
@@ -540,21 +540,23 @@ class ApprovalService:
         entity_type = row["entity_type"]
         action_type = (row["action_type"] or "").lower()
         payload_json = row.get("payload_json") or {}
+        # print("🐍 File: approval/service.py | Line: 543 | process_single ~ payload_json",payload_json)
 
         if status.lower() == "approved":
             try:
 
                 is_adhoc_legacy = payload_json.get("type") == "adhoc_trip_resolution"
                 is_adhoc = payload_json.get("is_adhoc") is True
-                adhoc_action = (payload_json.get("adhoc_action") or "").upper()
+                adhoc_action = (payload_json.get("decision") or "").upper()
                 is_new_adhoc = (
                     entity_type == "trip"
                     and action_type == "create"
                     and isinstance(payload_json, dict)
-                    and payload_json.get("adhocTripId") is not None
+                    and payload_json.get("tripId") is not None
                     and payload_json.get("overlappingTripIds") is not None
-                    and payload_json.get("adhoc_action") is not None
+                    and payload_json.get("decision") is not None
                 )
+                # print("🐍 File: approval/service.py | Line: 558 | process_single ~ is_new_adhoc",is_new_adhoc)
                 # if (
                 #     entity_type == "trip"
                 #     and action_type == "create"
@@ -562,6 +564,8 @@ class ApprovalService:
                 #     and (is_adhoc or is_adhoc_legacy)
                 #     and adhoc_action in ("YES", "NO")
                 # ):
+                # print("🐍 File: approval/service.py | Line: 568 | process_single ~ adhoc_action",adhoc_action)
+
                 if is_new_adhoc and adhoc_action in ("YES", "NO"):
                     self._apply_adhoc_trip_resolution(payload_json)
 
