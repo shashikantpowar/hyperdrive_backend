@@ -52,7 +52,7 @@ class BreakdownProcess():
 
     def _get_fleet(self, fleet_id):
         q = text(f"""
-            SELECT fleet_id, vehicle_num, is_active
+            SELECT fleet_id, vehicle_num, is_active, gps_provider
             FROM {HYPERDRIVE_SCHEMA}.fleet_mast
             WHERE fleet_id = :f
         """)
@@ -158,31 +158,116 @@ class BreakdownProcess():
     def _insert_trip_track(self, row, new_trip_id, new_seq):
         sql = text(f"""
             INSERT INTO {HYPERDRIVE_SCHEMA}.trip_track
-            (trip_id, loc, loc_arr_act, loc_dep_act, updated_at, updated_by,
-            status, is_active, sequence_order, loc_type, pl_open, is_doc_gen_req)
+            (trip_id, loc, latitude, longitude, loc_arr_act, loc_dep_act,
+            created_at, updated_at, updated_by, status, is_active,
+            sequence_order, loc_type, pl_open, is_doc_gen_req, nonops_reason)
             VALUES
-            (:trip_id, :loc, :loc_arr_act, :loc_dep_act, NOW(), :updated_by,
-            :status, :is_active, :sequence_order, :loc_type, :pl_open, :is_doc_gen_req)
+            (:trip_id, :loc, :latitude, :longitude, :loc_arr_act, :loc_dep_act,
+            NOW(), NOW(), :updated_by, :status, :is_active,
+            :sequence_order, :loc_type, :pl_open, :is_doc_gen_req, :nonops_reason)
         """)
+
         payload = {
             "trip_id": new_trip_id,
-            "loc": row["loc"],
-            "loc_arr_act": row["loc_arr_act"],
-            "loc_dep_act": row["loc_dep_act"],
+            "loc": row.get("loc"),
+            "latitude": row.get("latitude"),
+            "longitude": row.get("longitude"),
+            "loc_arr_act": row.get("loc_arr_act"),
+            "loc_dep_act": row.get("loc_dep_act"),
             "updated_by": self.user_id,
-            "status": row["status"],
-            "is_active": row["is_active"],
+            "status": row.get("status"),
+            "is_active": row.get("is_active"),
             "sequence_order": new_seq,
-            "loc_type": row["loc_type"],
-            "pl_open": row["pl_open"],
-            "is_doc_gen_req": row["is_doc_gen_req"],
-        }        
+            "loc_type": row.get("loc_type"),
+            "pl_open": row.get("pl_open"),
+            "is_doc_gen_req": row.get("is_doc_gen_req"),
+            "nonops_reason": row.get("nonops_reason"),
+        }
+
         self.session.execute(sql, payload)
 
+    def _insert_breakdown_row(self, payload):
+        sql = text(f"""
+            INSERT INTO {HYPERDRIVE_SCHEMA}.trip_track
+            (trip_id, loc, latitude, longitude, loc_arr_act, loc_dep_act,
+            created_at, updated_at, updated_by, status, is_active,
+            sequence_order, loc_type, pl_open, is_doc_gen_req, nonops_reason)
+            VALUES
+            (:trip_id, :loc, :latitude, :longitude, :loc_arr_act, :loc_dep_act,
+            NOW(), NOW(), :updated_by, :status, :is_active, :sequence_order,
+            :loc_type, :pl_open, :is_doc_gen_req, :nonops_reason)
+        """)
+
+        self.session.execute(sql, payload)
+    
+    def fetch_gps_location(fleet):
+        lat, lng = 0.00, 0.00
+        gps_provider = fleet.gps_provider
+        vehicle_num = fleet.vehicle_num
+        if not gps_provider or not vehicle_num:
+            return lat, lng 
+
+        provider_table_map = {
+            "wheelseye": {"table": "gps_wheels_eye", "datetime_col": "created_date", "vehicle_num":"vehicle_num", "lat_col": "latitude", "lng_col": "longitude"},
+            "alphatech": {"table": "gps_alphatech", "datetime_col": "datetime","vehicle_num":"vehicle_no", "lat_col": "latitude", "lng_col": "longitude"},
+            "compasstransight": {"table": "gps_transight", "datetime_col": "time","vehicle_num":"vehicle", "lat_col": "latitude", "lng_col": "longitude"},
+            "fleetx": {"table": "gps_fleetx", "datetime_col": "last_updated_at","vehicle_num":"vehicle_number", "lat_col": "latitude", "lng_col": "longitude"},
+            "jtrack": {"table": "gps_jtrack", "datetime_col": "gps_datetime","vehicle_num":"vehicle_number", "lat_col": "lat_message", "lng_col": "lon_message"},
+            "hitecpoint": {"table": "gps_hitecpoint", "datetime_col": "lastdate","vehicle_num":"veh_name", "lat_col": "latitude", "lng_col": "longitude"},
+            "apmkingstrack": {"table": "gps_apm_kingstrack", "datetime_col": "timestamp","vehicle_num":"plate_no", "lat_col": "latitude", "lng_col": "longitude"},
+            "loconav": {"table": "gps_loconav", "datetime_col": "location_timestamp","vehicle_num":"vehicle_number", "lat_col": "latitude", "lng_col": "longitude"},
+            "kttelemetic": {"table": "gps_kttelemetic", "datetime_col": "timestamp","vehicle_num":"vehicle", "lat_col": "latitude", "lng_col": "longitude"},
+            "navilap": {"table": "gps_navilap", "datetime_col": "timestamp","vehicle_num":"vehicle_no", "lat_col": "latitude", "lng_col": "longitude"},
+            "gati": {"table": "gps_gati", "datetime_col": "last_update","vehicle_num":"name", "lat_col": "latitude", "lng_col": "longitude"},
+            "volty": {"table": "gps_volty", "datetime_col": "time","vehicle_num":"regno", "lat_col": "lat", "lng_col": "lon"},
+            "pidge": {"table": "gps_pidge", "datetime_col": "dttime","vehicle_num":"vname", "lat_col": "lat", "lng_col": "lngt"}
+        }
+
+        if gps_provider not in provider_table_map:
+            return lat, lng
+
+        provider_info = provider_table_map[gps_provider]
+        table_name = provider_info["table"]
+        datetime_col = provider_info["datetime_col"]
+        vehicle_num_key = provider_info["vehicle_num"]
+        latitude = provider_info["lat_col"]
+        longitude = provider_info["lng_col"]
+
+        try:
+            with session_scope() as s:
+                q = text(f"""
+                    SELECT {datetime_col}, {latitude}, {longitude}
+                    FROM fms_prod.{table_name}
+                    WHERE {vehicle_num_key} = :vehicle_num
+                    ORDER BY {datetime_col} DESC
+                    LIMIT 1
+                """)
+                row = s.execute(q, {"vehicle_num": vehicle_num}).mappings().first()
+
+                if not row or not row.get(datetime_col):
+                    return error_response(
+                        status_code=400,
+                        error=f"No GPS data found for vehicle '{vehicle_num}' in {gps_provider}.",
+                    )
+
+                last_signal_time = row[datetime_col]
+                if isinstance(last_signal_time, str):
+                    last_signal_time = datetime.fromisoformat(last_signal_time)
+
+                current_date = datetime.now().date()
+                last_signal_date = last_signal_time.date()
+
+                if current_date == last_signal_date:
+                    lat =  row[latitude]
+                    lng =  row[longitude]
+            return lat, lng
+        except Exception as error:
+            return lat, lng
 
     def create_breakdown_trip(self, trip_id):
         
         trip = self._get_trip(trip_id)
+        print("🐍 File: breakdown/service.py | Line: 206 | create_breakdown_trip ~ trip",trip)
         if not trip:
             raise Exception("Trip not found")
 
@@ -190,26 +275,57 @@ class BreakdownProcess():
         if not tracks:
             raise Exception("Trip tracks not found")
 
-        breakdown_row = next(
-            (r for r in tracks if r["is_active"] and r["status"].lower() != "completed"),
-            None
-        )
+        last_completed_row = None
+        for r in tracks:
+            if r["is_active"] and r["status"].lower() == "completed":
+                last_completed_row = r
 
-        if not breakdown_row:
-            raise Exception("No breakdown row found — all stops completed")
+        vehicle_id = trip["vehicle_id"]
+        if vehicle_id:
+            fleet = self._get_fleet(vehicle_id) 
+            lat, lng = self.fetch_gps_location(fleet)
 
-        breakdown_seq = breakdown_row["sequence_order"]
+        if not vehicle_id:
+            raise Exception("No vehicle assigned to the active trip")
+
+        if not last_completed_row:
+            raise Exception("No completed active stop found : cannot determine breakdown position")
+
+        breakdown_seq = last_completed_row["sequence_order"]
 
         filtered_rows = []
 
         for r in tracks:
-            seq = r["sequence_order"]
-
-            if seq < breakdown_seq:
+            if r["sequence_order"] <= breakdown_seq:
                 if r["is_active"]:
                     filtered_rows.append(r)
             else:
-                filtered_rows.append(r)
+                if r["is_active"]:
+                    filtered_rows.append(r)
+        
+        insert_index = next(
+            (idx for idx, r in enumerate(filtered_rows)
+            if r["sequence_order"] == breakdown_seq),
+            None
+        )
+        
+        gps_row = {
+            "loc": None,
+            "latitude": lat,
+            "longitude": lng,
+            "loc_arr_act": None,
+            "loc_dep_act": None,
+            "updated_by": self.user_id,
+            "status": "Breakdown",
+            "is_active": True,
+            "sequence_order": None,
+            "loc_type": "breakdown",
+            "pl_open": False,
+            "is_doc_gen_req": False,
+            "nonops_reason": "Vehicle Breakdown"
+        }
+
+        filtered_rows.insert(insert_index + 1, gps_row)
 
         new_trip_payload = {
             "trip_reference": f"Breakdown - {trip['trip_reference']}",
