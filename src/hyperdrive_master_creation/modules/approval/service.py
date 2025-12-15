@@ -74,7 +74,6 @@ class ApprovalService:
             return block
         print("🐍 File: approval/service.py | Line: 65 | _enrich_route_geo_and_frequency ~ block",block)
 
-        # Normalize frequency if stringified JSON
         freq = block.get("frequency")
         print("🐍 File: approval/service.py | Line: 70 | _enrich_route_geo_and_frequency ~ freq",freq)
         if isinstance(freq, str):
@@ -83,16 +82,13 @@ class ApprovalService:
             except Exception:
                 pass
 
-        # --- Collect all loc IDs (from stops + sink/source)
         loc_ids = set()
         stops = block.get("stops") or []
         print("🐍 File: approval/service.py | Line: 80 | _enrich_route_geo_and_frequency ~ stops",stops)
         for s in stops:
             if s.get("loc"):
                 loc_ids.add(str(s["loc"]))
-        print("🐍 File: approval/service.py | Line: 83 | _enrich_route_geo_and_frequency ~ loc_ids",loc_ids)
 
-        # handle both snake and camel keys
         for key in ("sink_dest", "sinkDest", "source_loc", "sourceLoc"):
             print("🐍 File: approval/service.py | Line: 87 | _enrich_route_geo_and_frequency ~ key",key)
             val = block.get(key)
@@ -102,7 +98,6 @@ class ApprovalService:
         if not loc_ids:
             return block
 
-        # --- Query locations
         placeholders = ", ".join([f":loc_{i}" for i, _ in enumerate(loc_ids)])
         params = {f"loc_{i}": str(int(float(loc))) for i, loc in enumerate(loc_ids)}
 
@@ -123,7 +118,6 @@ class ApprovalService:
         }
         print("🐍 File: approval/service.py | Line: 114 | _enrich_route_geo_and_frequency ~ loc_map",loc_map)
 
-        # --- Update stops with lat/lng
         enriched_stops = []
         for s in stops:
             loc = str(int(float(s.get("loc"))))
@@ -138,7 +132,6 @@ class ApprovalService:
 
         block["stops"] = enriched_stops
 
-        # --- Enrich sink/source loc-level coordinates
         def apply_loc_latlng(key_base):
             """Handles both snake and camel versions."""
             val = block.get(key_base) or block.get(camel_to_snake_case(key_base))
@@ -218,11 +211,9 @@ class ApprovalService:
         et  = (entity_type or "").strip().lower()
         act = (action_type or "").strip().lower()
 
-        # Normalize incoming payload/diff to be JSON-safe
         payload_json = _normalize_for_json(payload_json or {})
         diff_json    = _normalize_for_json(diff_json or {})
 
-        # 0) See if a pending approval already exists for the SAME trio
         existing_pending_q = text(f"""
             SELECT id, approval_group_id, payload_json, current_data_json
             FROM {secrets.SCHEMA}.approval_queue
@@ -236,18 +227,14 @@ class ApprovalService:
         existing = self.c.execute(existing_pending_q, {"et": et, "eid": entity_id, "act": act}).mappings().first()
 
         if existing:
-            # A) UPDATE the same approval row: merge payloads, recompute diff vs ORIGINAL snapshot
             approval_id   = existing["id"]
             group_id      = existing["approval_group_id"]
             prev_payload  = existing["payload_json"] or {}
             base_snapshot = existing["current_data_json"] or {}
 
-            # Merge (new overrides old)
             merged_payload = dict(prev_payload)
             merged_payload.update(payload_json)
 
-            # Recompute diff vs the original snapshot that was captured first time
-            # For CREATE, base snapshot would be {} (that's OK)
             recomputed_diff = self._compute_diff(base_snapshot, merged_payload)
 
             upd = text(f"""
@@ -274,8 +261,6 @@ class ApprovalService:
             print(f"🔁 Merged into existing approval #{approval_id} (group {group_id}) for {et} {entity_id}.")
             return group_id or 1
 
-        # B) No existing pending: INSERT a fresh approval
-        #    For UPDATE, capture the current DB snapshot now and keep it frozen for future merges.
         if act == "create":
             current_data_json = {}
         else:
@@ -378,7 +363,6 @@ class ApprovalService:
         Only updates rates that fall outside the new contract range,
         and skips any rate already under approval.
         """
-        # Step 1: Parse as dates
         from datetime import date
         from dateutil.parser import parse
 
@@ -401,11 +385,9 @@ class ApprovalService:
         for r in rates:
             rid, rf, rt = r["rate_id"], r["rf"], r["rt"]
 
-            # Skip if rate already within range
             if rf >= new_from_dt and rt <= new_to_dt:
                 continue
 
-            # Step 3: Skip if a pending approval already exists for this rate
             pending_q = text(f"""
                 SELECT 1 FROM {secrets.SCHEMA}.approval_queue
                 WHERE entity_type = 'rate'
@@ -418,7 +400,6 @@ class ApprovalService:
                 print(f"⏩ Skipping rate {rid} (pending approval exists)")
                 continue
 
-            # Step 4: Clamp new dates within contract range
             adj_from = max(rf, new_from_dt)
             adj_to = min(rt, new_to_dt)
 
@@ -437,14 +418,6 @@ class ApprovalService:
     def _apply_adhoc_trip_resolution(self, payload_json: Dict[str, Any]):
         """
         Applies YES/NO effect **only after approval**.
-
-        NEW CONTRACT SUPPORTED:
-
-        payload_json = {
-            "adhocTripId": <trip_id>,
-            "overlappingTripIds": [...],
-            "adhoc_action": "YES" or "NO"
-        }
         """
 
         adhoc_trip_id = payload_json.get("tripId")
@@ -454,9 +427,6 @@ class ApprovalService:
         if action not in ("YES", "NO"):
             raise Exception("Invalid adhoc_action in approval payload")
 
-        # ---------------------------------------------------------------------
-        # STEP 1 → Fetch adhoc trip stops
-        # ---------------------------------------------------------------------
         adhoc_q = text(f"""
             SELECT loc, sequence_order
             FROM {secrets.SCHEMA}.trip_track
@@ -471,23 +441,15 @@ class ApprovalService:
 
         adhoc_locs = [int(r["loc"]) for r in adhoc_stops]
 
-        # ---------------------------------------------------------------------
-        # STEP 2 → Compute overlapping segments (same logic as preview)
-        # ---------------------------------------------------------------------
         if len(adhoc_locs) <= 2:
             overlapping_loc_set = set(adhoc_locs)
         else:
-            # Middle stops only
             overlapping_loc_set = set(adhoc_locs[1:-1])
 
         if not overlapping_loc_set:
             print("⚠️ No overlapping stops for adhoc trip", adhoc_trip_id)
             return
 
-        # ---------------------------------------------------------------------
-        # ACTION = YES
-        # → Mark ONLY overlapping stops of each overlapping trip as NON_OP
-        # ---------------------------------------------------------------------
         if action == "YES":
             update_track_sql = text(f"""
                 UPDATE {secrets.SCHEMA}.trip_track
@@ -504,10 +466,6 @@ class ApprovalService:
 
             print("✅ Marked overlapping stops as NON_OP for trips:", overlapping_ids)
 
-        # ---------------------------------------------------------------------
-        # ACTION = NO
-        # → Cancel entire overlapping trips
-        # ---------------------------------------------------------------------
         else:
             cancel_sql = text(f"""
                 UPDATE {secrets.SCHEMA}.trip
@@ -536,11 +494,9 @@ class ApprovalService:
         if current_status != "pending":
             return {"error": f"Approval ID {approval_id} is already {current_status}."}, 400
 
-        # Normalize values
         entity_type = row["entity_type"]
         action_type = (row["action_type"] or "").lower()
         payload_json = row.get("payload_json") or {}
-        # print("🐍 File: approval/service.py | Line: 543 | process_single ~ payload_json",payload_json)
 
         if status.lower() == "approved":
             try:
@@ -696,7 +652,6 @@ class ApprovalService:
             return {"error": "Invalid status — must be 'approved' or 'rejected'."}, 400
 
     def process_group(self, approval_group_id: str, status: str, remarks: str = None):
-        # Format expected previously: "<entity_type>_<entity_id>"
         try:
             entity_type, entity_id = approval_group_id.split("_", 1)
         except ValueError:
@@ -1631,7 +1586,6 @@ class ApprovalService:
 
         overlapping_trip_ids = overlapping_trip_ids or []
 
-        # --- Fetch adhoc trip basic info ---
         trip_q = text(f"""
             SELECT t.trip_reference, t.trip_date::date, t.route_id
             FROM {secrets.SCHEMA}.trip t
@@ -1645,7 +1599,6 @@ class ApprovalService:
         trip_date = trip_row["trip_date"]
         route_id = trip_row["route_id"]
 
-        # --- Fetch adhoc trip stops from trip_track ---
         req_q = text(f"""
             SELECT loc, sequence_order
             FROM {secrets.SCHEMA}.trip_track
@@ -1655,7 +1608,6 @@ class ApprovalService:
         req_rows = self.c.execute(req_q, {"tid": adhoc_trip_id}).mappings().all()
         requested_locs = [int(r["loc"]) for r in req_rows]
 
-        # Build overlap comparison set (same logic as preview)
         req_len = len(requested_locs)
         if req_len <= 1:
             comp_set = set(requested_locs)
@@ -1664,7 +1616,6 @@ class ApprovalService:
         else:
             comp_set = set(requested_locs[1:-1])
 
-        # --- Fetch overlapping trips' stops, if any ---
         overlap_rows = []
         if overlapping_trip_ids:
             over_q = text(f"""
@@ -1682,14 +1633,12 @@ class ApprovalService:
                 over_q, {"tids": overlapping_trip_ids}
             ).mappings().all()
 
-        # --- Collect ALL loc IDs to batch lookup meta (name + lat/lng) ---
         all_loc_ids: set[int] = set(requested_locs)
         for r in overlap_rows:
             all_loc_ids.add(int(r["loc"]))
 
         loc_meta = self._fetch_loc_meta(list(all_loc_ids))
 
-        # --- Build requestedTrip stops ---
         requested_stops: List[Dict[str, Any]] = []
         for r in req_rows:
             loc_id = int(r["loc"])
@@ -1703,7 +1652,6 @@ class ApprovalService:
                 "is_overlapping": loc_id in comp_set,
             })
 
-        # --- Build overlappingTrips structure ---
         trips_map: Dict[int, Dict[str, Any]] = {}
         for r in overlap_rows:
             tid = int(r["trip_id"])
