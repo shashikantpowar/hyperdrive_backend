@@ -76,6 +76,47 @@ def update_table(response_payload, bol_no):
     
     return to_proxy_response(res)
 
+def mark_ewaybill_submitted(bol_no):
+    """
+    UPSERTs the trip_documents record with ewaybill_status='submitted'.
+    """
+    upsert_query = text(f"""
+        INSERT INTO {HYPERDRIVE_SCHEMA}.trip_documents (
+            bol_no,
+            ewaybill_status,
+            created_at,
+            updated_at
+        ) VALUES (
+            :bol_no,
+            'submitted',
+            CURRENT_TIMESTAMP,
+            CURRENT_TIMESTAMP
+        )
+        ON CONFLICT (bol_no) DO UPDATE
+        SET 
+            ewaybill_status = 'submitted',
+            updated_at = CURRENT_TIMESTAMP
+    """)
+
+    try:
+        with postgres_c.begin() as connection:
+            connection.execute(upsert_query, {"bol_no": bol_no})
+            logger.info(f"Marked ewaybill_status as 'submitted' for BOL No: {bol_no}")
+            
+        return {
+            'statusCode': 200,
+            'msg': 'Success',
+            'result': {
+                "bolNo": bol_no,
+                "status": "submitted",
+                "message": "ewaybill generation initiated successfully."
+            }
+        }
+
+    except Exception as e:
+        logger.error(f"Failed to update status for BOL No {bol_no}: {str(e)}", exc_info=True)
+        return error_response(error="Database UPSERT failed", status_code=500, details=str(e))
+
 
 def generate_ewaybill(event, token_data=None):
     
@@ -283,21 +324,15 @@ def generate_ewaybill(event, token_data=None):
         payload["module_name"] = "hyperdrive_uat"
         payload["to_no"] = bol_no
 
-        response = lambda_client.invoke(
+        # Invoke the Supertax Lambda ASYNCHRONOUSLY
+        lambda_client.invoke(
             FunctionName=f'{SUPERTAX_LAMBDA}',
-            InvocationType='RequestResponse',
+            InvocationType='Event',
             Payload=json.dumps(payload)
         )
 
-        # --- Step 4: Parse response ---
-        response_payload = json.loads(response['Payload'].read().decode('utf-8'))
-
-        print(json.dumps(response_payload, indent=2))
-
-        if response_payload.get('status') == 'success':
-            return update_table(response_payload, bol_no)
-        else:
-            return error_response(details="Failed to generate e-way bill", status_code=500, error="Failed")
+        logger.info(f"Async invocation of Supertax initiated for eway-bill generation for BOL {bol_no}")
+        return mark_ewaybill_submitted(bol_no)
 
     except Exception as e:
         logger.error(f"Error in generate_eway_bill: {str(e)}", exc_info=True)

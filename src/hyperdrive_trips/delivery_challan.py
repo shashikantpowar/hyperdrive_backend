@@ -31,7 +31,7 @@ def mark_challan_submitted(bol_no):
     upsert_query = text(f"""
         INSERT INTO {HYPERDRIVE_SCHEMA}.trip_documents (
             bol_no,
-            status,
+            dc_status,
             created_at,
             updated_at
         ) VALUES (
@@ -42,7 +42,7 @@ def mark_challan_submitted(bol_no):
         )
         ON CONFLICT (bol_no) DO UPDATE
         SET 
-            status = 'submitted',
+            dc_status = 'submitted',
             updated_at = CURRENT_TIMESTAMP
     """)
 
