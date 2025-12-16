@@ -230,14 +230,14 @@ def main(event, context=None):
             }
             validate(event=params, schema=schemas.DOC_GENERATION)
             if params.get("docType") == "invoice":
-                return tax_invoice.generate_tax_invoice(event)
+                return tax_invoice.generate_tax_invoice(event, token_data=token_data)
             elif params.get("docType") == "challan":
-                return delivery_challan.generate_challan(event)
+                return delivery_challan.generate_challan(event, token_data=token_data)
             elif params.get("docType") == "ewaybill":
                 if params.get("mode", "self") == "manual":
                     return eway_bill.generate_manual_ewaybill(event)
                 else:
-                    return eway_bill.generate_ewaybill(event)
+                    return eway_bill.generate_ewaybill(event, token_data=token_data)
 
         if raw_path == '/v1/trips/wms_trips':
             query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
@@ -316,7 +316,7 @@ def main(event, context=None):
             elif req_type == "taxInvoice":
                 return tax_invoice.generate_bulk_tax_invoices(event, token_data=token_data)
             elif req_type == "deliveryChallan":
-                return delivery_challan.generate_bulk_challans(event, token_data=token_data)
+                return delivery_challan.generate_bulk_dcs(event, token_data=token_data)
             else:
                 return error_response(error="Failed", details="Invalid document type", status_code=400)
         

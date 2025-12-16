@@ -51,7 +51,7 @@ def mark_challan_submitted(bol_no):
             connection.execute(upsert_query, {"bol_no": bol_no})
             logger.info(f"Marked Delivery Challan as 'submitted' for BOL No: {bol_no}")
             
-        return to_proxy_response({
+        return {
             'statusCode': 200,
             'msg': 'Success',
             'result': {
@@ -59,7 +59,7 @@ def mark_challan_submitted(bol_no):
                 "status": "submitted",
                 "message": "Challan generation initiated successfully."
             }
-        })
+        }
 
     except Exception as e:
         logger.error(f"Failed to update status for BOL No {bol_no}: {str(e)}", exc_info=True)
