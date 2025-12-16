@@ -458,12 +458,12 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
                 kloc.longitude AS sink_loc_longitude,
                 est_km,
                 est_time,
-                frequency,
+                COALESCE(frequency::json, '[]'::json) AS frequency,
                 rm.toll_cost,
                 rm.effective_from,
                 case when t.padlock_id is not null then TRUE else FALSE end as padlock_assigned,
                 (
-                    SELECT json_agg(jsonb_build_object(
+                    SELECT COALESCE(json_agg(jsonb_build_object(
                         'trackId', tt.track_id,
                         'stopCode', tt.loc,
                         'stopName', ssml.loc_name,
@@ -475,7 +475,7 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
                         'nonOpsReason', tt.nonops_reason,
                         'arrivalActual', tt.loc_arr_act,
                         'departureActual', tt.loc_dep_act
-                    ) ORDER BY tt.sequence_order)
+                    ) ORDER BY tt.sequence_order),'[]'::json)::text
                     FROM {HYPERDRIVE_SCHEMA}.trip_track tt
                     LEFT JOIN master.loc ssml ON tt.loc = ssml.loc
                     WHERE trip_id = :trip_id AND tt.loc_type in ('stop', 'breakdown')
@@ -504,10 +504,15 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
         # --- Generate Pre-signed URLs ---
         # Get the S3 keys from the DataFrame
         preload_key = route_df['preload_s3_file_path'].iloc[0]
+        # print("🐍 File: hyperdrive_trips/get_trips.py | Line: 507 | get_trip_route ~ route_df",route_df)
         postload_key = route_df['postload_s3_file_path'].iloc[0]
         padlock_key = route_df['padlock_veh_img'].iloc[0]
         proposed_distance_key = route_df['proposed_distance_img'].iloc[0]
         stops =  route_df["stops"].apply(lambda x: json.loads(x) if isinstance(x, str) else x).iloc[0]
+        # stops.insert(0,route_df["source_loc_code"])
+        # stops.append(route_df["sink_loc_code"])
+        # print("🐍 File: hyperdrive_trips/get_trips.py | Line: 516 | get_trip_route ~ stops_list",stops)
+
         stops_sorted = sorted(stops, key=lambda x: x.get("sequenceOrder", 0))
         stops_list = [stop.get("stopCode") for stop in stops_sorted if stop.get("isActive") == False]
         if stops_list:
@@ -571,7 +576,7 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
         route_df['postload_s3_download_url'] = postload_url
         route_df['padlock_download_url'] = padlock_url
         route_df['proposed_distance_url'] = proposed_distance_url
-        route_df['frequency'] = route_df['frequency'].apply(literal_eval)
+        route_df['frequency'] = route_df['frequency']
         
         route_df['effective_from'] = route_df['effective_from'].astype(str)
         route_df['trip_id'] = route_df['trip_id'].astype(int)
