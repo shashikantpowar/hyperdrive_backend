@@ -233,6 +233,20 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
         )
     )
     
+    doc_gen_model = apigw.Model(
+        scope, "docGenModel",
+        rest_api=rest_api,
+        content_type="application/json",
+        schema=apigw.JsonSchema(
+            type=apigw.JsonSchemaType.OBJECT,
+            required=["tripId", "documentType"],
+            properties={
+                "tripId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "documentType": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, enum=["deliveryChallan", "ewayBill", "taxInvoice"]),
+            }
+        )
+    )
+    
     return {
         "presigned_url": presigned_url_model,
         "mark_non_ops": mark_non_ops_model,
@@ -247,5 +261,6 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
         "open_padlock_model": open_padlock_model,
         "update_padlock_status_model": update_padlock_status_model,
         "trip_status_webhook": trip_status_webhook_model,
-        "create_brkdown_trip_model": create_brkdown_trip_model
+        "create_brkdown_trip_model": create_brkdown_trip_model,
+        "doc_gen_model": doc_gen_model
     }

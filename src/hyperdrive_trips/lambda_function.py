@@ -309,7 +309,16 @@ def main(event, context=None):
             return update_trips.update_trip_stop_sequence(event, token_data=token_data)
         
         if raw_path == '/v1/trips/docGeneration/bulk':
-            return eway_bill.generate_bulk_ewaybills(event, token_data=token_data)
+            payload = get_payload(event)
+            req_type = payload.get("documentType")
+            if req_type == "ewayBill":
+                return eway_bill.generate_bulk_ewaybills(event, token_data=token_data)
+            elif req_type == "taxInvoice":
+                return tax_invoice.generate_bulk_tax_invoices(event, token_data=token_data)
+            elif req_type == "deliveryChallan":
+                return delivery_challan.generate_bulk_challans(event, token_data=token_data)
+            else:
+                return error_response(error="Failed", details="Invalid document type", status_code=400)
         
         if raw_path == '/v1/trips/webhook/status':
             payload = get_payload(event)
