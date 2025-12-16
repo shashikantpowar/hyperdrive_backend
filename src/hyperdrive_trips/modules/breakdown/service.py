@@ -199,6 +199,17 @@ class BreakdownProcess():
         """)
 
         self.session.execute(sql, payload)
+
+    def _update_trip(self, trip_id):
+        update_q = text(f"""
+            UPDATE {HYPERDRIVE_SCHEMA}.trip 
+            SET trip_status = 'Breakdown',
+            updated_by = :u, updated_at = NOW()            
+            WHERE trip_id = :t AND is_active = TRUE
+            RETURNING trip_id, trip_status updated_at::varchar;
+        """)
+
+        self.session.execute(update_q, {"t": trip_id, "u":self.user_id})
     
     def fetch_gps_location(self, fleet):
         lat, lng = 0.00, 0.00
@@ -335,7 +346,7 @@ class BreakdownProcess():
             "updated_by": self.user_id,
             "trip_id": trip_id
         }
-
+        self._update_trip(trip_id)
         new_trip = self._insert_trip(new_trip_payload)
         new_trip_id = new_trip["trip_id"]
 

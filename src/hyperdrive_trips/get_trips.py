@@ -939,7 +939,11 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
             tt_in.track_id as sink_track_id,
             t.actual_km,
             t.actual_cost,
-            t.tot_trip_cost,            
+            t.tot_trip_cost,
+            CASE WHEN t.trip_brkdwn_id is not null THEN TRUE ELSE FALSE END AS is_breakdown_child_trip,
+            t.trip_brkdwn_id,
+			brk.breakdown_child_trip_ids,
+			(brk.breakdown_child_trip_ids IS NOT NULL) AS has_breakdown_child_trip,
             ---Calculate percentage from the CTE
             COALESCE((tp.completed_stops::NUMERIC / NULLIF(tp.total_planned_stops, 0)::NUMERIC * 100)::INT, 0) AS progress_percentage,
             (
@@ -985,6 +989,11 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
             master.supplier supp ON cm.vendor_id = supp.supplier
         LEFT JOIN
             trip_progress tp ON t.trip_id = tp.trip_id
+		LEFT JOIN LATERAL (
+		    SELECT array_agg(t2.trip_id ORDER BY t2.trip_id) AS breakdown_child_trip_ids
+		    FROM {HYPERDRIVE_SCHEMA}.trip t2
+		    WHERE t2.trip_brkdwn_id = t.trip_id
+		) brk ON TRUE            
         WHERE
             t.trip_id = :trip_id;
         """)
