@@ -232,8 +232,8 @@ def generate_ewaybill(event, token_data=None):
         final_item_df = final_item_df.assign(tdate=datetime.now().strftime("%d/%m/%Y"))
         final_item_df = final_item_df.assign(tvnum=tvNum)
         final_item_df = final_item_df.assign(tvtype='R')
-        final_item_df = final_item_df.assign(product_name='product')
-        final_item_df = final_item_df.assign(desc='desc')
+        # final_item_df = final_item_df.assign(product_name='product')
+        # final_item_df = final_item_df.assign(desc='desc')
         final_item_df['item_other_charges'] = final_item_df['item_other_charges'].astype(float)
         final_item_df['StateCesAmt'] = final_item_df['StateCesAmt'].astype(float)
         final_item_df['tdistance'] = final_item_df['tdistance'].astype(float)
@@ -278,14 +278,14 @@ def generate_ewaybill(event, token_data=None):
         
         payload = {}
         payload["ewb_payload"] = ewb_payload
-        payload["user_id"] = int(419287) #Update with dynamic user id before production
+        payload["user_id"] = token_data.get('employee_id') if token_data else 'system'
         payload["action"] = "generate_ewb"
         payload["module_name"] = "hyperdrive_uat"
         payload["to_no"] = bol_no
 
         response = lambda_client.invoke(
-            FunctionName=f'{SUPERTAX_LAMBDA}',          # Replace with your Lambda function name
-            InvocationType='RequestResponse', # Wait for result
+            FunctionName=f'{SUPERTAX_LAMBDA}',
+            InvocationType='RequestResponse',
             Payload=json.dumps(payload)
         )
 
@@ -303,7 +303,7 @@ def generate_ewaybill(event, token_data=None):
         logger.error(f"Error in generate_eway_bill: {str(e)}", exc_info=True)
         return error_response(error="Failed", status_code=500, details=str(e))
 
-def generate_single_ewaybill_wrapper(bol_no, user_id):
+def generate_single_ewaybill_wrapper(bol_no, token_data):
     """
     Helper function to adapt the existing logic for threading.
     It creates a mock event and passes the user_id in claims.
@@ -317,11 +317,11 @@ def generate_single_ewaybill_wrapper(bol_no, user_id):
         }
         
         # Construct mock claims
-        mock_claims = {'employee_id': user_id}
+        #mock_claims = {'employee_id': user_id}
         
         # Call the existing function
         # IMPORTANT: generate_ewaybill must be able to handle the 'claims' argument
-        result = generate_ewaybill(mock_event, claims=mock_claims)
+        result = generate_ewaybill(mock_event, token_data)
         
         # Check result status
         # Note: generate_ewaybill might return a proxy response dict or raw dict depending on implementation
@@ -400,7 +400,7 @@ def generate_bulk_ewaybills(event, token_data=None):
         with ThreadPoolExecutor(max_workers=10) as executor:
             # Submit all tasks
             future_to_bol = {
-                executor.submit(generate_single_ewaybill_wrapper, bol, user_id): bol 
+                executor.submit(generate_single_ewaybill_wrapper, bol, token_data): bol 
                 for bol in bol_list
             }
             

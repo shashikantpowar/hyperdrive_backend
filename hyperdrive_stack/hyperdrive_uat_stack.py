@@ -91,7 +91,10 @@ class HyperdriveUatStack(Stack):
                 "APP_NAME": "hyperdrive_trips_uat",
                 "WMS_SCHEMA": "wmsplus_dev",
                 "MORE_SSO_AUDIENCE": "fleet_uat",
-                "ENV": "UAT"
+                "ENV": "UAT",
+                "SUPERTAX_LAMBDA": "supertax",
+                "TRAN_SCHEMA": "tran_dev",
+                "WMS_SCHEMA": "wmsplus_dev"
             }
         )
 
