@@ -942,8 +942,8 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
             t.tot_trip_cost,
             CASE WHEN t.trip_brkdwn_id is not null THEN TRUE ELSE FALSE END AS is_breakdown_child_trip,
             t.trip_brkdwn_id,
-			brk.breakdown_child_trip_ids,
-			(brk.breakdown_child_trip_ids IS NOT NULL) AS has_breakdown_child_trip,
+            brk.breakdown_child_trip_ids,
+            (brk.breakdown_child_trip_ids IS NOT NULL) AS has_breakdown_child_trip,
             ---Calculate percentage from the CTE
             COALESCE((tp.completed_stops::NUMERIC / NULLIF(tp.total_planned_stops, 0)::NUMERIC * 100)::INT, 0) AS progress_percentage,
             (
