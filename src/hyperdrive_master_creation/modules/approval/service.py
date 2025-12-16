@@ -466,6 +466,49 @@ class ApprovalService:
 
             print("✅ Marked overlapping stops as NON_OP for trips:", overlapping_ids)
 
+            fully_nonop_sql = text(f"""
+                SELECT trip_id
+                FROM {secrets.SCHEMA}.trip_track
+                WHERE trip_id = ANY(:trip_ids)
+                GROUP BY trip_id
+                HAVING BOOL_AND(is_active = FALSE)
+            """)
+
+            cancelled_trip_rows = self.c.execute(
+                fully_nonop_sql,
+                {"trip_ids": overlapping_ids}
+            ).mappings().all()
+
+            cancelled_trip_ids = [int(r["trip_id"]) for r in cancelled_trip_rows]
+
+            if not cancelled_trip_ids:
+                return
+
+            cancel_trip_sql = text(f"""
+                UPDATE {secrets.SCHEMA}.trip
+                SET trip_status = 'Cancelled',
+                    is_active = FALSE,
+                    updated_at = NOW()
+                WHERE trip_id = ANY(:trip_ids)
+            """)
+
+            self.c.execute(cancel_trip_sql, {"trip_ids": cancelled_trip_ids})
+
+            print("🚫 Cancelled trips:", cancelled_trip_ids)
+
+            reject_approval_sql = text(f"""
+                UPDATE {secrets.SCHEMA}.approval_queue
+                SET status = 'rejected',
+                    remarks = 'Auto-rejected: trip cancelled due to adhoc approval',
+                    updated_at = NOW()
+                WHERE entity_type = 'trip'
+                AND entity_id = ANY(:trip_ids)
+                AND status = 'pending'
+            """)
+
+            self.c.execute(reject_approval_sql, {"trip_ids": cancelled_trip_ids})
+            print("🧹 Auto-rejected pending approvals for trips:", cancelled_trip_ids)
+
         else:
             cancel_sql = text(f"""
                 UPDATE {secrets.SCHEMA}.trip
