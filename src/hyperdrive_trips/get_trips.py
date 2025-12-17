@@ -115,7 +115,7 @@ def handle_get_created_trips(event, token_data=None, _is_global=False, _allowed_
                 cte_wt AS (
                     SELECT
                         trip_id,
-                        SUM(d.lpn_qty * i.net_weight) AS weight
+                        SUM(d.lpn_qty * i.net_weight)/1000 AS weight
                     FROM
                         {WMS_SCHEMA}.dispatch d
                         LEFT JOIN master.item i ON d.item = i.item
@@ -127,7 +127,7 @@ def handle_get_created_trips(event, token_data=None, _is_global=False, _allowed_
                 cte_progress AS (
                     SELECT
                         tt.trip_id,
-                        COUNT(DISTINCT CASE WHEN tt.is_active IS TRUE THEN tt.loc END) AS total_planned_stops,
+                        COUNT(DISTINCT CASE WHEN (tt.is_active IS TRUE AND tt.loc_type='stop') THEN tt.loc END) AS total_planned_stops,
                         COUNT(DISTINCT CASE
                             WHEN (tt.loc_arr_act IS NOT NULL) AND tt.is_active IS TRUE
                             THEN tt.loc
@@ -145,6 +145,7 @@ def handle_get_created_trips(event, token_data=None, _is_global=False, _allowed_
                 t.trip_date,
                 t.trip_start_time,
                 t.trip_status,
+                t.is_adhoc,
                 ru.route_name,
                 ru.source_loc as source_loc_code,
                 sl.loc_name as source_loc_name,
@@ -175,6 +176,7 @@ def handle_get_created_trips(event, token_data=None, _is_global=False, _allowed_
                 t.trip_date,
                 t.trip_start_time,
                 t.trip_status,
+                t.is_adhoc,
                 ru.route_name,
                 ru.source_loc,
                 sl.loc_name,
@@ -456,8 +458,8 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
                 kloc.loc_name AS sink_loc_name,
                 kloc.latitude AS sink_loc_latitude,
                 kloc.longitude AS sink_loc_longitude,
-                est_km,
-                est_time,
+                COALESCE(nonops_rev_km, actual_km) AS est_km,
+                COALESCE(nonops_rev_time, est_time) AS est_time,
                 COALESCE(frequency::json, '[]'::json) AS frequency,
                 rm.toll_cost,
                 rm.effective_from,
@@ -920,13 +922,13 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
         SELECT
             t.trip_id,
             t.route_id,
-            COALESCE(t.rate_id, 300575) as rate_id,
+            t.rate_id,
             t.trip_status,
-            COALESCE(t.vehicle_id, 10526) as vehicle_id,  -- Remove COALESCE before going to Prod
-            COALESCE(supp.sup_name, 'Balaji Transport') as vendor_name,
-            COALESCE(cm.contract_id, 21698) as contract_id,
-            COALESCE(cm.contract_name, 'Test contract1') as contract_name,
-            COALESCE(cm.freight_method, 'MGPKM') as freight_method,
+            t.vehicle_id,  -- Remove COALESCE before going to Prod
+            supp.sup_name as vendor_name,
+            cm.contract_id as contract_id,
+            cm.contract_name as contract_name,
+            cm.freight_method as freight_method,
             ru.source_loc AS source_loc_code,
             sl.loc_name AS source_loc_name,
             sl.latitude AS source_lat,

@@ -20,6 +20,34 @@ formatter = logging.Formatter('%(asctime)s - %(levelname)s - %(message)s')
 handler.setFormatter(formatter)
 logger.addHandler(handler)
 
+def _get_or_fetch_distance(s, from_loc: int, to_loc: int) -> tuple[float, int]:
+    sel = text(f"""
+        SELECT distance_google AS distance_km, duration_google AS duration_min
+        FROM {HYPERDRIVE_SCHEMA}.distance_matrix
+        WHERE from_loc = :from_loc AND to_loc = :to_loc
+        LIMIT 1
+    """)
+    row = s.execute(sel, {"from_loc": from_loc, "to_loc": to_loc}).mappings().first()
+    if row and row.get("distance_km") is not None:
+        return float(row["distance_km"]), int(row["duration_min"] or 0)
+
+def calculate_updated_distance(stops_sorted):
+
+    stops_list = [stop.get("stopCode") for stop in stops_sorted if stop.get("isActive") == True]
+    total_min, total_km = 0, 0
+    for i, loc_id in enumerate(stops_list):
+        if i == 0:
+            distance_km = 0 
+            duration_min = 0
+            continue
+        from_loc = int(stops_list[i - 1])
+        to_loc   = int(stops_list[i])
+
+        with DBSession() as session:
+            distance_km, duration_min = _get_or_fetch_distance(session, from_loc, to_loc)
+        total_km  += distance_km
+        total_min += duration_min
+    return total_km, total_min
 
 @require_scope_or_location([TRIP_WRITE], "update_trip_stop_sequence")
 def update_trip_stop_sequence(event, token_data=None, _is_global=False, _allowed_locations=None):
@@ -793,8 +821,8 @@ def mark_non_ops_route(event, token_data=None, _is_global=False, _allowed_locati
                 'trip_id': trip_id,
                 'stop_code': stop_code,
                 'sequence_order': sequence_order,
-                'reason': reason,
-                'details': details,
+                'reason': reason if not is_active else None,  # Set to None if is_active is True
+                'details': details if not is_active else None,  # Set to None if is_active is True
                 'is_active': is_active,
                 'user_id': user_id
             }
