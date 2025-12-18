@@ -11,7 +11,7 @@ from utils.funcs import *
 from utils.http_response import *
 import io
 import json
-
+from collections import defaultdict
 
 # Setup logger
 logger = logging.getLogger(__name__)
@@ -522,7 +522,12 @@ def generate_manual_ewaybill(payload):
         rms_query = f"""select shipment,bol_no,ship_date,to_loc,from_loc, item,unit_cost,expected_qty from tran.shipment where from_loc = '{loc}' and trip_id = '{trip_id}' and expected_qty <> '0' """
         print("🐍 File: hyperdrive_trips/eway_bill.py | Line: 452 | generate_manual_ewaybill ~ rms_query",rms_query)
         df = pd.read_sql_query(rms_query,con=connection)
-        print("🐍 File: hyperdrive_trips/eway_bill.py | Line: 454 | generate_manual_ewaybill ~ df",df)
+
+        if df.empty:
+            return to_proxy_response(
+                error_response("No shipment data found", 404)
+            )
+
         df.columns = df.columns.str.upper()
         df.rename(columns = {'EXPECTED_QTY':'QTY_EXPECTED'}, inplace = True)    
 
@@ -534,12 +539,16 @@ def generate_manual_ewaybill(payload):
 
         seller_details = f"""select gstin as seller_gstin,gst_region as seller_gst_region,bill_addr as seller_bill_addr ,bill_city as seller_bill_city ,bill_pincode as seller_bill_pincode,loc as FROM_LOC,gst_region_desc,ship_state,taxpayer_type from master.loc where loc = '{seller_loc}' """
         buyer_details = f"""select gstin,gst_region,bill_addr,bill_city,bill_pincode, loc as TO_LOC,gst_region_desc,ship_state,taxpayer_type from master.loc where loc = '{buyer_loc}' """
+        
         seller_df = pd.read_sql_query(seller_details,con=connection)
         buyer_df = pd.read_sql_query(buyer_details,con=connection)
+        
         state_details=f"""select * from fms_prod.state"""
         state_df=pd.read_sql_query(state_details,con=connection)
+        
         seller_df1= pd.merge(seller_df, state_df, left_on="ship_state",right_on="state")
         buyer_df1=pd.merge(buyer_df,state_df,left_on="ship_state",right_on="state")
+        
         seller_state = seller_df1['description'][0].upper()
         buyer_state = buyer_df1['description'][0].upper()
 
@@ -556,7 +565,9 @@ def generate_manual_ewaybill(payload):
 
         df2 = pd.merge(df,seller_df, how='left',on='FROM_LOC')
         df3 = pd.merge(df2,buyer_df, how='left',on='TO_LOC')
+        
         datetime_object = datetime.date(df['SHIP_DATE'][0])
+        
         df3['Typ'] = "INV"
         df3['SupTyp'] = "B2B"
         df3["LglNm"] = "More Retail Private Limited"
@@ -569,6 +580,7 @@ def generate_manual_ewaybill(payload):
 
         item_query = f"""select hsn as HSN , tax_cat as TAX_CAT ,uom as UOM ,item as ITEM, item_desc as DESCRIPTION from master.item where item in {item_str}"""    
         item_df = pd.read_sql_query(item_query,con=connection)
+        
         item_cat_str=str(tuple(str(i) for i in item_df.tax_cat.unique())).replace(',)',')')
         item_hsn_str=str(tuple(str(i) for i in item_df.hsn.unique())).replace(',)',')')
 
@@ -581,6 +593,7 @@ def generate_manual_ewaybill(payload):
 
         tax_df = pd.read_sql_query(tax_item_query,con=connection) # tax_df
         tax_df = tax_df.fillna(0)
+        
         if seller_df['seller_gst_region'][0]  == buyer_df['gst_region'][0] : 
             tax_df[['cgst', 'sgst', 'igst', 'cess', 'vat', 'ad_valorem']] = 0
         if seller_df['seller_gst_region'][0]  != buyer_df['gst_region'][0] : 
@@ -678,13 +691,28 @@ def generate_manual_ewaybill(payload):
                 data["FROM_ADDRESS2"] = data['FROM_ADDRESS2'].replace("&","").replace("$","").replace("#","").replace("à",'a').replace(":","").replace("'","").replace("?","").replace("+","").replace("=","").replace("{","").replace("[","").replace(" "" ","").replace("–","") if 'FROM_ADDRESS2' in resultList[0] else ""
                 data["TO_ADDRESS1"] = data['TO_ADDRESS1'].replace("&","").replace("$","").replace("#","").replace("à",'a').replace(":","").replace("'","").replace("?","").replace("+","").replace("=","").replace("{","").replace("[","").replace(" "" ","").replace("–","") if 'TO_ADDRESS1' in resultList[0] else ""
                 data["TO_ADDRESS2"] = data['TO_ADDRESS2'].replace("&","").replace("$","").replace("#","").replace("à",'a').replace(":","").replace("'","").replace("?","").replace("+","").replace("=","").replace("{","").replace("[","").replace(" "" ","").replace("–","") if 'TO_ADDRESS2' in resultList[0] else ""
+
         if resultList:
-            url = generate_excel(resultList)
-            if url:
-                res = success_response(msg="Updated successfully",result={"url":url,"bolNos": distinct_bol_nos})
-            else:                
+            bol_wise_records = defaultdict(list)
+            for row in resultList:
+                bol_no = str(row.get("DOC_NO") or row.get("tinum"))
+                bol_wise_records[bol_no].append(row)
+
+            files = []
+
+            for bol_no, records in bol_wise_records.items():
+                url = generate_excel(records)
+                if url:
+                    files.append({
+                        "bolNo": bol_no,
+                        "url": url
+                    })
+
+            if files:
+                res = success_response(msg="Updated successfully",result={"files": files})
+            else:
                 res = error_response("E-way bill generation failed.", 500)
         else:
             res = error_response("E-way bill generation failed.", 500)
-        
+
         return to_proxy_response(res)
