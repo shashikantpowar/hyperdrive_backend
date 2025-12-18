@@ -242,7 +242,7 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
             required=["tripId", "documentType"],
             properties={
                 "tripId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
-                "storeId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "fromLoc": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
                 "documentType": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, enum=["deliveryChallan", "ewayBill", "taxInvoice"]),
             }
         )
