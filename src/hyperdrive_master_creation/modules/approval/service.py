@@ -10,8 +10,8 @@ from typing import Any, Dict, Optional, List
 from sqlalchemy.sql import text
 from datetime import date, datetime
 from decimal import Decimal
-from modules.notifications.service import NotificationService
-from modules.notifications.service import ChatDispatcher
+# from modules.notifications.service import NotificationService
+# from modules.notifications.service import ChatDispatcher
 
 def _json_default(o):
     if isinstance(o, (datetime, date)):
@@ -66,41 +66,42 @@ class ApprovalService:
         redirect_url: str | None,
         send_chat: bool = True,
     ):
-        notif_svc = NotificationService(self.c, actor_user_id or self.owner_user_id)
+        pass
+        # notif_svc = NotificationService(self.c, actor_user_id or self.owner_user_id)
 
-        notification_id = notif_svc.create(
-            target_user_id=target_user_id,
-            actor_user_id=actor_user_id,
-            entity_type=entity_type,
-            entity_id=entity_id,
-            action_type=action_type,
-            title=title,
-            message=message,
-            redirect_url=redirect_url,
-            send_chat=send_chat,
-        )
-        print("🐍 File: approval/service.py | Line: 82 | _notify ~ target_user_id",target_user_id)
+        # notification_id = notif_svc.create(
+        #     target_user_id=target_user_id,
+        #     actor_user_id=actor_user_id,
+        #     entity_type=entity_type,
+        #     entity_id=entity_id,
+        #     action_type=action_type,
+        #     title=title,
+        #     message=message,
+        #     redirect_url=redirect_url,
+        #     send_chat=send_chat,
+        # )
+        # print("🐍 File: approval/service.py | Line: 82 | _notify ~ target_user_id",target_user_id)
 
-        if send_chat:
-            dispatcher = ChatDispatcher(secrets.APP_SERVICE_ACCOUNT)
-            print("🐍 File: approval/service.py | Line: 86 | _notify ~ dispatcher",dispatcher)
+        # if send_chat:
+        #     dispatcher = ChatDispatcher(secrets.APP_SERVICE_ACCOUNT)
+        #     print("🐍 File: approval/service.py | Line: 86 | _notify ~ dispatcher",dispatcher)
 
-            row = self.c.execute(
-                text(f"""
-                    SELECT company_email_id
-                    FROM hrms.jedi_master
-                    WHERE employee_id = :uid
-                """),
-                {"uid": str(target_user_id)}
-            ).mappings().first()
+        #     row = self.c.execute(
+        #         text(f"""
+        #             SELECT company_email_id
+        #             FROM hrms.jedi_master
+        #             WHERE employee_id = :uid
+        #         """),
+        #         {"uid": str(target_user_id)}
+        #     ).mappings().first()
 
-            if row and row.get("company_email_id"):
-                dispatcher.send(
-                    self.c,
-                    notification_id=notification_id,
-                    email=row["company_email_id"],
-                    message=message,
-                )
+        #     if row and row.get("company_email_id"):
+        #         dispatcher.send(
+        #             self.c,
+        #             notification_id=notification_id,
+        #             email=row["company_email_id"],
+        #             message=message,
+        #         )
 
 
     def _prune_nones(self, obj):
