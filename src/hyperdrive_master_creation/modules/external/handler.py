@@ -60,6 +60,25 @@ def upload_documents(**kwargs):
             ["Trip E-Way Bill", bol_no],
             owner_id=int(user_id),
         )
+        if payload_res.get("statusCode") == 200:
+            doc_id = payload_res.get("body").get("result").get("doc_id")[0]
+        else:
+            doc_id = None
+        if doc_id:
+            with session_scope() as s:
+                upsert_q = text(f"""
+                    INSERT INTO {secrets.SCHEMA}.eway_bill (bol_no,eway_bill_path,updated_at)
+                    VALUES (:bol_no,:eway_bill_path,CURRENT_TIMESTAMP
+                    )
+                    ON CONFLICT (bol_no)
+                    DO UPDATE SET
+                        eway_bill_path = EXCLUDED.eway_bill_path,
+                        updated_at = CURRENT_TIMESTAMP;
+                """)
+                s.execute(upsert_q,{"bol_no": bol_no,"eway_bill_path": doc_id})
+                s.commit()
+        return success_response("Documents uploaded in docuverse")
+
     except Exception as error:
         return error_response(error=f"Upload documents failed: {str(error)}")
     
