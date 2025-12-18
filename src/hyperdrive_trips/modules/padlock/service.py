@@ -193,7 +193,7 @@ class PadlockProcess():
             update_q = text(f"""
                 UPDATE {HYPERDRIVE_SCHEMA}.trip_track
                 SET loc_arr_act = NOW(),loc_dep_act = NOW(),pl_open = :s,updated_by = :u,updated_at = NOW()
-                WHERE trip_id = :t AND is_active = TRUE 
+                WHERE trip_id = :t AND is_active = TRUE , status = 'Completed'
                 AND loc = :l AND track_id = :tid
                 RETURNING trip_id as tripId,{trip.get("padlock_id")} as padlockId,pl_open as plOpen, loc_arr_act::varchar as locArrAct,loc_dep_act::varchar as locDepAct,updated_at::varchar as updatedAt;
             """)            
