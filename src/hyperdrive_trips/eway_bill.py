@@ -519,7 +519,7 @@ def generate_manual_ewaybill(payload):
     trip_id = payload.get('trip_id')
 
     with postgres_c.begin() as connection:
-        rms_query = f"""select shipment,bol_no,ship_date,to_loc,from_loc, item,unit_cost,expected_qty from tran.shipment where from_loc = '{loc}' and trip_id = '{trip_id}' and expected_qty <> '0' """
+        rms_query = f"""select shipment,bol_no,ship_date,to_loc,from_loc, item,unit_cost,expected_qty from tran_dev.shipment where from_loc = '{loc}' and trip_id = '{trip_id}' and expected_qty <> '0' """
         print("🐍 File: hyperdrive_trips/eway_bill.py | Line: 452 | generate_manual_ewaybill ~ rms_query",rms_query)
         df = pd.read_sql_query(rms_query,con=connection)
 
