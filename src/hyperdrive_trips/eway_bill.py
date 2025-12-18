@@ -516,7 +516,7 @@ def generate_excel(json_data):
 
 def generate_manual_ewaybill(payload):
     loc = payload.get('loc')
-    trip_id = payload.get('tripId')
+    trip_id = payload.get('trip_id')
 
     with postgres_c.begin() as connection:
         rms_query = f"""select shipment,bol_no,ship_date,to_loc,from_loc, item,unit_cost,expected_qty from tran.shipment where from_loc = '{loc}' and trip_id = '{trip_id}' and expected_qty <> '0' """

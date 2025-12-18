@@ -196,8 +196,11 @@ class TripsApi(Construct):
             trips_lambda_integration,
             request_validator=request_validator,
             request_parameters={
-                "method.request.querystring.bolNo": True,
-                "method.request.querystring.docType": True
+                "method.request.querystring.bolNo": False,
+                "method.request.querystring.docType": True,
+                "method.request.querystring.mode": True,
+                "method.request.querystring.loc": True,
+                "method.request.querystring.tripId": True
             },
             method_responses=method_response
         )
