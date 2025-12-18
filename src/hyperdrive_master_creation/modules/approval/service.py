@@ -10,7 +10,8 @@ from typing import Any, Dict, Optional, List
 from sqlalchemy.sql import text
 from datetime import date, datetime
 from decimal import Decimal
-
+from modules.notifications.service import NotificationService
+from modules.notifications.service import ChatDispatcher
 
 def _json_default(o):
     if isinstance(o, (datetime, date)):
@@ -51,6 +52,56 @@ class ApprovalService:
     def __init__(self, conn, owner_user_id: int):
         self.c = conn
         self.owner_user_id = owner_user_id
+
+    def _notify(
+        self,
+        *,
+        target_user_id: int,
+        actor_user_id: int | None,
+        entity_type: str,
+        entity_id: int,
+        action_type: str,
+        title: str,
+        message: str,
+        redirect_url: str | None,
+        send_chat: bool = True,
+    ):
+        notif_svc = NotificationService(self.c, actor_user_id or self.owner_user_id)
+
+        notification_id = notif_svc.create(
+            target_user_id=target_user_id,
+            actor_user_id=actor_user_id,
+            entity_type=entity_type,
+            entity_id=entity_id,
+            action_type=action_type,
+            title=title,
+            message=message,
+            redirect_url=redirect_url,
+            send_chat=send_chat,
+        )
+        print("🐍 File: approval/service.py | Line: 82 | _notify ~ target_user_id",target_user_id)
+
+        if send_chat:
+            dispatcher = ChatDispatcher(secrets.APP_SERVICE_ACCOUNT)
+            print("🐍 File: approval/service.py | Line: 86 | _notify ~ dispatcher",dispatcher)
+
+            row = self.c.execute(
+                text(f"""
+                    SELECT company_email_id
+                    FROM hrms.jedi_master
+                    WHERE employee_id = :uid
+                """),
+                {"uid": str(target_user_id)}
+            ).mappings().first()
+
+            if row and row.get("company_email_id"):
+                dispatcher.send(
+                    self.c,
+                    notification_id=notification_id,
+                    email=row["company_email_id"],
+                    message=message,
+                )
+
 
     def _prune_nones(self, obj):
         if isinstance(obj, dict):
@@ -199,6 +250,30 @@ class ApprovalService:
         name_map = self._fetch_loc_names([int(x) for x in loc_ids])
         return [self._normalize_stop(s, name_map) for s in stops if isinstance(s, dict)]
     
+    def fetch_name(self, entity, entity_id):
+
+
+        provider_table_map = {
+            "contract": {"table": "contract_mast",  "col":"contract_name", "id":"contract_id" },
+            "fleet": {"table": "fleet_mast", "col":"vehicle_num","id":"fleet_id" },
+            "rate": {"table": "rate_mast", "col":"name","id":"rate_id" },
+            "route": {"table": "route_mast", "col": "route_name","id":"route_id" },
+        }
+
+        provider_info = provider_table_map[entity]
+        table_name = provider_info["table"]
+        name_col = provider_info["col"]
+        id_col = provider_info["id"]
+
+        q = text(f"""
+            SELECT {name_col}
+            FROM {secrets.SCHEMA}.{table_name}
+            WHERE {id_col} = :eid
+        """)
+        res = self.c.execute(q, {"eid": entity_id}).mappings().first()
+        print("🐍 File: approval/service.py | Line: 274 | fetch_name ~ res",res)
+        return res.get(name_col)
+
     def raise_approval(
         self,
         entity_type: str,
@@ -212,6 +287,7 @@ class ApprovalService:
         act = (action_type or "").strip().lower()
 
         payload_json = _normalize_for_json(payload_json or {})
+        print("🐍 File: approval/service.py | Line: 266 | raise_approval ~ payload_json",payload_json)
         diff_json    = _normalize_for_json(diff_json or {})
 
         existing_pending_q = text(f"""
@@ -318,6 +394,32 @@ class ApprovalService:
         })
         self.c.commit()
         print(f"✅ Raised new approval for {et} {entity_id}, group {group_id}")
+        approver_id_lst = [421523,381260,433129]
+        if approver_id_lst:
+            name = self.fetch_name(et, entity_id)
+            print("🐍 File: approval/service.py | Line: 372 | raise_approval ~ approver_id",approver_id_lst)
+            title = f"{et.title()} Approval Requested"
+            message = f"{et.title()} {name} requires your approval"
+            et_map = {"contract": "contracts","fleet": "vehicles","rate": "rates","route": "routes","adhoc": "adhoc","ended-trips": "ended-trips"}
+            redirect_url = f"https://fleet.dev.more.in/approvals/{et_map.get(et)}"
+            final_message  =f"{message}\n" + f"Link: {redirect_url}"
+            print("🐍 File: approval/service.py | Line: 375 | raise_approval ~ message",message)
+
+            
+            print("🐍 File: approval/service.py | Line: 377 | raise_approval ~ redirect_url",redirect_url)
+            for approver in approver_id_lst:
+                self._notify(
+                    target_user_id=approver,
+                    actor_user_id=self.owner_user_id,
+                    entity_type=et,
+                    entity_id=entity_id,
+                    action_type="raised",
+                    title=title,
+                    message=final_message,
+                    redirect_url=redirect_url,
+                    send_chat=True,
+                )
+
         return group_id
     
     def prune_none_changes(diff: dict) -> dict:
@@ -638,6 +740,17 @@ class ApprovalService:
                     )
 
                 self.c.commit()
+                self._notify(
+                    target_user_id=row["requester_id"],
+                    actor_user_id=approver_id,
+                    entity_type=entity_type,
+                    entity_id=row["entity_id"],
+                    action_type="approved",
+                    title=f"{entity_type.title()} Approved",
+                    message=f"{entity_type.title()} {row['entity_id']} has been approved",
+                    redirect_url=f"/approvals/{entity_type}/{row['entity_id']}",
+                    send_chat=True,
+                )                
                 return {
                     "status": "approved",
                     "approvalId": approval_id,
@@ -683,6 +796,17 @@ class ApprovalService:
                 )
 
             self.c.commit()
+            self._notify(
+                target_user_id=row["requester_id"],
+                actor_user_id=approver_id,
+                entity_type=entity_type,
+                entity_id=row["entity_id"],
+                action_type="rejected",
+                title=f"{entity_type.title()} Rejected",
+                message=f"{entity_type.title()} {row['entity_id']} was rejected",
+                redirect_url=f"/approvals/{entity_type}/{row['entity_id']}",
+                send_chat=True,
+            )            
             return {
                 "status": "rejected",
                 "approvalId": approval_id,
