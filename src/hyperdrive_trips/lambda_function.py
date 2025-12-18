@@ -234,8 +234,9 @@ def main(event, context=None):
             elif params.get("docType") == "challan":
                 return delivery_challan.generate_challan(event, token_data=token_data)
             elif params.get("docType") == "ewaybill":
-                if params.get("mode", "self") == "manual":
-                    return eway_bill.generate_manual_ewaybill(event)
+                if params.get("mode") == "manual":
+                    manual_payload = {"loc": query_params.get("loc"), "trip_id": query_params.get("tripId")}
+                    return eway_bill.generate_manual_ewaybill(manual_payload)                                    
                 else:
                     return eway_bill.generate_ewaybill(event, token_data=token_data)
 
@@ -311,7 +312,11 @@ def main(event, context=None):
         if raw_path == '/v1/trips/docGeneration/bulk':
             payload = get_payload(event)
             req_type = payload.get("documentType")
+            mode = payload.get("mode")
             if req_type == "ewayBill":
+                if mode == "manual":
+                    manual_payload = {"loc": payload.get("fromLoc"), "trip_id": payload.get("trip_id")}
+                    return eway_bill.generate_manual_ewaybill(manual_payload)                
                 return eway_bill.generate_bulk_ewaybills(event, token_data=token_data)
             elif req_type == "taxInvoice":
                 return tax_invoice.generate_bulk_tax_invoices(event, token_data=token_data)

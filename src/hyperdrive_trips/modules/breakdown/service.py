@@ -206,10 +206,9 @@ class BreakdownProcess():
             SET trip_status = 'Breakdown',
             updated_by = :u, updated_at = NOW()            
             WHERE trip_id = :t AND is_active = TRUE
-            RETURNING trip_id, trip_status updated_at::varchar;
         """)
 
-        self.session.execute(update_q, {"t": trip_id, "u":self.user_id})
+        self.session.execute(update_q, {"t": trip_id, "u":self.user_id})        
     
     def fetch_gps_location(self, fleet):
         lat, lng = 0.00, 0.00

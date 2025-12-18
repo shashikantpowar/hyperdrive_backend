@@ -73,5 +73,9 @@ class Settings():
     # DOCUVERSE_API_KEY = credentials["DOCUVERSE_API_KEY"]
     DOCUVERSE_API_KEY ="qs-RrWH5tJsmOw_X3a69I2nRTqQaBDceMR2YjiV8SVrm1md7d9MZUX7Bnenm0iMgRNgQRojp4X5FMa3XVTkNWzL-5Zw9Lgzyruq70W_UDIKY96k"
     SSO_PUBLIC_KEY_URI = credentials["SSO_PUBLIC_KEY_URI"]
+    APP_SERVICE_ACCOUNT = credentials["APP_SERVICE_ACCOUNT"]
+    ADMIN_EMAIL = "ganesh.raut@moreretail.in"
+    CHAT_SCOPE = ["https://www.googleapis.com/auth/chat.bot"]
+    DIR_SCOPE  = ["https://www.googleapis.com/auth/admin.directory.user.readonly"]
 
 secrets = Settings()
