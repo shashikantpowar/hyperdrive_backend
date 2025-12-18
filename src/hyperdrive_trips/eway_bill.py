@@ -511,16 +511,12 @@ def generate_excel(json_data):
     # return stream 
 
 
-def generate_manual_ewaybill(event):
-    print("🐍 File: hyperdrive_trips/eway_bill.py | Line: 445 | undefined ~ event",event.get('params'))
-
-    query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
-    print("🐍 File: hyperdrive_trips/eway_bill.py | Line: 448 | generate_manual_ewaybill ~ query_params",query_params)
-    bol_no = query_params.get('bolNo')
-    print("🐍 File: hyperdrive_trips/eway_bill.py | Line: 449 | generate_manual_ewaybill ~ bol_no",bol_no)
+def generate_manual_ewaybill(payload):
+    loc = payload.get('loc')
+    trip_id = payload.get('tripId')
 
     with postgres_c.begin() as connection:
-        rms_query = f"""select shipment,bol_no,ship_date,to_loc,from_loc, item,unit_cost,expected_qty from tran.shipment where bol_no = '{bol_no}' and expected_qty <> '0'"""
+        rms_query = f"""select shipment,bol_no,ship_date,to_loc,from_loc, item,unit_cost,expected_qty from tran.shipment where from_loc = '{loc}' and trip_id = '{trip_id}' and expected_qty <> '0' """
         print("🐍 File: hyperdrive_trips/eway_bill.py | Line: 452 | generate_manual_ewaybill ~ rms_query",rms_query)
         df = pd.read_sql_query(rms_query,con=connection)
         print("🐍 File: hyperdrive_trips/eway_bill.py | Line: 454 | generate_manual_ewaybill ~ df",df)
@@ -568,7 +564,7 @@ def generate_manual_ewaybill(event):
 
         item_str = str(tuple(str(i) for i in df3.ITEM.unique())).replace(',)',')')
 
-        item_query = f"""select hsn as HSN , tax_cat as TAX_CAT ,uom as UOM ,item as ITEM from master.item where item in {item_str}"""    
+        item_query = f"""select hsn as HSN , tax_cat as TAX_CAT ,uom as UOM ,item as ITEM, item_desc as DESCRIPTION from master.item where item in {item_str}"""    
         item_df = pd.read_sql_query(item_query,con=connection)
         item_cat_str=str(tuple(str(i) for i in item_df.tax_cat.unique())).replace(',)',')')
         item_hsn_str=str(tuple(str(i) for i in item_df.hsn.unique())).replace(',)',')')
@@ -613,7 +609,7 @@ def generate_manual_ewaybill(event):
         final_df.loc[final_df['UOM'] == "KG", "UOM"] = "KILOGRAMS"
         final_df.loc[final_df['UOM'] == "EA", "UOM"] = "NUMBERS"
         #final_df.to_csv('befor_1710.csv',index=False)
-        final_df = final_df.groupby(['HSN_CODE','BOL_NO','SHIP_DATE','SELLER_LGLNM','SELLER_GSTIN','SELLER_BILL_ADDR','SELLER_BILL_CITY','SELLER_BILL_PINCODE','BUYER_LGLNM','GSTIN','BILL_ADDR','BILL_CITY','BILL_PINCODE','TYP','SUPTYP','BUYER_POS','UOM','TAX_RATE','CESS','GST_RATE']).agg({'QTY_EXPECTED':'sum','TOTAL_AMNT':'sum','UNIT_COST':'sum','CESS_AMNT':'sum','SGST_AMNT':'sum','CGST_AMNT':'sum','IGST_AMNT':'sum','ADVLRM_AMOUNT':'sum'}).reset_index()
+        final_df = final_df.groupby(['HSN_CODE','ITEM', 'DESCRIPTION', 'BOL_NO','SHIP_DATE','SELLER_LGLNM','SELLER_GSTIN','SELLER_BILL_ADDR','SELLER_BILL_CITY','SELLER_BILL_PINCODE','BUYER_LGLNM','GSTIN','BILL_ADDR','BILL_CITY','BILL_PINCODE','TYP','SUPTYP','BUYER_POS','UOM','TAX_RATE','CESS','GST_RATE']).agg({'QTY_EXPECTED':'sum','TOTAL_AMNT':'sum','UNIT_COST':'sum','CESS_AMNT':'sum','SGST_AMNT':'sum','CGST_AMNT':'sum','IGST_AMNT':'sum','ADVLRM_AMOUNT':'sum'}).reset_index()
 
         final_df['AssessibleValue'] = final_df['TOTAL_AMNT']
     
@@ -623,17 +619,17 @@ def generate_manual_ewaybill(event):
         final_df['TOTAL_ASSESSABLE_VALUE'] =  final_df['TOTAL_AMNT'].sum()
         final_df['TOTAL_CESS_VALUE'] =  final_df['CESS_AMNT'].sum()
         final_df['StateCesAmt'] = 0
-        final_item_df= final_df[['HSN_CODE','QTY_EXPECTED','UOM','UNIT_PRICE','TOTAL_AMNT','AssessibleValue','TAX_RATE','CESS','CESS_AMNT','ADVLRM_AMOUNT','StateCesAmt','TOTAL_ITEM_VALUE','SGST_AMNT','IGST_AMNT','CGST_AMNT']]
+        final_item_df= final_df[['HSN_CODE','ITEM','DESCRIPTION','QTY_EXPECTED','UOM','UNIT_PRICE','TOTAL_AMNT','AssessibleValue','TAX_RATE','CESS','CESS_AMNT','ADVLRM_AMOUNT','StateCesAmt','TOTAL_ITEM_VALUE','SGST_AMNT','IGST_AMNT','CGST_AMNT']]
 
         final_item_df.rename(columns = {'QTY_EXPECTED':'QTY',
         'UOM':'UNITS','UNIT_PRICE':'UnitPrice','AssessibleValue':'ASSESSABLE_VALUE','CesRt':'CESS','CESS_AMNT':'CESS_AMOUNT','SGST_AMNT':'SGST_AMOUNT',
-        'CGST_AMNT':'CGST_AMOUNT','IGST_AMNT':'IGST_AMOUNT'}, inplace = True)
+        'CGST_AMNT':'CGST_AMOUNT','IGST_AMNT':'IGST_AMOUNT','ITEM': 'PRODUCT', 'DESCRIPTION':'DESCRIPTION'}, inplace = True)
 
         final_item_df["tmode"] = "Road"
         final_item_df["tdistance"] = 0
         final_item_df["ttin"] = ''
         # final_item_df["tname"] = tName
-        final_item_df["tinum"] = bol_no
+        final_item_df["tinum"] = final_df["BOL_NO"]
         final_item_df["tdate"] = datetime.now().strftime("%d/%m/%Y")
         final_item_df["product_name"] = "Test"
         final_item_df["desc"] = "desc"
@@ -642,7 +638,7 @@ def generate_manual_ewaybill(event):
         final_item_df["SUPPLY_TYPE"] = "Outward"
         final_item_df["SUB_TYPE"] = subtype
         final_item_df["DOC_TYPE"] = doc_type
-        final_item_df["DOC_NO"] = bol_no
+        final_item_df["DOC_NO"] = final_df["BOL_NO"]
         final_item_df["DOC_DATE"] = datetime_object.strftime('%d/%m/%Y')
         final_item_df["TRANSACTION_TYPE"]="Regular"
         final_item_df["TOTAL_INVOICE_VALUE"] =  round(final_df['FINAL_INVOICE_VALUE'][0], 2)
@@ -667,12 +663,14 @@ def generate_manual_ewaybill(event):
         final_item_df["IRN"]="Not Applicable"
         final_item_df["EWAY_BILL_GENERATION_SOURCE"]="NIC Portal"
         final_item_df=final_item_df.round(2)
+        print("🐍 File: hyperdrive_trips/eway_bill.py | Line: 669 | generate_manual_ewaybill ~ final_item_df",final_item_df)
         ItemList = final_item_df.to_dict('records')
         resultList = ItemList
+        distinct_bol_nos = (final_df["BOL_NO"].dropna().astype(str).unique().tolist())
         if len(resultList):
             for data in resultList:
-                data['PRODUCT']="null"
-                data['DESCRIPTION']="null"
+                # data['PRODUCT'] = str(data.get('ITEM', '')).strip()
+                data['DESCRIPTION'] = str(data.get('DESCRIPTION', '')).strip()
                 data["FROM_ADDRESS1"] = data['FROM_ADDRESS1'].replace("&","").replace("$","").replace("#","").replace("à",'a').replace(":","").replace("'","").replace("?","").replace("+","").replace("=","").replace("{","").replace("[","").replace(" "" ","").replace("–","") if 'FROM_ADDRESS1' in resultList[0] else ""
                 data["FROM_ADDRESS2"] = data['FROM_ADDRESS2'].replace("&","").replace("$","").replace("#","").replace("à",'a').replace(":","").replace("'","").replace("?","").replace("+","").replace("=","").replace("{","").replace("[","").replace(" "" ","").replace("–","") if 'FROM_ADDRESS2' in resultList[0] else ""
                 data["TO_ADDRESS1"] = data['TO_ADDRESS1'].replace("&","").replace("$","").replace("#","").replace("à",'a').replace(":","").replace("'","").replace("?","").replace("+","").replace("=","").replace("{","").replace("[","").replace(" "" ","").replace("–","") if 'TO_ADDRESS1' in resultList[0] else ""
@@ -680,7 +678,7 @@ def generate_manual_ewaybill(event):
         if resultList:
             url = generate_excel(resultList)
             if url:
-                res = success_response(msg="Updated successfully",result={"url":url})
+                res = success_response(msg="Updated successfully",result={"url":url,"bolNos": distinct_bol_nos})
             else:                
                 res = error_response("E-way bill generation failed.", 500)
         else:
