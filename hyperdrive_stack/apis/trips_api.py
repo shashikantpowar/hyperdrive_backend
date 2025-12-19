@@ -380,6 +380,17 @@ class TripsApi(Construct):
             method_responses=method_response
         )
 
+        doc_gen_webhook_resource = webhook_resource.add_resource("docGenStatus")
+        webhook_model = models["doc_gen_status_webhook_model"]
+        doc_gen_webhook_resource.add_method(
+            "POST",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            api_key_required=True,
+            request_models={"application/json": webhook_model},
+            method_responses=method_response
+        )
+
         loc_in_trip_validation_resource = trips_resource.add_resource("locInTripValidation")
         loc_in_trip_validation_resource.add_method(
             "GET",

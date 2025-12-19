@@ -329,6 +329,11 @@ def main(event, context=None):
             payload = get_payload(event)
             validate(event=payload, schema=schemas.TRIP_STATUS_WEBHOOK)
             return webhook_handler.handle_trip_status_webhook(event, token_data=token_data)
+        
+        if raw_path == '/v1/trips/webhook/docGenStatus':
+            payload = get_payload(event)
+            validate(event=payload, schema=schemas.DOC_GEN_STATUS_WEBHOOK)
+            return webhook_handler.handle_doc_gen_status_webhook(event, token_data=token_data)
 
         if raw_path == '/v1/trips/assignPadlock':
             body = event.get("body")

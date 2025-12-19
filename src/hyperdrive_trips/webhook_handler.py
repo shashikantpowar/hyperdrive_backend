@@ -159,3 +159,70 @@ def validate_locs_in_trip(event, token_data=None, _allowed_locations=None):
     except Exception as e:
         logger.error(f"Error validating locations in trip: {str(e)}", exc_info=True)
         return error_response("Failed", 500, str(e))
+    
+def handle_doc_gen_status_webhook(event, token_data=None):
+    try:
+        payload = get_payload(event)
+        
+        # Get required fields
+        trip_id = payload.get("tripId")
+        document_type = payload.get("documentType")
+        bol_no = payload.get("bolNo")
+        
+        # Define what fields to update for each document type
+        update_fields = {
+            "ewayBill": {
+                "eway_bill_no": payload.get("ewayBillNo"),
+                "eway_bill_path": payload.get("ewayBillPath"),
+                "eway_bill_status": payload.get("ewayBillStatus")
+            },
+            "deliveryChallan": {
+                "delivery_challan_path": payload.get("deliveryChallanPath"),
+                "dc_status": payload.get("dcStatus")
+            },
+            "taxInvoice": {
+                "tax_invoice_path": payload.get("taxInvoicePath"),
+                "tax_invoice_status": payload.get("taxInvoiceStatus"),
+                "irn_no": payload.get("irnNo")
+            }
+        }
+        
+        # Check if document type is valid
+        if document_type not in update_fields:
+            return error_response(error="Failed", details=f"Invalid document type: {document_type}", status_code=400)
+
+        # Build SQL update statement
+        fields = update_fields[document_type]
+        fields["updated_by"] = "supertax_webhook"
+        
+        set_clause = ", ".join([f"{key} = :{key}" for key in fields.keys()])
+        
+        # Update database
+        with postgres_c.begin() as connection:
+            update_sql = text(f"""
+                UPDATE {HYPERDRIVE_SCHEMA}.trip_documents
+                SET {set_clause}
+                WHERE trip_id = :trip_id AND bol_no = :bol_no
+            """)
+            
+            params = {**fields, "trip_id": trip_id, "bol_no": bol_no}
+            result = connection.execute(update_sql, params)
+            
+            if result.rowcount == 0:
+                return error_response(error="Failed", details=f"Trip ID {trip_id} not found", status_code=404)
+        
+        logger.info(f"Updated trip {trip_id} - {document_type}")
+        
+        return to_proxy_response({
+            "statusCode": 200,
+            "msg": "Success",
+            "result": {
+                "tripId": trip_id,
+                "status": "Updated",
+                "documentType": document_type
+            }
+        })
+        
+    except Exception as e:
+        logger.error(f"Webhook error: {str(e)}", exc_info=True)
+        return error_response(error="Failed", status_code=500, details=str(e))

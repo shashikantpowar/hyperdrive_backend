@@ -1214,7 +1214,7 @@ def doc_gen_status(event, token_data=None, _allowed_locations=None):
                 ).fetchone()
 
                 if not auth_result:
-                    return _error_response("Forbidden: You do not have permission to modify this trip.", 403)
+                    return error_response(error="Failed", details="Forbidden: You do not have permission to modify this trip.", status_code=403)
 
         base_sql = text(f"""
         SELECT
@@ -1257,7 +1257,7 @@ def doc_gen_status(event, token_data=None, _allowed_locations=None):
 
         if doc_status_df.empty:
             logger.warning(f"No trip found for trip_id: {trip_id}")
-            return _error_response("Trip not found", 404, detail=f"No trip found with ID {trip_id}")
+            return error_response(error="Failed", status_code=404, details=f"No trip found with ID {trip_id}")
 
         doc_status_df.columns = [snack_to_camel_case(col) for col in doc_status_df.columns]
         response_data = doc_status_df.to_dict("records")
@@ -1272,7 +1272,7 @@ def doc_gen_status(event, token_data=None, _allowed_locations=None):
 
     except Exception as e:
         logger.error(f"Error retrieving document generation status for trip_id {trip_id}: {str(e)}")
-        return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
+        return error_response(error="Failed", status_code=500, details=f"An unexpected error occurred: {str(e)}")
 
 @require_scope_or_location([TRIP_VIEW], "is_doc_gen_required")
 def is_doc_gen_required(event, token_data=None, _is_global=False, _allowed_locations=None):
