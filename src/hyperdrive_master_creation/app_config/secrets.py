@@ -77,5 +77,8 @@ class Settings():
     ADMIN_EMAIL = "ganesh.raut@moreretail.in"
     CHAT_SCOPE = ["https://www.googleapis.com/auth/chat.bot"]
     DIR_SCOPE  = ["https://www.googleapis.com/auth/admin.directory.user.readonly"]
+    IDIFY_API_ENDPOINT = credentials["IDIFY_API_ENDPOINT"]
+    IDFY_API_KEY = credentials["IDFY_API_KEY"] 
+    IDFY_ACCOUNT_ID = credentials["IDFY_ACCOUNT_ID"]
 
 secrets = Settings()
