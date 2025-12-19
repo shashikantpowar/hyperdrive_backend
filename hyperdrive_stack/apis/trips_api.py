@@ -399,7 +399,8 @@ class TripsApi(Construct):
             api_key_required=True,
             request_parameters={
                 "method.request.querystring.tripId": True,
-                "method.request.querystring.locCodes": True
+                "method.request.querystring.locCodes": True,
+                "method.request.querystring.source": True
             },
             method_responses=method_response
         )

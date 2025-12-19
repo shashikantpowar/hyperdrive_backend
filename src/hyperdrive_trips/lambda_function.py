@@ -359,6 +359,7 @@ def main(event, context=None):
         if raw_path == '/v1/trips/locInTripValidation':
             query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
             loc_codes_str = query_params.get("locCodes")
+            source = query_params.get("source")
             try:
                 loc_codes = json.loads(loc_codes_str)
             except (json.JSONDecodeError, TypeError):
@@ -368,7 +369,10 @@ def main(event, context=None):
                 "locCodes": loc_codes
             }
             validate(event=params, schema=schemas.LOC_IN_TRIP_VALIDATION)
-            return webhook_handler.validate_locs_in_trip(event, token_data=token_data)
+            if source == 'wmsplus':
+                return webhook_handler.validate_locs_in_trip_wms(event, token_data=token_data)
+            elif source == 'simplus':
+                return webhook_handler.validate_locs_in_trip(event, token_data=token_data)
 
 
         if raw_path == '/v1/trips/createBrkdownTrip':

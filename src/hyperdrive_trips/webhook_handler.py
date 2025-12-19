@@ -92,7 +92,6 @@ def handle_trip_status_webhook(event, token_data=None):
         logger.error(f"Error processing trip status webhook: {str(e)}", exc_info=True)
         return error_response("Internal Server Error", 500, str(e))
 
-#@require_scope_for_any_location(VIEW_TRIP)
 def validate_locs_in_trip(event, token_data=None, _allowed_locations=None):
     """
     Validates if specific locations are part of a trip's route.
@@ -133,7 +132,7 @@ def validate_locs_in_trip(event, token_data=None, _allowed_locations=None):
             FROM {HYPERDRIVE_SCHEMA}.trip_track tt
             LEFT JOIN {HYPERDRIVE_SCHEMA}.trip t ON tt.trip_id = t.trip_id
             WHERE tt.trip_id = :trip_id
-            AND t.trip_date = CURRENT_DATE
+            AND t.trip_date = CURRENT_DATE + 1
         """)
 
         with postgres_c.begin() as connection:
@@ -246,3 +245,85 @@ def handle_doc_gen_status_webhook(event, token_data=None):
     except Exception as e:
         logger.error(f"Webhook error: {str(e)}", exc_info=True)
         return error_response(error="Failed", status_code=500, details=str(e))
+    
+def validate_locs_in_trip_wms(event):
+    """
+    Validates if the set of provided locCodes matches exactly the set of locations 
+    assigned to a trip for the current date.
+    Input: tripId (int), locCodes (array of integers).
+    Returns: { "isMatch": boolean }
+    """
+    try:
+        query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
+        
+        # Get tripId from query params
+        try:
+            trip_id = int(query_params.get('tripId'))
+        except (ValueError, TypeError):
+            return error_response("Failed", 400, "tripId must be a valid integer")
+        
+        # Get locCodes
+        loc_codes_input = query_params.get('locCodes', '')
+        loc_codes = []
+
+        # Parse locCodes logic
+        if isinstance(loc_codes_input, list):
+            loc_codes = loc_codes_input
+        else:
+            if not loc_codes_input:
+                return error_response("Failed", 400, "locCodes cannot be empty")
+            try:
+                # Try parsing as JSON first (e.g. "[4065, 171]")
+                loc_codes = json.loads(loc_codes_input)
+                if not isinstance(loc_codes, list):
+                    # Handle case where a single number is passed as json
+                    loc_codes = [loc_codes]
+            except (json.JSONDecodeError, ValueError):
+                # Fall back to comma-separated format (e.g. "4065,171")
+                try:
+                    loc_codes = [int(code.strip()) for code in loc_codes_input.split(',') if code.strip()]
+                except ValueError:
+                    return error_response("Failed", 400, "locCodes must be a comma-separated list of integers")
+        
+        if not loc_codes:
+            return error_response("Failed", 400, "locCodes list cannot be empty")
+
+        # 1. Fetch ALL actual stops for this trip from trip_track
+        # Note: Filtering by CURRENT_DATE as per your original snippet requirement
+        sql = text(f"""
+            SELECT tt.loc 
+            FROM {HYPERDRIVE_SCHEMA}.trip_track tt
+            LEFT JOIN {HYPERDRIVE_SCHEMA}.trip t ON tt.trip_id = t.trip_id
+            WHERE tt.trip_id = :trip_id
+            AND t.trip_date = CURRENT_DATE
+        """)
+
+        with postgres_c.begin() as connection:
+            result = connection.execute(sql, {'trip_id': trip_id}).fetchall()
+            
+            # Create a set of valid locations from DB
+            db_stops_set = {int(row[0]) for row in result}
+
+        # 2. Compare the sets
+        input_stops_set = {int(x) for x in loc_codes}
+        
+        # Check if the sets are exactly equal
+        is_match = (db_stops_set == input_stops_set)
+
+        logger.info(f"Validated locations for trip {trip_id}. Match: {is_match}")
+
+        res = {
+            "statusCode": 200,
+            "msg": "Success",
+            "result": {
+                "tripId": trip_id,
+                "isMatch": is_match,
+                "hyperdriveDbStops": list(db_stops_set),
+                "inputStops": list(input_stops_set)
+            }
+        }
+        return to_proxy_response(res)
+
+    except Exception as e:
+        logger.error(f"Error validating locations in trip: {str(e)}", exc_info=True)
+        return error_response("Failed", 500, str(e))
