@@ -164,12 +164,12 @@ def handle_doc_gen_status_webhook(event, token_data=None):
     try:
         payload = get_payload(event)
         
-        # Get required fields
+        # Get and validate required fields
         trip_id = payload.get("tripId")
         document_type = payload.get("documentType")
         bol_no = payload.get("bolNo")
         
-        # Define what fields to update for each document type
+        # fields to update for each document type
         update_fields = {
             "ewayBill": {
                 "eway_bill_no": payload.get("ewayBillNo"),
@@ -190,10 +190,24 @@ def handle_doc_gen_status_webhook(event, token_data=None):
         
         # Check if document type is valid
         if document_type not in update_fields:
-            return error_response(error="Failed", details=f"Invalid document type: {document_type}", status_code=400)
-
-        # Build SQL update statement
+            return error_response(
+                error="Failed", 
+                details=f"Invalid document type: {document_type}", 
+                status_code=400
+            )
+        
+        # Validate document-specific required fields
         fields = update_fields[document_type]
+        missing_fields = [k for k, v in fields.items() if v is None]
+        
+        if missing_fields:
+            return error_response(
+                error="Failed",
+                status_code=400,
+                details=f"Missing required fields for {document_type}: {', '.join(missing_fields)}"
+            )
+        
+        # Build SQL update statement
         fields["updated_by"] = "supertax_webhook"
         
         set_clause = ", ".join([f"{key} = :{key}" for key in fields.keys()])
@@ -210,7 +224,11 @@ def handle_doc_gen_status_webhook(event, token_data=None):
             result = connection.execute(update_sql, params)
             
             if result.rowcount == 0:
-                return error_response(error="Failed", details=f"Trip ID {trip_id} not found", status_code=404)
+                return error_response(
+                    error="Failed", 
+                    details=f"Trip ID {trip_id} or BOL No {bol_no} not found", 
+                    status_code=404
+                )
         
         logger.info(f"Updated trip {trip_id} - {document_type}")
         
