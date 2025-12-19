@@ -602,9 +602,10 @@ LOC_IN_TRIP_VALIDATION = {
       "type": "array",
       "minItems": 1,
       "items": { "type": "integer" }
-    }
+    },
+    "source": { "type": "string" }
   },
-  "required": ["tripId", "locCodes"]
+  "required": ["tripId", "locCodes", "source"]
 }
 
 DOC_GEN_STATUS_WEBHOOK = {
