@@ -16,6 +16,7 @@ from utils.constants import (
 from modules.auth.authentication import require_scope_or_location
 from modules.contract.handler import query_suppliers
 from utils.helper import get_dc_cities_for_locations
+import time
 
 @require_scope_or_location([VEHICLE_WRITE], module="Vehicle Management")
 def create_fleet(**kwargs):
@@ -325,6 +326,149 @@ def refresh_vehicle_status(**kwargs):
     )
 
 
+def upsert_vehicle_details(rc_number: str, vehicle_data: dict):
+    with session_scope() as s:
+        s.execute(text(f"""
+            INSERT INTO {secrets.SCHEMA}.vehicle_attributes
+                (vehicle_number, vehicle_details)
+            VALUES
+                (:rc, CAST(:data AS jsonb))
+            ON CONFLICT (vehicle_number)
+            DO UPDATE SET
+                vehicle_details = EXCLUDED.vehicle_details,
+                updated_at = NOW()
+        """), {
+            "rc": rc_number,
+            "data": json.dumps(vehicle_data)
+        })
+        s.commit()
+
+
+def normalize_idfy_to_surepass(task: dict) -> dict:
+    src = task["result"]["extraction_output"]
+
+    return {
+        "data": {
+            "rc_number": src.get("registration_number"),
+            "owner_name": src.get("owner_name"),
+            "father_name": src.get("father_name"),
+            "maker_model": src.get("manufacturer_model"),
+            "maker_description": src.get("manufacturer"),
+            "fuel_type": src.get("fuel_type"),
+            "vehicle_category": src.get("vehicle_category"),
+            "vehicle_category_description": src.get("vehicle_class"),
+            "registration_date": src.get("registration_date"),
+            "manufacturing_date_formatted": src.get("m_y_manufacturing"),
+            "insurance_upto": src.get("insurance_validity"),
+            "insurance_company": src.get("insurance_name"),
+            "insurance_policy_number": src.get("insurance_policy_no"),
+            "vehicle_engine_number": src.get("engine_number"),
+            "vehicle_chasi_number": src.get("chassis_number"),
+            "registered_at": src.get("registered_place"),
+            "present_address": src.get("current_address"),
+            "permanent_address": src.get("permanent_address"),
+            "cubic_capacity": src.get("cubic_capacity"),
+            "wheelbase": src.get("wheelbase"),
+            "seat_capacity": src.get("seating_capacity"),
+            "standing_capacity": src.get("standing_capacity"),
+            "sleeper_capacity": src.get("sleeper_capacity"),
+            "norms_type": src.get("norms_type"),
+            "color": src.get("colour"),
+            "rc_status": src.get("status_verification"),
+            "blacklist_status": src.get("blacklist_status"),
+            "financed": src.get("is_financed"),
+            "financer": src.get("financer"),
+            "permit_number": src.get("permit_no"),
+            "permit_type": src.get("permit_type"),
+            "permit_valid_upto": src.get("permit_validity_upto"),
+            "national_permit_number": src.get("npermit_no"),
+            "national_permit_upto": src.get("npermit_upto"),
+            "tax_upto": src.get("mv_tax_upto"),
+            "fit_up_to": src.get("fitness_upto"),
+            "pucc_upto": src.get("puc_valid_upto"),
+            "vehicle_gross_weight": src.get("gross_vehicle_weight"),
+            "unladen_weight": src.get("unladden_weight"),
+            "body_type": src.get("body_type"),
+            "no_cylinders": src.get("number_of_cylinder"),
+            "state": src.get("state"),
+            "latest_by": src.get("status_verfy_date"),
+            "response_metadata": {
+                "masked_engine": False,
+                "masked_chassis": False,
+                "masked_owner_name": src.get("masked_name", False),
+                "source": "idfy"
+            }
+        },
+        "success": True,
+        "status_code": 200,
+        "message": None,
+        "message_code": "success"
+    }
+
+def idfy_poll_rc_result(request_id: str, timeout_sec=12):
+    start = time.time()
+
+    while time.time() - start < timeout_sec:
+        resp = requests.get(
+            f"https://eve.idfy.com/v3/tasks?request_id={request_id}",
+            headers={
+                "api-key": secrets.IDFY_API_KEY,
+                "account-id": secrets.IDFY_ACCOUNT_ID
+            },
+            timeout=10
+        )
+        resp.raise_for_status()
+        data = resp.json()
+        print("🐍 File: fleet/handler.py | Line: 422 | idfy_poll_rc_result ~ data",data)
+
+        if data and data[0]["status"] == "completed":
+            return data[0]
+        time.sleep(1)
+    
+    raise Exception("IDfy RC verification timed out")
+
+
+def idfy_submit_rc_task(rc_number: str) -> str:
+    from uuid import uuid4
+    resp = requests.post(
+        secrets.IDIFY_API_ENDPOINT,
+        headers={
+            "api-key": secrets.IDFY_API_KEY,
+            "account-id": secrets.IDFY_ACCOUNT_ID,
+            "Content-Type": "application/json"
+        },
+        json={
+            "task_id": str(uuid4()),
+            "group_id": str(uuid4()),
+            "data": {"rc_number": rc_number}
+        },
+        timeout=10
+    )
+    resp.raise_for_status()
+    print("🐍 File: fleet/handler.py | Line: 448 | idfy_submit_rc_task ~ resp",resp)
+    return resp.json()["request_id"]
+
+def surepass_verification(rc_number: str) -> dict:
+    resp = requests.post(
+        secrets.SURE_PASS_API,
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": secrets.SURE_PASS_API_KEY
+        },
+        json={"id_number": rc_number, "enrich": True},
+        timeout=15
+    )
+    resp.raise_for_status()
+
+    data = resp.json()
+
+    if not data.get("success"):
+        raise Exception("Invalid Surepass response")
+
+    upsert_vehicle_details(rc_number, data)
+    return data
+
+
 @require_scope_or_location([VEHICLE_WRITE],module="Vehicle Management")
 def verify_vehicle_details(**kwargs):
     """
@@ -392,7 +536,19 @@ def verify_vehicle_details(**kwargs):
             print("⚪ No cached data found — calling Surepass API.")
 
         if refresh:
-            surepass_verification(rc_number=rc_id_number)
+            # surepass_verification(rc_number=rc_id_number)
+            try:
+                vehicle_data = surepass_verification(rc_id_number)
+            except Exception as e:
+                print(f"⚠️ Surepass failed → IDfy fallback: {e}")
+            try:
+                request_id = idfy_submit_rc_task(rc_id_number)
+                idfy_task = idfy_poll_rc_result(request_id)
+                vehicle_data = normalize_idfy_to_surepass(idfy_task)
+                upsert_vehicle_details(rc_id_number, vehicle_data)
+            except Exception as e:
+                print(f"⚠️ Idify failed → {e}")
+
         result = {
             "rcIdNumber": rc_id_number,
             "vehicleDetails": vehicle_data.get("data", {}) if isinstance(vehicle_data, dict) else vehicle_data
