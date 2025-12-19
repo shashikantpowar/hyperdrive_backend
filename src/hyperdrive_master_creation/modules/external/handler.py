@@ -60,53 +60,50 @@ def upload_documents(**kwargs):
             ["Trip E-Way Bill", bol_no],
             owner_id=int(user_id),
         )
-        if payload_res.get("statusCode") == 200:
+
+        if not payload_res or payload_res.get("statusCode") != 200:
+            return error_response(error=f"Upload documents failed.")
+
+        try:
             doc_id = payload_res.get("body").get("result").get("doc_id")[0]
-        else:
+        except Exception as error:
             doc_id = None
-        if doc_id:
+            return error_response(error=f"Invalid Docuverse response structure: {str(error)}")
+
+        if doc_id:    
+            upsert_q = text(f"""
+                INSERT INTO {secrets.SCHEMA}.eway_bill (bol_no,eway_bill_path,updated_at)
+                VALUES (:bol_no,:eway_bill_path,CURRENT_TIMESTAMP
+                )
+                ON CONFLICT (bol_no)
+                DO UPDATE SET
+                    eway_bill_path = EXCLUDED.eway_bill_path,
+                    updated_at = CURRENT_TIMESTAMP;
+            """)
+        # upd_q = text(f"""
+        #     UPDATE {secrets.SCHEMA}.trip_documents
+        #     SET eway_bill_path = :d,
+        #         updated_at = NOW()
+        #     WHERE bol_no = :b and trip_id = :t
+        # """)
+
+        try:
             with session_scope() as s:
-                upsert_q = text(f"""
-                    INSERT INTO {secrets.SCHEMA}.eway_bill (bol_no,eway_bill_path,updated_at)
-                    VALUES (:bol_no,:eway_bill_path,CURRENT_TIMESTAMP
-                    )
-                    ON CONFLICT (bol_no)
-                    DO UPDATE SET
-                        eway_bill_path = EXCLUDED.eway_bill_path,
-                        updated_at = CURRENT_TIMESTAMP;
-                """)
                 s.execute(upsert_q,{"bol_no": bol_no,"eway_bill_path": doc_id})
                 s.commit()
-        return success_response("Documents uploaded in docuverse")
+                # result = s.execute(upd_q, {"b": bol_no, "d": doc_id, "t": trip_id})
+                # if result.rowcount == 0:
+                #     return error_response(error=f"No trip_documents record found for bol_no {bol_no}")
+        except Exception as error:
+            return error_response(error=f"DB update failed: {str(error)}")
+        
+        result = {"bolNo": bol_no,"documentLink": f"{secrets.DOCUVERSE_DASHBOARD_URL}&docId={doc_id}", "status": "success"}
+
+        return success_response(msg="Document uploaded successfully",result=result)
+        # return success_response("Documents uploaded in docuverse")
 
     except Exception as error:
         return error_response(error=f"Upload documents failed: {str(error)}")
     
-    if not payload_res or payload_res.get("statusCode") != 200:
-        return error_response(error=f"Upload documents failed.")
-
-    try:
-        doc_id = payload_res["body"]["result"]["doc_id"][0]
-    except Exception as error:
-        return error_response(error=f"Invalid Docuverse response structure: {str(error)}")
-
-
-    upd_q = text(f"""
-        UPDATE {secrets.SCHEMA}.trip_documents
-        SET eway_bill_path = :d,
-            updated_at = NOW()
-        WHERE bol_no = :b and trip_id = :t
-    """)
-
-    try:
-        with session_scope() as s:
-            result = s.execute(upd_q, {"b": bol_no, "d": doc_id, "t": trip_id})
-            if result.rowcount == 0:
-                return error_response(error=f"No trip_documents record found for bol_no {bol_no}")
-    except Exception as error:
-        return error_response(error=f"DB update failed: {str(error)}")
-
-    return success_response(msg="Document uploaded successfully",result={"bol_no": bol_no,"doc_id": doc_id})
-
 
 
