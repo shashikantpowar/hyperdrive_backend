@@ -617,9 +617,6 @@ DOC_GEN_STATUS_WEBHOOK = {
     "bolNo": {
       "type": "number"
     },
-    "docType": {
-      "type": "string"
-    },
     "documentType": {
       "type": "string"
     },
