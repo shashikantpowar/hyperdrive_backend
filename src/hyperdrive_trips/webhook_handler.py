@@ -174,7 +174,8 @@ def handle_doc_gen_status_webhook(event, token_data=None):
             "ewayBill": {
                 "eway_bill_no": payload.get("ewayBillNo"),
                 "eway_bill_path": payload.get("ewayBillPath"),
-                "eway_bill_status": payload.get("ewayBillStatus")
+                "eway_bill_status": payload.get("ewayBillStatus"),
+                "eway_bill_date": payload.get("ewayBillDate")
             },
             "deliveryChallan": {
                 "delivery_challan_path": payload.get("deliveryChallanPath"),
@@ -218,6 +219,7 @@ def handle_doc_gen_status_webhook(event, token_data=None):
             "msg": "Success",
             "result": {
                 "tripId": trip_id,
+                "bolNo": bol_no,
                 "status": "Updated",
                 "documentType": document_type
             }

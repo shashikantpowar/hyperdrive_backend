@@ -629,6 +629,9 @@ DOC_GEN_STATUS_WEBHOOK = {
     "ewayBillPath": {
       "type": "string"
     },
+    "ewayBillDate": {
+      "type": "string"
+    },
     "deliveryChallanPath": {
       "type": "string"
     },
