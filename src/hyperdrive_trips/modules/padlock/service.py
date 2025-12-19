@@ -87,7 +87,7 @@ class PadlockProcess():
     def _get_store_latlng(self, store_id):
         q = text(f"""
             SELECT latitude, longitude
-            FROM master_dev.loc
+            FROM master.loc
             WHERE loc = :l
         """)
         row = self.session.execute(q, {"l": store_id}).mappings().fetchone()
