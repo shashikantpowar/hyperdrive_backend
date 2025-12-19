@@ -615,7 +615,7 @@ DOC_GEN_STATUS_WEBHOOK = {
       "type": "number"
     },
     "bolNo": {
-      "type": "number"
+      "type": "string"
     },
     "documentType": {
       "type": "string"
@@ -624,7 +624,7 @@ DOC_GEN_STATUS_WEBHOOK = {
       "type": "string"
     },
     "ewayBillNo": {
-      "type": "number"
+      "type": "string"
     },
     "ewayBillPath": {
       "type": "string"
