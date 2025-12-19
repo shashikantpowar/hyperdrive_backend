@@ -22,7 +22,7 @@ ALL_ENTITY_SCOPES = [
     VEHICLE_APPROVE, VEHICLE_VIEW, VEHICLE_WRITE, 
 ]
 
-def query_suppliers(session, *, vendor_id=None, limit=10, offset=0, search=""):
+def query_suppliers(session, *, vendor_id=None, limit=100, offset=0, search=""):
     """
     Pure data function — no HTTP formatting.
     Returns (rows, total) for suppliers that are FMS vendors.
@@ -43,7 +43,7 @@ def query_suppliers(session, *, vendor_id=None, limit=10, offset=0, search=""):
         SELECT supplier, sup_name
         FROM {secrets.MASTER_SCHEMA}.supplier
         WHERE {where_sql}
-        ORDER BY supplier
+        ORDER BY sup_name
         LIMIT :limit OFFSET :offset
     """)
 
@@ -61,7 +61,7 @@ def query_suppliers(session, *, vendor_id=None, limit=10, offset=0, search=""):
 def supplier_list(**kwargs):
     params = (kwargs.get("params") or {})
     vendor_id = params.get("vendor_id")
-    limit = params.get("pageSize", 10)
+    limit = params.get("pageSize", 100)
     offset = params.get("page", 0)
     search = params.get("search", "")
 

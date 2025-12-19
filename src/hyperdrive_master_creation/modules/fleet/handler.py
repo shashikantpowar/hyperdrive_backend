@@ -474,14 +474,14 @@ def verify_gps_device_status(**kwargs):
         provider_info = provider_table_map[gps_provider]
         table_name = provider_info["table"]
         datetime_col = provider_info["datetime_col"]
-        vehicle_num = provider_info["vehicle_num"]
+        vehicle_num_key = provider_info["vehicle_num"]
 
         try:
             with session_scope() as s:
                 q = text(f"""
                     SELECT {datetime_col} 
                     FROM {secrets.FMS_SCHEMA}.{table_name}
-                    WHERE {vehicle_num} = :vehicle_num
+                    WHERE {vehicle_num_key} = :vehicle_num
                     ORDER BY {datetime_col} DESC
                     LIMIT 1
                 """)
