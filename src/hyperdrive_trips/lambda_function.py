@@ -366,13 +366,14 @@ def main(event, context=None):
                 loc_codes = []
             params = {
                 "tripId": int(query_params.get("tripId")),
-                "locCodes": loc_codes
+                "locCodes": loc_codes,
+                "source": source
             }
             validate(event=params, schema=schemas.LOC_IN_TRIP_VALIDATION)
             if source == 'wmsplus':
-                return webhook_handler.validate_locs_in_trip_wms(event, token_data=token_data)
+                return webhook_handler.validate_locs_in_trip_wms(event)
             elif source == 'simplus':
-                return webhook_handler.validate_locs_in_trip(event, token_data=token_data)
+                return webhook_handler.validate_locs_in_trip(event)
 
 
         if raw_path == '/v1/trips/createBrkdownTrip':
