@@ -157,7 +157,7 @@ def handle_get_created_trips(event, token_data=None, _is_global=False, _allowed_
                 -- Calculate non-ops count from trip_track
                 COALESCE(COUNT(DISTINCT CASE WHEN tt.is_active IS FALSE THEN tt.loc END), 0) AS non_ops_count,
                 cw.weight AS dispatch_wt,
-                COALESCE((cp.completed_stops::NUMERIC / NULLIF(cp.total_planned_stops, 0)::NUMERIC * 100)::INT, 0) AS progress_percentage
+                COALESCE((cp.completed_stops::NUMERIC / NULLIF(cp.total_planned_stops+1, 0)::NUMERIC * 100)::INT, 0) AS progress_percentage
             FROM
                 {HYPERDRIVE_SCHEMA}.trip t
             INNER JOIN {HYPERDRIVE_SCHEMA}.route_mast ru ON (t.route_id = ru.route_id)
@@ -906,7 +906,7 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
         WITH trip_progress AS (
             SELECT
                 tt.trip_id,
-                COUNT(DISTINCT CASE WHEN tt.is_active IS TRUE THEN tt.loc END) AS total_planned_stops,
+                COUNT(DISTINCT CASE WHEN (tt.is_active IS TRUE AND tt.loc_type='stop') THEN tt.loc END) AS total_planned_stops,
                 COUNT(DISTINCT CASE
                     WHEN (tt.loc_arr_act IS NOT NULL) AND tt.is_active IS TRUE
                     THEN tt.loc
@@ -947,7 +947,7 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
             brk.breakdown_child_trip_ids,
             (brk.breakdown_child_trip_ids IS NOT NULL) AS has_breakdown_child_trip,
             ---Calculate percentage from the CTE
-            COALESCE((tp.completed_stops::NUMERIC / NULLIF(tp.total_planned_stops, 0)::NUMERIC * 100)::INT, 0) AS progress_percentage,
+            COALESCE((tp.completed_stops::NUMERIC / NULLIF(tp.total_planned_stops+1, 0)::NUMERIC * 100)::INT, 0) AS progress_percentage,
             (
                 SELECT json_agg(jsonb_build_object(
                     'stopCode', tt_sub.loc,
