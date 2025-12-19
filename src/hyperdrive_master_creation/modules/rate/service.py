@@ -38,6 +38,7 @@ class RateService:
         pri_fleet_id = payload.get("pri_fleet_id")
         cap_min = payload.get("payload_capacity_min")
         cap_max = payload.get("payload_capacity_max")
+        trip_rate_route_id = payload.get("trip_rate_route_id", None)
         where_cond = ["1 = 1"]
         # --- Contract validation (only if contract_id is provided) ---
         if contract_id:
@@ -55,6 +56,8 @@ class RateService:
                 return {"error": "Rate effective range must fall within the contract's effective range"}, 400
         if pri_fleet_id:
             where_cond.append(f"""pri_fleet_id = :pri_fleet_id""")
+        if trip_rate_route_id:
+            where_cond.append(f"""trip_rate_route_id = :trip_rate_route_id""")
         # else:
         #     where_cond = "1=1"
         
@@ -84,7 +87,8 @@ class RateService:
             "eff_from": eff_from,
             "eff_to": eff_to,
             "cap_min": cap_min,
-            "cap_max": cap_max
+            "cap_max": cap_max,
+            "trip_rate_route_id": trip_rate_route_id
         }).mappings().first()
         if overlap:
             return {"error": "Overlapping active rate already exists"}, 409
@@ -124,7 +128,7 @@ class RateService:
         push_file_from_a_to_b(source_bucket, source_key, dest_post_data)
         cname_row = self.c.execute(
             text(f"""SELECT ms.sup_name FROM {secrets.SCHEMA}.contract_mast cm
-                    INNER JOIN master_dev.supplier ms ON cm.vendor_id = ms.supplier
+                    INNER JOIN {secrets.MASTER_SCHEMA}.supplier ms ON cm.vendor_id = ms.supplier
                     WHERE cm.contract_id = :cid"""),
             {"cid": contract_id}
         ).mappings().first()
