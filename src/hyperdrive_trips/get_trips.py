@@ -71,7 +71,7 @@ def handle_get_created_trips(event, token_data=None, _is_global=False, _allowed_
         # Build the dynamic WHERE clause and parameters dictionary
         params = {}
 
-        where_clauses = ["t.trip_date > CURRENT_DATE - INTERVAL '100 days'"] # Edit before going to prod
+        where_clauses = ["t.trip_date > CURRENT_DATE - INTERVAL '30 days'"]
 
         # Add conditional filters
         if 'user' in query_params:
@@ -120,7 +120,7 @@ def handle_get_created_trips(event, token_data=None, _is_global=False, _allowed_
                         {WMS_SCHEMA}.dispatch d
                         LEFT JOIN master.item i ON d.item = i.item
                     WHERE
-                        d.create_date::date > CURRENT_DATE - 200
+                        d.create_date::date > CURRENT_DATE - 30
                     GROUP BY
                         1
                 ),
