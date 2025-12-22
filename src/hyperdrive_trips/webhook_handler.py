@@ -51,6 +51,38 @@ def handle_trip_status_webhook(event, token_data=None):
                     400
                 )
 
+            if new_status == "R2D" :
+                # Additional validation for R2D status update
+                R2D_val_sql = text(f"""
+                    SELECT trip_status, vehicle_id
+                    FROM {HYPERDRIVE_SCHEMA}.trip
+                    WHERE trip_id = :trip_id
+                """)
+
+                current_status_row = connection.execute(
+                    R2D_val_sql,
+                    {'trip_id': trip_id}
+                ).fetchone()
+
+                if not current_status_row:
+                     return error_response(f"Trip {trip_id} not found", 404)
+
+                current_status = current_status_row[0]
+                vehicle_id = current_status_row[1]
+
+                if current_status != "Assigned":
+                    logger.warning(f"Webhook failed: Trip {trip_id} is not in 'Assigned' state for R2D transition.")
+                    return error_response(
+                        f"Invalid trip status: Trip {trip_id} is not in 'Assigned' state for R2D transition.",
+                        400
+                    )
+                if vehicle_id is None:
+                    logger.warning(f"Webhook failed: Trip {trip_id} does not have vehicle assigned for R2D transition.")
+                    return error_response(
+                        f"Invalid trip: Trip {trip_id} does not have vehicle assigned for R2D transition.",
+                        400
+                    )
+
             # 3. Update Trip Status
             update_sql = text(f"""
                 UPDATE {HYPERDRIVE_SCHEMA}.trip
