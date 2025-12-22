@@ -54,6 +54,7 @@ DB_PORT=hyperdrive_secret_json["DB_PORT"]
 
 JWT_SECRET_KEY = hyperdrive_secret_json["JWT_SECRET_KEY"]
 MORE_SSO_PUBLIC_KEY_URI = hyperdrive_secret_json["SSO_PUBLIC_KEY_URI"]
+GEMINI_API_KEY = hyperdrive_secret_json.get("GOOGLE_API_KEY")
 
 encoded_password = quote_plus(DB_PASS)
 postgres_c = create_engine(f"postgresql://{DB_USER}:{encoded_password}@{DB_HOST}:{DB_PORT}/{DB_NAME}", echo=False,connect_args={"application_name": f"{APP_NAME}"}, poolclass=NullPool)

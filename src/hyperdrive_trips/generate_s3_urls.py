@@ -1,6 +1,10 @@
 import boto3
 import logging
 import pandas as pd
+import google.generativeai as genai
+import json
+import mimetypes
+from io import BytesIO
 from sqlalchemy import text
 from config import *
 from utils.funcs import *
@@ -134,6 +138,37 @@ def update_s3_key(event: dict, token_data=None, _is_global=False, _allowed_locat
 
         # Extract user id from token_data if present
         user_id = token_data.get("employee_id") if token_data else "unknown"
+
+        if photo_type == 'padlock':
+            try:
+                logger.info("Initiating AI scan for padlock image using S3 Key...")
+                
+                file_obj = BytesIO()
+                s3_client.download_fileobj(secrets.S3_BUCKET, s3_key, file_obj)
+                file_obj.seek(0)
+                image_data = file_obj.read()
+
+                genai.configure(api_key=secrets.GEMINI_API_KEY)
+                prompt = "Extract the large, bold number printed directly on the center of the black padlock face. Return ONLY the number. Ignore the numbers on the white sticker at the bottom."
+                
+                mime_type, _ = mimetypes.guess_type(s3_key)
+                if not mime_type:
+                    mime_type = "image/jpeg"
+
+                response = model.generate_content([
+                    {'mime_type': mime_type, 'data': image_data},
+                    prompt
+                ])
+                
+                extracted_text = response.text.strip()
+                logger.info("AI scan result: %s", extracted_text)
+                
+                response_params["extracted_padlock_number"] = extracted_text
+        
+            except Exception as ai_exc:
+                logger.error(f"AI Scan failed: {ai_exc}", exc_info=True)
+                return error_response(error="Failed",status_code=500,details=f"AI Scan failed: {str(ai_exc)}")
+
 
         insert_sql = text(f"""
             INSERT INTO {HYPERDRIVE_SCHEMA}.trip_images (image, entity_type, trip_id)
