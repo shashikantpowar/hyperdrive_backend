@@ -441,6 +441,7 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
                 t.vehicle_id,
                 t.breakdown_vehicle_id,
                 t.is_active,
+                t.is_adhoc,
                 t.trip_status,
                 preload.image AS preload_s3_file_path,
                 postload.image AS postload_s3_file_path,
