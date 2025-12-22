@@ -80,5 +80,6 @@ class Settings():
     IDIFY_API_ENDPOINT = credentials["IDIFY_API_ENDPOINT"]
     IDFY_API_KEY = credentials["IDFY_API_KEY"] 
     IDFY_ACCOUNT_ID = credentials["IDFY_ACCOUNT_ID"]
+    FIREBASE_SERVICE_ACCOUNT = credentials.get("FIREBASE_SERVICE_ACCOUNT")
 
 secrets = Settings()
