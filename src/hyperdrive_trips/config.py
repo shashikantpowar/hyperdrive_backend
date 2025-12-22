@@ -78,5 +78,6 @@ s3_client = boto3.client("s3", region_name="ap-south-1")
 WMS_PATHS = {
     '/v1/trips/wms_trips',
     '/v1/trips/webhook/status',
-    '/v1/trips/locInTripValidation'
+    '/v1/trips/locInTripValidation',
+    '/v1/trips/webhook/docGenStatus'
 }

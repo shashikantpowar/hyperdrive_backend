@@ -128,7 +128,7 @@ class RateService:
         push_file_from_a_to_b(source_bucket, source_key, dest_post_data)
         cname_row = self.c.execute(
             text(f"""SELECT ms.sup_name FROM {secrets.SCHEMA}.contract_mast cm
-                    INNER JOIN {secrets.MASTER_SCHEMA}.supplier ms ON cm.vendor_id = ms.supplier
+                    INNER JOIN master_dev.supplier ms ON cm.vendor_id = ms.supplier
                     WHERE cm.contract_id = :cid"""),
             {"cid": contract_id}
         ).mappings().first()

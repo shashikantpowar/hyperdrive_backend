@@ -249,6 +249,30 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
         )
     )
     
+    doc_gen_status_webhook_model = apigw.Model(
+        scope, "DocGenStatusWebhookModel",
+        rest_api=rest_api,
+        content_type="application/json",
+        schema=apigw.JsonSchema(
+            type=apigw.JsonSchemaType.OBJECT,
+            required=["tripId", "bolNo", "documentType"],
+            properties={
+                "tripId": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER),
+                "bolNo": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "documentType": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, enum=["deliveryChallan", "ewayBill", "taxInvoice"]),
+                "irnNo": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "ewayBillNo": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "ewayBillPath": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "ewayBillDate": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "deliveryChallanPath": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "taxInvoicePath": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "ewayBillStatus": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "dcStatus": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "taxInvoiceStatus": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING)
+            }
+        )
+    )
+    
     return {
         "presigned_url": presigned_url_model,
         "mark_non_ops": mark_non_ops_model,
@@ -264,5 +288,6 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
         "update_padlock_status_model": update_padlock_status_model,
         "trip_status_webhook": trip_status_webhook_model,
         "create_brkdown_trip_model": create_brkdown_trip_model,
-        "doc_gen_model": doc_gen_model
+        "doc_gen_model": doc_gen_model,
+        "doc_gen_status_webhook_model": doc_gen_status_webhook_model
     }

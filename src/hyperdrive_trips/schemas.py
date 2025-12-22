@@ -602,7 +602,52 @@ LOC_IN_TRIP_VALIDATION = {
       "type": "array",
       "minItems": 1,
       "items": { "type": "integer" }
+    },
+    "source": { "type": "string" }
+  },
+  "required": ["tripId", "locCodes", "source"]
+}
+
+DOC_GEN_STATUS_WEBHOOK = {
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "tripId": {
+      "type": "number"
+    },
+    "bolNo": {
+      "type": "string"
+    },
+    "documentType": {
+      "type": "string"
+    },
+    "irnNo": {
+      "type": "string"
+    },
+    "ewayBillNo": {
+      "type": "string"
+    },
+    "ewayBillPath": {
+      "type": "string"
+    },
+    "ewayBillDate": {
+      "type": "string"
+    },
+    "deliveryChallanPath": {
+      "type": "string"
+    },
+    "taxInvoicePath": {
+      "type": "string"
+    },
+    "ewayBillStatus": {
+      "type": "string"
+    },
+    "dcStatus": {
+      "type": "string"
+    },
+    "taxInvoiceStatus": {
+      "type": "string"
     }
   },
-  "required": ["tripId", "locCodes"]
-}
+  "required": ["tripId", "bolNo", "documentType"]
+} 

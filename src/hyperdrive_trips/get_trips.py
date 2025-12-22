@@ -157,7 +157,7 @@ def handle_get_created_trips(event, token_data=None, _is_global=False, _allowed_
                 -- Calculate non-ops count from trip_track
                 COALESCE(COUNT(DISTINCT CASE WHEN tt.is_active IS FALSE THEN tt.loc END), 0) AS non_ops_count,
                 cw.weight AS dispatch_wt,
-                COALESCE((cp.completed_stops::NUMERIC / NULLIF(cp.total_planned_stops, 0)::NUMERIC * 100)::INT, 0) AS progress_percentage
+                COALESCE((cp.completed_stops::NUMERIC / NULLIF(cp.total_planned_stops+1, 0)::NUMERIC * 100)::INT, 0) AS progress_percentage
             FROM
                 {HYPERDRIVE_SCHEMA}.trip t
             INNER JOIN {HYPERDRIVE_SCHEMA}.route_mast ru ON (t.route_id = ru.route_id)
@@ -441,6 +441,7 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
                 t.vehicle_id,
                 t.breakdown_vehicle_id,
                 t.is_active,
+                t.is_adhoc,
                 t.trip_status,
                 preload.image AS preload_s3_file_path,
                 postload.image AS postload_s3_file_path,
@@ -906,7 +907,7 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
         WITH trip_progress AS (
             SELECT
                 tt.trip_id,
-                COUNT(DISTINCT CASE WHEN tt.is_active IS TRUE THEN tt.loc END) AS total_planned_stops,
+                COUNT(DISTINCT CASE WHEN (tt.is_active IS TRUE AND tt.loc_type='stop') THEN tt.loc END) AS total_planned_stops,
                 COUNT(DISTINCT CASE
                     WHEN (tt.loc_arr_act IS NOT NULL) AND tt.is_active IS TRUE
                     THEN tt.loc
@@ -947,7 +948,7 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
             brk.breakdown_child_trip_ids,
             (brk.breakdown_child_trip_ids IS NOT NULL) AS has_breakdown_child_trip,
             ---Calculate percentage from the CTE
-            COALESCE((tp.completed_stops::NUMERIC / NULLIF(tp.total_planned_stops, 0)::NUMERIC * 100)::INT, 0) AS progress_percentage,
+            COALESCE((tp.completed_stops::NUMERIC / NULLIF(tp.total_planned_stops+1, 0)::NUMERIC * 100)::INT, 0) AS progress_percentage,
             (
                 SELECT json_agg(jsonb_build_object(
                     'stopCode', tt_sub.loc,
@@ -1214,7 +1215,7 @@ def doc_gen_status(event, token_data=None, _allowed_locations=None):
                 ).fetchone()
 
                 if not auth_result:
-                    return _error_response("Forbidden: You do not have permission to modify this trip.", 403)
+                    return error_response(error="Failed", details="Forbidden: You do not have permission to modify this trip.", status_code=403)
 
         base_sql = text(f"""
         SELECT
@@ -1257,7 +1258,7 @@ def doc_gen_status(event, token_data=None, _allowed_locations=None):
 
         if doc_status_df.empty:
             logger.warning(f"No trip found for trip_id: {trip_id}")
-            return _error_response("Trip not found", 404, detail=f"No trip found with ID {trip_id}")
+            return error_response(error="Failed", status_code=404, details=f"No trip found with ID {trip_id}")
 
         doc_status_df.columns = [snack_to_camel_case(col) for col in doc_status_df.columns]
         response_data = doc_status_df.to_dict("records")
@@ -1272,7 +1273,7 @@ def doc_gen_status(event, token_data=None, _allowed_locations=None):
 
     except Exception as e:
         logger.error(f"Error retrieving document generation status for trip_id {trip_id}: {str(e)}")
-        return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
+        return error_response(error="Failed", status_code=500, details=f"An unexpected error occurred: {str(e)}")
 
 @require_scope_or_location([TRIP_VIEW], "is_doc_gen_required")
 def is_doc_gen_required(event, token_data=None, _is_global=False, _allowed_locations=None):
