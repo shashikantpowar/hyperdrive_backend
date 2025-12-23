@@ -1,7 +1,6 @@
 import boto3
 import logging
 import pandas as pd
-import google.generativeai as genai
 import json
 import mimetypes
 from io import BytesIO
@@ -12,6 +11,9 @@ from auth import require_scope_for_any_location, is_user_authorized_for_trip, re
 from utils.constants import TRIP_VIEW, TRIP_WRITE, SUCCESS
 from utils.http_response import *
 
+import sys
+sys.path.append('/mnt/hyperdrive')
+import google.generativeai as genai
 # Logging setup
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
