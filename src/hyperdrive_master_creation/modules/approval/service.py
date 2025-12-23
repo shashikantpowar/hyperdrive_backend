@@ -633,7 +633,7 @@ class ApprovalService:
         else:
             cancel_sql = text(f"""
                 UPDATE {secrets.SCHEMA}.trip
-                SET trip_status = 'CANCELLED'
+                SET trip_status = 'NonOps'
                 WHERE trip_id = ANY(:trip_ids)
             """)
 
