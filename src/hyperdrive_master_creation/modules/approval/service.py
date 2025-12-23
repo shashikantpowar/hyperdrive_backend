@@ -271,12 +271,12 @@ class ApprovalService:
     
     def fetch_name(self, entity, entity_id):
 
-
         provider_table_map = {
             "contract": {"table": "contract_mast",  "col":"contract_name", "id":"contract_id" },
             "fleet": {"table": "fleet_mast", "col":"vehicle_num","id":"fleet_id" },
             "rate": {"table": "rate_mast", "col":"name","id":"rate_id" },
             "route": {"table": "route_mast", "col": "route_name","id":"route_id" },
+            "trip": {"table": "trip", "col": "trip_reference","id":"trip_id" },
         }
 
         provider_info = provider_table_map[entity]
