@@ -334,7 +334,16 @@ class GeneralApplicationApi(Construct):
             request_validator=request_validator,
             request_models={"application/json": models["upload_documents_model"]},
             method_responses=method_response
-        )        
+        )
+
+        register_device_token = version.add_resource("registerDeviceToken")
+        register_device_token.add_method(
+            "POST",
+            master_lambda_integration,
+            request_validator=request_validator,
+            request_models={"application/json": models["register_device_token_model"]},
+            method_responses=method_response
+        )
 
 
 class TripsApiExtended(Construct):

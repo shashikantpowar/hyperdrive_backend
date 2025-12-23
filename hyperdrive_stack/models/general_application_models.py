@@ -36,9 +36,31 @@ def general_application_models(scope: Construct, rest_api: apigw.RestApi) -> dic
             }
         )
     )
+    
+    register_device_token_model = apigw.Model(
+        scope, "RegisterDeviceTokenModel",
+        rest_api=rest_api,
+        content_type="application/json",
+        schema=apigw.JsonSchema(
+            title="RegisterDeviceToken",
+            type=apigw.JsonSchemaType.OBJECT,
+            required=["token", "deviceType"],
+            properties={
+                "token": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.STRING,
+                    description="Device token"
+                ),
+                "deviceType": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.STRING,
+                    description="Device type"
+                )
+            }
+        )
+    )
    
     return {
-        "upload_documents_model": upload_documents_model
+        "upload_documents_model": upload_documents_model,
+        "register_device_token_model": register_device_token_model
 
     }
 
