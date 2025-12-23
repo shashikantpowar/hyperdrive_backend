@@ -65,7 +65,7 @@ def get_trips(event):
                     'locName', ml.loc_name,
                     'isActive', subtt.is_active,
                     'locType', subtt.loc_type,
-                    'nonOpsReason', subtt.non_ops_reason
+                    'nonOpsReason', subtt.nonops_reason
                 ) ORDER BY subtt.sequence_order)
                 FROM {HYPERDRIVE_SCHEMA}.trip_track subtt
                 INNER JOIN master.loc ml ON subtt.loc = ml.loc
