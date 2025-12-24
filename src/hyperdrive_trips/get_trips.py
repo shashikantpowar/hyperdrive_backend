@@ -954,6 +954,7 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
             t.rate_id,
             t.trip_status,
             t.vehicle_id,  -- Remove COALESCE before going to Prod
+            supp.supplier as vendor_id,
             supp.sup_name as vendor_name,
             cm.contract_id as contract_id,
             cm.contract_name as contract_name,
