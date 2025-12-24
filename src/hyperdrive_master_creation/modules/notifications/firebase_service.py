@@ -36,7 +36,6 @@ class FirebaseService:
                 except json.JSONDecodeError:
                     logger.error("FIREBASE_SERVICE_ACCOUNT string is not valid JSON.")
                     return
-            
             cred = credentials.Certificate(creds_data)
             FirebaseService._app = firebase_admin.initialize_app(cred, name="hyperdrive")
             logger.info("Firebase Admin SDK initialized successfully.")
@@ -96,8 +95,7 @@ class FirebaseService:
                 tokens=tokens
             )
             
-            response = messaging.send_multicast(message, app=FirebaseService._app)
-            
+            response = messaging.send_each_for_multicast(message, app=FirebaseService._app)
             logger.info(f"FCM Multicast sent. Success: {response.success_count}, Failure: {response.failure_count}")
             
             if response.failure_count > 0:
