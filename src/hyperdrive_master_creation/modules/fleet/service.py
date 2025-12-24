@@ -515,10 +515,27 @@ class FleetService:
             elif freight_method in ["PKM", "FR"]:
                 where.append(f"fm.fleet_id NOT IN (select DISTINCT pri_fleet_id from {secrets.SCHEMA}.rate_mast rm where pri_fleet_id is not null)")                
 
-        if trip_id := params.get("trip_id"):
-            where.append(f"""(:trip_id_param IS NULL OR NOT EXISTS ( SELECT 1 FROM {secrets.SCHEMA}.trip t2 WHERE t2.vehicle_id = fm.fleet_id AND t2.created_at >= NOW() - INTERVAL '3 days' AND t2.trip_id != :trip_id_param))""")
-            where.append(f"""(NOT EXISTS (SELECT 1 FROM {secrets.SCHEMA}.trip t3 WHERE t3.vehicle_id = fm.fleet_id AND t3.created_at >= NOW() - INTERVAL '3 days' AND t3.trip_status NOT IN ('Created', 'Ended')))""")            
-            query_params["trip_id_param"] = trip_id
+
+        if params.get("trip_id"):
+            tid_param = params.get("trip_id")
+            where.append(f"""
+                NOT EXISTS (
+                    SELECT 1 
+                    FROM {secrets.SCHEMA}.trip t 
+                    WHERE t.vehicle_id = fm.fleet_id 
+                      AND t.is_active = TRUE
+                      AND t.trip_status NOT IN ('Ended', 'NonOps')
+                      AND t.trip_id != :trip_id_param
+                )
+                AND fm.is_active = true 
+                    AND fm.permit_valid_upto::date >= :valid_upto 
+                    AND fm.pucc_upto >= :valid_upto 
+                    AND fm.insurance_upto >= :valid_upto
+                    AND fm.is_gps_enabled = TRUE
+                    AND fm.approval_status = 'approved'
+            """)
+            query_params["trip_id_param"] = tid_param
+            query_params["valid_upto"] = datetime.now().strftime("%Y-%m-%d")
         # always left-join vehicle_attributes for enrichment
         join_attrs_sql = f"""
             LEFT JOIN {secrets.SCHEMA}.vehicle_attributes va
@@ -630,7 +647,7 @@ class FleetService:
     #     }).mappings().first()
 
     #     if not row:
-    #         raise FleetNotFound(f"Fleet ID {fleet_id} not found.")
     #     self.c.commit()
 
     #     return {snake_to_camel_case(k): v for k, v in row.items()}, 200
+
