@@ -114,6 +114,7 @@ class AdhocTripService:
                 t.is_active = TRUE
                 AND t.trip_status IN ('Created','Assigned','R2D')
                 AND t.trip_date::date = CURRENT_DATE
+                AND adhoc_approval_status not in ('Pending','Rejected')
             GROUP BY t.trip_id, t.trip_reference
         """)
 
@@ -996,8 +997,22 @@ class AdhocTripService:
 
         # 5a) Reuse preview logic so approval screen == preview
         preview_data = self.preview_ad_hoc_trip(payload)
+        
+        # Filter out the newly created trip itself from overlapping trips to avoid self-reference
+        if preview_data.get("overlappingTrips"):
+            preview_data["overlappingTrips"] = [
+                t for t in preview_data["overlappingTrips"]
+                if str(t.get("tripId")) != str(trip_id)
+            ]
+            
         overlapping_trips_for_count = preview_data.get("overlappingTrips") or []
         overlapping_trips_count = len(overlapping_trips_for_count)
+        
+        # Also filter the ID list
+        overlapping_trip_ids = [
+            tid for tid in overlapping_trip_ids 
+            if str(tid) != str(trip_id)
+        ]
 
         # 5b) Enriched stops (names + lat/lng)
         stops_detailed = self._enrich_stops_with_loc_details(stops)
