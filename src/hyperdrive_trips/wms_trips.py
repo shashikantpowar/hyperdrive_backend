@@ -27,7 +27,7 @@ def get_trips(event):
         
         params = {}
         # Initial condition: must be an active trip status
-        where_clauses = ["m.trip_status = 'Created'"] 
+        where_clauses = ["m.trip_status = 'Assigned'"]
 
         # Apply optional filters
         if loc:
@@ -45,6 +45,10 @@ def get_trips(event):
             t.trip_date,
             t.trip_start_time,
             t.trip_status,
+            t.is_active,
+            t.is_adhoc,
+            t.vehicle_id as fleet_id,
+            f.vehicle_num,
             ru.route_name,
             ru.source_loc AS source_loc_code,
             sl.loc_name AS source_loc_name,
@@ -52,14 +56,16 @@ def get_trips(event):
             dl.loc_name AS sink_loc_name,
             t.trip_locked_by,
             ad.name AS trip_locked_by_name,
-            COUNT(CASE WHEN tt.is_active IS TRUE THEN tt.loc END) AS stops_count,
+            COUNT(DISTINCT CASE WHEN (tt.is_active IS TRUE AND tt.loc_type='stop') THEN tt.loc END) AS stops_count,
             COUNT(CASE WHEN tt.is_active IS FALSE THEN tt.loc END) AS non_ops_count,
             (
                 SELECT json_agg(jsonb_build_object(
                     'locSeq', subtt.sequence_order,
                     'locCode', subtt.loc,
                     'locName', ml.loc_name,
-                    'isActive', subtt.is_active
+                    'isActive', subtt.is_active,
+                    'locType', subtt.loc_type,
+                    'nonOpsReason', subtt.nonops_reason
                 ) ORDER BY subtt.sequence_order)
                 FROM {HYPERDRIVE_SCHEMA}.trip_track subtt
                 INNER JOIN master.loc ml ON subtt.loc = ml.loc
@@ -74,13 +80,17 @@ def get_trips(event):
         LEFT JOIN {HYPERDRIVE_SCHEMA}.fleet_mast f ON (t.vehicle_id = f.fleet_id)
         LEFT JOIN master.ad ad ON (t.trip_locked_by = ad.employeeid)
         LEFT JOIN {HYPERDRIVE_SCHEMA}.trip_track tt ON (t.trip_id = tt.trip_id)
-        WHERE t.trip_date = (SELECT MAX(trip_date) FROM {HYPERDRIVE_SCHEMA}.trip)
+        WHERE t.trip_date = (SELECT MAX(trip_date) FROM {HYPERDRIVE_SCHEMA}.trip) -- Update: Fetch trips only from current date
         GROUP BY
             t.trip_id,
             t.trip_reference,
             t.trip_date,
             t.trip_start_time,
             t.trip_status,
+            t.is_active,
+            t.is_adhoc,
+            t.vehicle_id,
+            f.vehicle_num,
             ru.route_name,
             ru.route_id,
             ru.source_loc,
