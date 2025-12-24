@@ -57,10 +57,27 @@ def general_application_models(scope: Construct, rest_api: apigw.RestApi) -> dic
             }
         )
     )
-   
+    
+    mark_notification_read_model = apigw.Model(
+        scope, "MarkNotificationReadModel",
+        rest_api=rest_api,
+        content_type="application/json",
+        schema=apigw.JsonSchema(
+            title="MarkNotificationRead",
+            type=apigw.JsonSchemaType.OBJECT,
+            required=["notificationId"],
+            properties={
+                "notificationId": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.INTEGER,
+                    description="Notification ID"
+                )
+            }
+        )
+    )
+
     return {
         "upload_documents_model": upload_documents_model,
-        "register_device_token_model": register_device_token_model
-
+        "register_device_token_model": register_device_token_model,
+        "mark_notification_read_model": mark_notification_read_model
     }
 

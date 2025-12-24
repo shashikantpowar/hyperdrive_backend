@@ -342,6 +342,28 @@ class GeneralApplicationApi(Construct):
             master_lambda_integration,
             request_validator=request_validator,
             request_models={"application/json": models["register_device_token_model"]},
+            method_responses=method_response,
+            request_parameters={
+                "method.request.querystring.page": False,
+                "method.request.querystring.pageSize": False,
+                "method.request.querystring.unreadOnly": False,
+            }
+        )
+
+        notifcations = version.add_resource("listNotifications")
+        notifcations.add_method(
+            "GET",
+            master_lambda_integration,
+            request_validator=request_validator,
+            method_responses=method_response
+        )
+
+        mark_notification_read = version.add_resource("markNotificationRead")
+        mark_notification_read.add_method(
+            "POST",
+            master_lambda_integration,
+            request_validator=request_validator,
+            request_models={"application/json": models["mark_notification_read_model"]},
             method_responses=method_response
         )
 
