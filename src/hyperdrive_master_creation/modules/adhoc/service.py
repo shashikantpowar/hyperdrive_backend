@@ -914,7 +914,8 @@ class AdhocTripService:
                  is_adhoc,
                  trip_source,
                  updated_by,
-                 actual_cost)
+                 actual_cost,
+                 actual_km)
             VALUES
                 (:trip_reference,
                  :route_id,
@@ -926,7 +927,8 @@ class AdhocTripService:
                  TRUE,
                  'fleet',
                  :updated_by,
-                 :actual_cost)
+                 :actual_cost,
+                 :actual_km)
             RETURNING trip_id, trip_reference, created_at
         """)
 
@@ -941,6 +943,7 @@ class AdhocTripService:
                         "trip_date": eff_from_str,
                         "trip_start_time": trip_time_str,
                         "actual_cost": rate,
+                        "actual_km": estimated_km,
                     },
                 )
                 .mappings()
