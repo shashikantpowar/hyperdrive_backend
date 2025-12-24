@@ -155,7 +155,7 @@ def handle_get_created_trips(event, token_data=None, _is_global=False, _allowed_
                 ad.name as trip_locked_by_name,
                 COALESCE(cp.total_planned_stops, 0) AS stops_count,
                 -- Calculate non-ops count from trip_track
-                COALESCE(COUNT(DISTINCT CASE WHEN tt.is_active IS FALSE THEN tt.loc END), 0) AS non_ops_count,
+                COALESCE(COUNT(DISTINCT CASE WHEN (tt.is_active IS FALSE AND tt.loc_type='stop') THEN tt.loc END), 0) AS non_ops_count,
                 cw.weight AS dispatch_wt,
                 COALESCE((cp.completed_stops::NUMERIC / NULLIF(cp.total_planned_stops+1, 0)::NUMERIC * 100)::INT, 0) AS progress_percentage
             FROM
@@ -482,7 +482,31 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
                     FROM {HYPERDRIVE_SCHEMA}.trip_track tt
                     LEFT JOIN master.loc ssml ON tt.loc = ssml.loc
                     WHERE trip_id = :trip_id AND tt.loc_type in ('stop', 'breakdown')
-                )::TEXT AS stops
+                )::TEXT AS stops,
+                (
+                    SELECT COALESCE(json_agg(jsonb_build_object(
+                        'bolNo', td.bol_no,
+                        'url', td.eway_bill_path
+                    )), '[]'::json)::text
+                    FROM {HYPERDRIVE_SCHEMA}.trip_documents td
+                    WHERE trip_id = :trip_id AND td.eway_bill_path IS NOT NULL
+                )::TEXT AS trip_eway_bills,
+                (
+                    SELECT COALESCE(json_agg(jsonb_build_object(
+                        'bolNo', td.bol_no,
+                        'url', td.tax_invoice_path
+                    )), '[]'::json)::text
+                    FROM {HYPERDRIVE_SCHEMA}.trip_documents td
+                    WHERE trip_id = :trip_id AND td.tax_invoice_path IS NOT NULL
+                )::TEXT AS trip_tax_invoices,
+                (
+                    SELECT COALESCE(json_agg(jsonb_build_object(
+                        'bolNo', td.bol_no,
+                        'url', td.delivery_challan_path
+                    )), '[]'::json)::text
+                    FROM {HYPERDRIVE_SCHEMA}.trip_documents td
+                    WHERE trip_id = :trip_id AND td.delivery_challan_path IS NOT NULL
+                )::TEXT AS trip_del_challans
             FROM {HYPERDRIVE_SCHEMA}.trip t
             LEFT JOIN {HYPERDRIVE_SCHEMA}.trip_images preload  ON preload.trip_id = t.trip_id AND preload.entity_type = 'preload'
             LEFT JOIN {HYPERDRIVE_SCHEMA}.trip_images postload ON postload.trip_id = t.trip_id AND postload.entity_type = 'postload'
@@ -585,6 +609,10 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
         route_df['trip_id'] = route_df['trip_id'].astype(int)
         
         route_df['stops'] = route_df['stops'].apply(lambda x: json.loads(x) if x else [])
+
+        route_df['trip_eway_bills'] = route_df['trip_eway_bills'].apply(lambda x: json.loads(x) if x else [])
+        route_df['trip_tax_invoices'] = route_df['trip_tax_invoices'].apply(lambda x: json.loads(x) if x else [])
+        route_df['trip_del_challans'] = route_df['trip_del_challans'].apply(lambda x: json.loads(x) if x else [])
 
         route_df.columns = [snack_to_camel_case(col) for col in route_df.columns]
         response_data = route_df.to_dict("records")[0]
