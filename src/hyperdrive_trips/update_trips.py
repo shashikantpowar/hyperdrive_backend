@@ -140,30 +140,50 @@ def update_trip_stop_sequence(event, token_data=None, _is_global=False, _allowed
                     tt.nonops_reason,
                     tt.loc_arr_act,
                     tt.sequence_order,
-                    tt.loc_dep_act
+                    tt.loc_dep_act,
+                    tt.loc_type
                 FROM {HYPERDRIVE_SCHEMA}.trip_track tt
                 INNER JOIN master.loc ml ON tt.loc = ml.loc
                 WHERE tt.trip_id = :trip_id
-                AND tt.loc_type = 'stop'
+                -- AND tt.loc_type = 'stop'
                 ORDER BY tt.sequence_order
             """)
             all_stops = connection.execute(fetch_all_sql, {'trip_id': trip_id}).fetchall()
             
             final_sequence = []
+            stops = []
             for row in all_stops:
-                final_sequence.append({
-                    "trackId": row[0],
-                    "status": row[1],
-                    "isActive": row[2],
-                    "latitude": str(row[3]) if row[3] is not None else None,
-                    "stopCode": row[4],
-                    "stopName": row[5],
-                    "longitude": str(row[6]) if row[6] is not None else None,
-                    "nonOpsReason": row[7],
-                    "arrivalActual": str(row[8]) if row[8] else None,
-                    "sequenceOrder": row[9],
-                    "departureActual": str(row[10]) if row[10] else None
-                })
+                stops.append({"stopCode":row[4], "isActive":row[2]})
+                if row[11] == "stop":
+                    final_sequence.append({
+                        "trackId": row[0],
+                        "status": row[1],
+                        "isActive": row[2],
+                        "latitude": str(row[3]) if row[3] is not None else None,
+                        "stopCode": row[4],
+                        "stopName": row[5],
+                        "longitude": str(row[6]) if row[6] is not None else None,
+                        "nonOpsReason": row[7],
+                        "arrivalActual": str(row[8]) if row[8] else None,
+                        "sequenceOrder": row[9],
+                        "departureActual": str(row[10]) if row[10] else None
+                    })
+
+            total_km, total_min = calculate_updated_distance(stops)
+            
+            update_trip_sql = text(f"""
+                UPDATE {HYPERDRIVE_SCHEMA}.trip
+                SET actual_km = :total_km
+                WHERE trip_id = :trip_id
+            """)
+            
+            connection.execute(update_trip_sql, {
+                'total_km': total_km,
+                'trip_id': trip_id
+            })
+
+        logger.info(f"Updated Trip {trip_id}: new dist={total_km}km, time={total_min}min")
+
 
         logger.info(f"Updated sequence for {updated_count} stops in trip {trip_id}")
 
@@ -243,7 +263,8 @@ def update_trip_status(event, token_data, _is_global=False, _allowed_locations=N
                 SET 
                     trip_status = :status,
                     updated_by = :user_id,
-                    updated_at = CURRENT_TIMESTAMP
+                    updated_at = CURRENT_TIMESTAMP,
+                    trip_start_time = CURRENT_TIMESTAMP
                 WHERE trip_id = :trip_id
             """)
 
