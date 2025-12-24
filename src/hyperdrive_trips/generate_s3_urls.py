@@ -146,11 +146,13 @@ def update_s3_key(event: dict, token_data=None, _is_global=False, _allowed_locat
                 logger.info("Initiating AI scan for padlock image using S3 Key...")
                 
                 file_obj = BytesIO()
-                s3_client.download_fileobj(secrets.S3_BUCKET, s3_key, file_obj)
+                s3_client.download_fileobj(S3_BUCKET, s3_key, file_obj)
                 file_obj.seek(0)
                 image_data = file_obj.read()
 
-                genai.configure(api_key=secrets.GEMINI_API_KEY)
+                genai.configure(api_key=GEMINI_API_KEY)
+                model = genai.GenerativeModel("models/gemini-2.0-flash")
+
                 prompt = "Extract the large, bold number printed directly on the center of the black padlock face. Return ONLY the number. Ignore the numbers on the white sticker at the bottom."
                 
                 mime_type, _ = mimetypes.guess_type(s3_key)
