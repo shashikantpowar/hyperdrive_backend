@@ -113,7 +113,7 @@ class AdhocTripService:
             WHERE 
                 t.is_active = TRUE
                 AND t.trip_status IN ('Created','Assigned','R2D')
-                -- AND t.trip_date::date BETWEEN (CURRENT_DATE - INTERVAL '3 day')::date AND CURRENT_DATE
+                AND t.trip_date::date = CURRENT_DATE
             GROUP BY t.trip_id, t.trip_reference
         """)
 
@@ -442,7 +442,6 @@ class AdhocTripService:
         for r in rows:
             seq = list(r["store_seq"] or [])
             if seq == ordered_locs:
-                # ✅ Exact match found: reuse
                 return int(r["route_id"])
 
         # 2) No existing exact match: create a new route (NO approval)
@@ -855,8 +854,10 @@ class AdhocTripService:
         raw_stops = payload.get("stops") or []
         stops = self._normalize_adhoc_stops(raw_stops)  # [{loc, sequence_order}, ...]
 
-        eff_from_str = payload.get("effective_from") or payload.get("effectiveFrom")
-        eff_to_str = payload.get("effective_to") or payload.get("effectiveTo")
+        eff_from_str = payload.get("effective_from")
+        eff_to_str = payload.get("effective_to")
+
+        rate = payload.get("rate",None)
 
         if not eff_from_str or not eff_to_str:
             raise ValueError("effectiveFrom and effectiveTo are required for ad-hoc trip.")
@@ -870,11 +871,11 @@ class AdhocTripService:
         if eff_from > eff_to:
             raise ValueError("effectiveFrom cannot be after effectiveTo.")
 
-        estimated_km = payload.get("estimated_km") or payload.get("estimatedKm")
-        toll_cost = payload.get("toll_cost") or payload.get("tollCost")
-        estimated_time = payload.get("estimated_time") or payload.get("estimatedTime")
+        estimated_km = payload.get("estimated_km")
+        toll_cost = payload.get("toll_cost")
+        estimated_time = payload.get("estimated_time")
 
-        trip_time_str = payload.get("trip_start_time") or payload.get("tripStartTime")
+        trip_time_str = payload.get("trip_start_time")
 
         decision_raw = (payload.get("decision") or "").strip().lower()
         if decision_raw not in ("yes", "no"):
@@ -912,7 +913,8 @@ class AdhocTripService:
                  trip_start_time,
                  is_adhoc,
                  trip_source,
-                 updated_by)
+                 updated_by,
+                 actual_cost)
             VALUES
                 (:trip_reference,
                  :route_id,
@@ -923,7 +925,8 @@ class AdhocTripService:
                  :trip_start_time,
                  TRUE,
                  'fleet',
-                 :updated_by)
+                 :updated_by,
+                 :actual_cost)
             RETURNING trip_id, trip_reference, created_at
         """)
 
@@ -937,6 +940,7 @@ class AdhocTripService:
                         "updated_by": self.owner_user_id,
                         "trip_date": eff_from_str,
                         "trip_start_time": trip_time_str,
+                        "actual_cost": rate,
                     },
                 )
                 .mappings()
