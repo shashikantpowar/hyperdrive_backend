@@ -432,6 +432,10 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
                     type=apigw.JsonSchemaType.NUMBER,
                     description="Toll cost (optional)"
                 ),
+                "rate": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.NUMBER,
+                    description="Rate (optional)"
+                ),                
                 "stops": apigw.JsonSchema(
                     type=apigw.JsonSchemaType.ARRAY,
                     description="Ordered stops of the adhoc trip",
@@ -517,6 +521,10 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
                     items=apigw.JsonSchema(
                         type=apigw.JsonSchemaType.INTEGER,
                     ),
+                ),
+                "rate": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.NUMBER,
+                    description="Rate"
                 ),
             }
         )
