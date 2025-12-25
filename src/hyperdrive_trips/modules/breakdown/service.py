@@ -162,11 +162,11 @@ class BreakdownProcess():
             (trip_reference, route_id, trip_status, is_active, 
             trip_date, trip_start_time, 
             is_adhoc, trip_source, updated_by, trip_brkdwn_id,
-            vehicle_id, padlock_id)
+            vehicle_id, padlock_id, rate_id, contract_id)
             VALUES
             (:trip_reference, :route_id, 'InTransit', TRUE,
             :trip_date, :trip_start_time, TRUE, 'fleet', :updated_by, :trip_id,
-            :vehicle_id, :padlock_id)
+            :vehicle_id, :padlock_id, :rate_id, :contract_id)
             RETURNING trip_id, trip_reference, created_at
         """)
         return self.session.execute(sql, payload).mappings().first()
@@ -340,6 +340,10 @@ class BreakdownProcess():
         filtered_rows = []
 
         for r in tracks:
+            # Skip completed stops - they should not be included in the breakdown trip
+            if r["status"].lower() == "completed":
+                continue
+                
             if r["sequence_order"] <= breakdown_seq:
                 if r["is_active"]:
                     filtered_rows.append(r)
@@ -379,7 +383,9 @@ class BreakdownProcess():
             "updated_by": self.user_id,
             "trip_id": trip_id,
             "vehicle_id": vehicle_id,
-            "padlock_id": original_padlock_id
+            "padlock_id": original_padlock_id,
+            "rate_id": trip.get("rate_id"),
+            "contract_id": trip.get("contract_id")
         }
         
         self._update_trip_to_breakdown(trip_id)
