@@ -173,12 +173,14 @@ def update_trip_stop_sequence(event, token_data=None, _is_global=False, _allowed
             
             update_trip_sql = text(f"""
                 UPDATE {HYPERDRIVE_SCHEMA}.trip
-                SET actual_km = :total_km
+                SET actual_km = :total_km,
+                actual_time = :total_min
                 WHERE trip_id = :trip_id
             """)
             
             connection.execute(update_trip_sql, {
                 'total_km': total_km,
+                'total_min': total_min,
                 'trip_id': trip_id
             })
 
