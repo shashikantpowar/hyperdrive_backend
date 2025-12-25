@@ -182,7 +182,10 @@ def generate_tax_invoice(event, token_data=None):
         with postgres_c.begin() as connection:
             seller_df = pd.read_sql_query(seller_details,con=connection)
             buyer_df = pd.read_sql_query(buyer_details,con=connection)
-  
+
+        if seller_df['seller_gstin'].values[0] == buyer_df['gstin'].values[0]:
+            return error_response(error='Failed', details=f"Tax invoice generation is not required for bol_no {bol_no} as buyer and seller GSTINs are the same {seller_loc}: {seller_df['seller_gstin'].values[0]}, {buyer_loc}: {buyer_df['gstin'].values[0]}", status_code=404)
+
         seller_df.rename(columns = {'from_loc':'FROM_LOC'}, inplace = True)
         buyer_df.rename(columns = {'to_loc':'TO_LOC'}, inplace = True)
 

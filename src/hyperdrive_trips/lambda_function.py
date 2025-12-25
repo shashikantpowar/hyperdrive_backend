@@ -9,6 +9,7 @@ from datetime import datetime
 import logging
 import jwt
 from aws_lambda_powertools.utilities.validation import SchemaValidationError, validate
+from concurrent.futures import ThreadPoolExecutor
 from config import *
 import schemas
 import get_trips
@@ -48,6 +49,21 @@ logger.addHandler(handler)
 session = boto3.session.Session()
 s3 = boto3.resource('s3')
 
+# Helper to run a generation function and extract the clean result
+def _execute_and_extract(func, event, token_data):
+    try:
+        response = func(event, token_data=token_data)
+        
+        # If response is a proxy response (dict with 'body' string), parse it
+        if isinstance(response, dict) and 'body' in response:
+            body = json.loads(response['body'])
+            return body.get('result', {})
+        
+        # If response is a raw dict
+        return response.get('result', {})
+    except Exception as e:
+        logger.error(f"Error in parallel execution: {str(e)}")
+        return {"error": str(e), "status": "Failed"}
 
 def main(event, context=None):
     logger.info("Event received: %s", event)
@@ -313,6 +329,29 @@ def main(event, context=None):
             payload = get_payload(event)
             req_type = payload.get("documentType")
             mode = payload.get("mode")
+            # Case 1: Generate All Documents
+            if req_type == "all":
+                logger.info("Starting parallel generation for ALL document types.")
+                
+                with ThreadPoolExecutor(max_workers=3) as executor:
+                    # Submit tasks
+                    future_ewb = executor.submit(_execute_and_extract, eway_bill.generate_bulk_ewaybills, event, token_data)
+                    future_tax = executor.submit(_execute_and_extract, tax_invoice.generate_bulk_tax_invoices, event, token_data)
+                    future_dc = executor.submit(_execute_and_extract, delivery_challan.generate_bulk_dcs, event, token_data)
+                    
+                    # Gather results
+                    results = {
+                        "ewayBill": future_ewb.result(),
+                        "taxInvoice": future_tax.result(),
+                        "deliveryChallan": future_dc.result()
+                    }
+                
+                return to_proxy_response({
+                    "statusCode": 200,
+                    "msg": "Bulk Generation Complete",
+                    "result": results
+                })
+            # Case 2: Specific Document Types
             if req_type == "ewayBill":
                 if mode == "manual":
                     manual_payload = {"loc": payload.get("fromLoc"), "trip_id": payload.get("tripId")}
