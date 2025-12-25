@@ -84,6 +84,9 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
                 "tripId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
                 "storeId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
                 "status": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, enum=["dispatched", "arrived"])
+                "trackId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "photoType": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, enum=["preload", "postload", "padlock", "proposedDistance"]),
+                "s3Key": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING)                
             }
         )
     )
