@@ -995,8 +995,8 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
                     'isActive', tt_sub.is_active,
                     'lockOpen',tt_sub.pl_open,
                     'trackId',tt_sub.track_id,
-                    'lat', loc_detail.latitude,
-                    'long', loc_detail.longitude
+                    'lat',  coalesce(loc_detail.latitude, tt_sub.latitude::varchar),
+                    'long', coalesce(loc_detail.longitude, tt_sub.longitude::varchar)
                 ) ORDER BY tt_sub.sequence_order)
                 FROM
                     {HYPERDRIVE_SCHEMA}.trip_track tt_sub
