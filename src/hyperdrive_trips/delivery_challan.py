@@ -97,6 +97,15 @@ def generate_challan(event, token_data=None):
             from_loc_code = int(items_df["from_loc"].iloc[0])
             to_loc_code = int(items_df["to_loc"].iloc[0])
             
+            seller_details = f"""select gstin as seller_gstin,gst_region as seller_gst_region,bill_addr as seller_bill_addr ,bill_city as seller_bill_city ,bill_pincode as seller_bill_pincode,loc as FROM_LOC,taxpayer_type,bill_state as State,'8108138000' as Ph, 'contactus@moreretail.in' as Em, loc_name as TrdNm from master.loc where loc = '{from_loc_code}' """
+            buyer_details = f"""select gstin,gst_region,bill_addr,bill_city,bill_pincode, loc as TO_LOC,taxpayer_type, bill_state as State,'8108138000' as Ph, 'contactus@moreretail.in' as Em, loc_name as TrdNm from master.loc where loc = '{to_loc_code}' """
+
+            seller_df = pd.read_sql_query(seller_details,con=connection)
+            buyer_df = pd.read_sql_query(buyer_details,con=connection)
+
+            if seller_df['seller_gstin'].values[0] != buyer_df['gstin'].values[0]:
+                return error_response(error='Failed', details=f"Tax invoice generation is required for bol_no {bol_no} as buyer and seller GSTINs are not same {from_loc_code}: {seller_df['seller_gstin'].values[0]}, {to_loc_code}: {buyer_df['gstin'].values[0]}", status_code=404)
+
             # 2. SECURE QUERY: From Location Details
             from_loc_details_sql = text("""
                 SELECT bill_state AS floc_state, loc AS floc_code, loc_name AS floc_name, bill_contact_name AS fcontact_name,
