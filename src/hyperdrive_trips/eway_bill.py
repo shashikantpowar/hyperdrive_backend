@@ -78,12 +78,12 @@ def update_table(response_payload, bol_no):
 
 def mark_ewaybill_submitted(bol_no):
     """
-    UPSERTs the trip_documents record with ewaybill_status='submitted'.
+    UPSERTs the trip_documents record with eway_bill_status='submitted'.
     """
     upsert_query = text(f"""
         INSERT INTO {HYPERDRIVE_SCHEMA}.trip_documents (
             bol_no,
-            ewaybill_status,
+            eway_bill_status,
             created_at,
             updated_at
         ) VALUES (
@@ -94,7 +94,7 @@ def mark_ewaybill_submitted(bol_no):
         )
         ON CONFLICT (bol_no) DO UPDATE
         SET 
-            ewaybill_status = 'submitted',
+            eway_bill_status = 'submitted',
             updated_at = CURRENT_TIMESTAMP
     """)
 
