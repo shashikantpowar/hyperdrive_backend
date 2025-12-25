@@ -406,7 +406,8 @@ class BreakdownProcess():
             "newTripId": new_trip_id,
             "rowsCopied": len(filtered_rows),
             "vehicleId": vehicle_id,
-            "padlockId": original_padlock_id
+            "padlockId": original_padlock_id,
+            "status": "Breakdown"
         }
     
     # def create_breakdown_trip(self, trip_id):
