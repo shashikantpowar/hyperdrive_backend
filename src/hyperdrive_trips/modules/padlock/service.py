@@ -35,6 +35,16 @@ class PadlockProcess():
         print("🐍 File: breakdown/service.py | Line: 28 | _get_trip ~ q",q)
         return self.session.execute(q, {"t": trip_id}).mappings().fetchone()
 
+    def _get_trip_track_details(self, track_id):
+        q = text(f"""
+            SELECT lat, lng, loc_type, status
+            FROM {HYPERDRIVE_SCHEMA}.trip t
+            WHERE track_id = :t
+            GROUP BY 1,2,3,4,5,6,7, 8
+        """)
+        print("🐍 File: breakdown/service.py | Line: 28 | _get_trip ~ q",q)
+        return self.session.execute(q, {"t": track_id}).mappings().fetchone()
+
     def _get_padlock(self, asset_id):
         q = text(f"""
             SELECT id, asset_id, device_id
@@ -115,11 +125,25 @@ class PadlockProcess():
         lat = float(payload.get("lat"))
         lng = float(payload.get("lng"))
         store_id = payload.get("loc")
-
+        track_id = payload.get("track_id")
+        loc_type = "stop"
         trip = self._get_trip(trip_id)
+        if store_id:
+            if self.allowed_locations and int(store_id) not in self.allowed_locations:
+                raise Exception("You do not have enough permissions to open the padlock for this store.")
+            store = self._get_store_latlng(store_id)
+            if not store:
+                raise Exception("Invalid store/location.")
+        else:
+            if track_id:
+                trip_track_details = self._get_trip_track_details(track_id)
+                if not trip_track_details:
+                    raise Exception("Invalid track.")
+                lat = float(trip_track_details.get("lat"))
+                lng = float(trip_track_details.get("lng"))
+                loc_type = trip_track_details.get("loc_type")
+                status = trip_track_details.get("status")
 
-        if self.allowed_locations and int(store_id) not in self.allowed_locations:
-            raise Exception("You do not have enough permissions to open the padlock for this store.")
         if not trip:
             raise Exception("Trip does not exist.")
         if not trip.is_active:
@@ -133,30 +157,29 @@ class PadlockProcess():
         if assigned.trip_id != trip_id:
             raise Exception(f"Padlock is attached to another trip: {assigned.get('trip_reference')}")
 
-        store = self._get_store_latlng(store_id)
-        if not store:
-            raise Exception("Invalid store/location.")
-                
-        distance_m = self.haversine(float(lat), float(lng), store.get("latitude"), store.get("longitude")) * 1000
 
-        # if distance_m > 5000:
-        #     raise Exception(f"Location too far: {int(distance_m)} metres")
-        row = {"trip_id": trip_id, "padlock_id": trip.get("device_id"), "pl_open": True}
+        if loc_type == "breakdown":
+            row = {"trip_id": trip_id, "padlock_id": trip.get("device_id"), "pl_open": True}
+        else:
+            distance_m = self.haversine(float(lat), float(lng), store.get("latitude"), store.get("longitude")) * 1000
+            # if distance_m > 5000:
+            #     raise Exception(f"Location too far: {int(distance_m)} metres")
+            row = {"trip_id": trip_id, "padlock_id": trip.get("device_id"), "pl_open": True}
         result = {snack_to_camel_case(k): v for k, v in dict(row).items()} if row else {}
         return result    
 
     def update(self, payload):
         trip_id = payload.get("trip_id")
-        store_id = payload.get("loc")
+        store_id = payload.get("loc", None)
         track_id = payload.get("track_id")
         sdk_response = payload.get("sdk_response")
         status = payload.get("status", False)
         print("🐍 File: padlock/service.py | Line: 148 | update ~ sdk_response",sdk_response)
 
         trip = self._get_trip(trip_id)
-
-        if self.allowed_locations and int(store_id) not in self.allowed_locations:
-            raise Exception("You do not have enough permissions to open the padlock for this store.")
+        if store_id:
+            if self.allowed_locations and int(store_id) not in self.allowed_locations:
+                raise Exception("You do not have enough permissions to open the padlock for this store.")
         if not trip:
             raise Exception("Trip does not exist.")
         if not trip.is_active:
@@ -202,7 +225,7 @@ class PadlockProcess():
                 UPDATE {HYPERDRIVE_SCHEMA}.trip_track
                 SET loc_arr_act = NOW(), pl_open = :s,
                 updated_by = :u, updated_at = NOW()
-                WHERE trip_id = :t AND is_active = TRUE and loc = :l and track_id = :tid
+                WHERE trip_id = :t AND is_active = TRUE and track_id = :tid
                 RETURNING trip_id as tripId, {trip.get("padlock_id")} as padlockId, pl_open as plOpen, loc_arr_act::varchar as locArrAct, updated_at::varchar as updatedAt;
             """)
         row = self.session.execute(update_q,{"t": trip_id,"l": store_id, "u": str(self.user_id), "s": status, "tid": track_id}).mappings().fetchone()
