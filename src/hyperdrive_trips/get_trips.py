@@ -1000,10 +1000,10 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
                 ) ORDER BY tt_sub.sequence_order)
                 FROM
                     {HYPERDRIVE_SCHEMA}.trip_track tt_sub
-                INNER JOIN
+                LEFT JOIN
                     master.loc loc_detail ON tt_sub.loc = loc_detail.loc
                 WHERE
-                    tt_sub.trip_id = t.trip_id and tt_sub.loc_type = 'stop'
+                    tt_sub.trip_id = t.trip_id and tt_sub.loc_type in ('stop', 'breakdown')
             )::TEXT AS stops
         FROM
             {HYPERDRIVE_SCHEMA}.trip t
