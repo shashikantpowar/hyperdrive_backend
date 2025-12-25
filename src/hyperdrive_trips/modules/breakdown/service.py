@@ -221,7 +221,6 @@ class BreakdownProcess():
         update_trip_q = text(f"""
             UPDATE {HYPERDRIVE_SCHEMA}.trip 
             SET trip_status = 'Breakdown',
-                is_nonops = True,
                 is_active = FALSE,
                 updated_by = :u, 
                 updated_at = NOW()            
@@ -234,8 +233,7 @@ class BreakdownProcess():
             UPDATE {HYPERDRIVE_SCHEMA}.trip_track
             SET status = 'Breakdown',
                 updated_by = :u,
-                updated_at = NOW(),
-                is_active = False
+                updated_at = NOW()
             WHERE trip_id = :t
               AND is_active = TRUE
               AND status IN ('Pending')
