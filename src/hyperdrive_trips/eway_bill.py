@@ -367,7 +367,8 @@ def generate_single_ewaybill_wrapper(bol_no, token_data):
         return {
             'bolNo': bol_no,
             'status': status,
-            'details': result
+            'url': None
+            #'details': result
         }
     except Exception as e:
         logger.error(f"Thread error for BOL {bol_no}: {str(e)}")

@@ -486,7 +486,8 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
                 (
                     SELECT COALESCE(json_agg(jsonb_build_object(
                         'bolNo', td.bol_no,
-                        'url', td.eway_bill_path
+                        'url', td.eway_bill_path,
+                        'status', td.eway_bill_status
                     )), '[]'::json)::text
                     FROM {HYPERDRIVE_SCHEMA}.trip_documents td
                     WHERE trip_id = :trip_id AND td.eway_bill_path IS NOT NULL
@@ -494,7 +495,8 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
                 (
                     SELECT COALESCE(json_agg(jsonb_build_object(
                         'bolNo', td.bol_no,
-                        'url', td.tax_invoice_path
+                        'url', td.tax_invoice_path,
+                        'status', td.tax_invoice_status
                     )), '[]'::json)::text
                     FROM {HYPERDRIVE_SCHEMA}.trip_documents td
                     WHERE trip_id = :trip_id AND td.tax_invoice_path IS NOT NULL
@@ -502,7 +504,8 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
                 (
                     SELECT COALESCE(json_agg(jsonb_build_object(
                         'bolNo', td.bol_no,
-                        'url', td.delivery_challan_path
+                        'url', td.delivery_challan_path,
+                        'status', td.dc_status
                     )), '[]'::json)::text
                     FROM {HYPERDRIVE_SCHEMA}.trip_documents td
                     WHERE trip_id = :trip_id AND td.delivery_challan_path IS NOT NULL
