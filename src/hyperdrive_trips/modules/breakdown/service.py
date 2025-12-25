@@ -218,7 +218,7 @@ class BreakdownProcess():
 
     def _update_trip_to_breakdown(self, trip_id):
         """Update original trip to set is_active=False and trip_status='Breakdown'"""
-        update_q = text(f"""
+        update_trip_q = text(f"""
             UPDATE {HYPERDRIVE_SCHEMA}.trip 
             SET trip_status = 'Breakdown',
                 is_active = FALSE,
@@ -226,8 +226,21 @@ class BreakdownProcess():
                 updated_at = NOW()            
             WHERE trip_id = :t
         """)
-
-        self.session.execute(update_q, {"t": trip_id, "u":self.user_id})        
+        
+        self.session.execute(update_trip_q, {"t": trip_id, "u": self.user_id})
+        
+        update_track_q = text(f"""
+            UPDATE {HYPERDRIVE_SCHEMA}.trip_track
+            SET status = 'Breakdown',
+                updated_by = :u,
+                updated_at = NOW(),
+                is_active = False
+            WHERE trip_id = :t
+              AND is_active = TRUE
+              AND status IN ('Pending')
+        """)
+        
+        self.session.execute(update_track_q, {"t": trip_id, "u": self.user_id})        
     
     def fetch_gps_location(self, fleet):
         lat, lng = 0.00, 0.00
@@ -374,10 +387,10 @@ class BreakdownProcess():
         new_trip = self._insert_trip_with_vehicle(new_trip_payload)
         new_trip_id = new_trip["trip_id"]
 
-        # new_seq = 1
-        # for row in filtered_rows:
-        #     self._insert_trip_track(row, new_trip_id, new_seq)
-        #     new_seq += 1
+        new_seq = 1
+        for row in filtered_rows:
+            self._insert_trip_track(row, new_trip_id, new_seq)
+            new_seq += 1
 
         self.session.commit()
 
