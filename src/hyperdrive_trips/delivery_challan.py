@@ -226,6 +226,7 @@ def generate_bulk_dcs(event, token_data=None):
             try:
                 body = json.loads(event.get('body', '{}'))
                 trip_id = body.get('tripId')
+                from_loc = body.get('fromLoc')
             except:
                 pass
         
@@ -233,6 +234,7 @@ def generate_bulk_dcs(event, token_data=None):
              # Fallback to query params
              query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
              trip_id = query_params.get('tripId')
+             from_loc = query_params.get('fromLoc')
 
         if not trip_id:
             return error_response(
@@ -249,11 +251,12 @@ def generate_bulk_dcs(event, token_data=None):
             SELECT DISTINCT bol_no
             FROM tran.shipment
             WHERE trip_id = :trip_id
+            AND from_loc = :from_loc
             AND bol_no IS NOT NULL
         """)
         
         with postgres_c.begin() as connection:
-            bol_df = pd.read_sql(bol_sql, con=connection, params={'trip_id': str(trip_id)})
+            bol_df = pd.read_sql(bol_sql, con=connection, params={'trip_id': str(trip_id), 'from_loc': from_loc})
         
         bol_list = bol_df['bol_no'].tolist()
         
