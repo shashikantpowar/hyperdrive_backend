@@ -155,6 +155,22 @@ class BreakdownProcess():
         """)
         return self.session.execute(sql, payload).mappings().first()
     
+    def _insert_trip_with_vehicle(self, payload):
+        """Insert breakdown trip with vehicle_id and padlock_id"""
+        sql = text(f"""
+            INSERT INTO {HYPERDRIVE_SCHEMA}.trip
+            (trip_reference, route_id, trip_status, is_active, 
+            trip_date, trip_start_time, 
+            is_adhoc, trip_source, updated_by, trip_brkdwn_id,
+            vehicle_id, padlock_id)
+            VALUES
+            (:trip_reference, :route_id, 'InTransit', TRUE,
+            :trip_date, :trip_start_time, TRUE, 'fleet', :updated_by, :trip_id,
+            :vehicle_id, :padlock_id)
+            RETURNING trip_id, trip_reference, created_at
+        """)
+        return self.session.execute(sql, payload).mappings().first()
+    
     def _insert_trip_track(self, row, new_trip_id, new_seq):
         sql = text(f"""
             INSERT INTO {HYPERDRIVE_SCHEMA}.trip_track
@@ -200,12 +216,15 @@ class BreakdownProcess():
 
         self.session.execute(sql, payload)
 
-    def _update_trip(self, trip_id):
+    def _update_trip_to_breakdown(self, trip_id):
+        """Update original trip to set is_active=False and trip_status='Breakdown'"""
         update_q = text(f"""
             UPDATE {HYPERDRIVE_SCHEMA}.trip 
             SET trip_status = 'Breakdown',
-            updated_by = :u, updated_at = NOW()            
-            WHERE trip_id = :t AND is_active = TRUE
+                is_active = FALSE,
+                updated_by = :u, 
+                updated_at = NOW()            
+            WHERE trip_id = :t
         """)
 
         self.session.execute(update_q, {"t": trip_id, "u":self.user_id})        
@@ -274,7 +293,7 @@ class BreakdownProcess():
         except Exception as error:
             return lat, lng
 
-    def create_breakdown_trip(self, trip_id):
+    def create_breakdown_trip(self, trip_id, vehicle_id):
         
         trip = self._get_trip(trip_id)
         print("🐍 File: breakdown/service.py | Line: 206 | create_breakdown_trip ~ trip",trip)
@@ -290,12 +309,14 @@ class BreakdownProcess():
             if r["is_active"] and r["status"].lower() == "completed":
                 last_completed_row = r
 
-        vehicle_id = trip["vehicle_id"]
-        if vehicle_id:
-            fleet = self._get_fleet(vehicle_id) 
+        original_vehicle_id = trip["vehicle_id"]
+        original_padlock_id = trip.get("padlock_id")
+        
+        if original_vehicle_id:
+            fleet = self._get_fleet(original_vehicle_id) 
             lat, lng = self.fetch_gps_location(fleet)
 
-        if not vehicle_id:
+        if not original_vehicle_id:
             raise Exception("No vehicle assigned to the active trip")
 
         if not last_completed_row:
@@ -343,16 +364,20 @@ class BreakdownProcess():
             "trip_date": trip["trip_date"],
             "trip_start_time": trip["trip_start_time"],
             "updated_by": self.user_id,
-            "trip_id": trip_id
+            "trip_id": trip_id,
+            "vehicle_id": vehicle_id,
+            "padlock_id": original_padlock_id
         }
-        self._update_trip(trip_id)
-        new_trip = self._insert_trip(new_trip_payload)
+        
+        self._update_trip_to_breakdown(trip_id)
+        
+        new_trip = self._insert_trip_with_vehicle(new_trip_payload)
         new_trip_id = new_trip["trip_id"]
 
-        new_seq = 1
-        for row in filtered_rows:
-            self._insert_trip_track(row, new_trip_id, new_seq)
-            new_seq += 1
+        # new_seq = 1
+        # for row in filtered_rows:
+        #     self._insert_trip_track(row, new_trip_id, new_seq)
+        #     new_seq += 1
 
         self.session.commit()
 
@@ -360,7 +385,9 @@ class BreakdownProcess():
             "message": "Breakdown trip created successfully",
             "originalTripId": trip_id,
             "newTripId": new_trip_id,
-            "rowsCopied": len(filtered_rows)
+            "rowsCopied": len(filtered_rows),
+            "vehicleId": vehicle_id,
+            "padlockId": original_padlock_id
         }
     
     # def create_breakdown_trip(self, trip_id):
