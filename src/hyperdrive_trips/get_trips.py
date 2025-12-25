@@ -1046,7 +1046,7 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
         trip_stops_sql = text(f"""
             SELECT loc, loc_dep_act::varchar
             FROM {HYPERDRIVE_SCHEMA}.trip_track t
-            where trip_id = :trip_id and is_active = True order by sequence_order;
+            where trip_id = :trip_id and is_active = True and loc is not null order by sequence_order;
         """)
         with postgres_c.begin() as connection:
             trip_stops = pd.read_sql(trip_stops_sql, con=connection, params={'trip_id': trip_id})
