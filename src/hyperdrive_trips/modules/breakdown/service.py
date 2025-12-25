@@ -346,6 +346,7 @@ class BreakdownProcess():
         
         if original_vehicle_id:
             fleet = self._get_fleet(original_vehicle_id) 
+            # lat, lng =  12.85642, 77.60235
             lat, lng = self.fetch_gps_location(fleet)
 
         if not original_vehicle_id:
@@ -419,54 +420,80 @@ class BreakdownProcess():
             new_seq += 1
 
         # --- Cost Allocation Logic ---
-        # Get last completed stop and destination from trip_track
         # For original trip: calculate from last completed stop to breakdown
-        # For breakdown trip: calculate from breakdown to sink
+        # For breakdown trip: calculate from breakdown through all remaining stops to sink
         
         dest_row = next((r for r in tracks if r["loc_type"] == "sink"), None)
         
         original_actual_km = float(trip.get("actual_km") or 0)
         original_actual_cost = float(trip.get("actual_cost") or 0)
-        
+        print(original_actual_km)
+        print(original_actual_cost)
+        print("-------")
+        print(last_completed_row)
+        print(dest_row)
+        print(lat)
+        print(lng)
+        print(original_actual_km)
         if last_completed_row and dest_row and lat and lng and original_actual_km > 0:
             last_completed_loc_code = last_completed_row.get("loc")
-            dest_loc_code = dest_row.get("loc")
             
             loc_query = text(f"""
-                SELECT loc, latitude, longitude
+                SELECT latitude, longitude
                 FROM master.loc
-                WHERE loc IN (:last_completed_loc, :dest_loc)
+                WHERE loc = :loc_code
             """)
             
-            loc_results = self.session.execute(loc_query, {
-                'last_completed_loc': last_completed_loc_code,
-                'dest_loc': dest_loc_code
-            }).mappings().fetchall()
+            loc_result = self.session.execute(loc_query, {
+                'loc_code': last_completed_loc_code
+            }).fetchone()
             
-            # Create a dict for easy lookup
-            loc_coords = {row['loc']: {'lat': float(row['latitude']), 'lng': float(row['longitude'])} for row in loc_results}
-            
-            if last_completed_loc_code in loc_coords and dest_loc_code in loc_coords:
-                last_completed_lat = loc_coords[last_completed_loc_code]['lat']
-                last_completed_lng = loc_coords[last_completed_loc_code]['lng']
-                dest_lat = loc_coords[dest_loc_code]['lat']
-                dest_lng = loc_coords[dest_loc_code]['lng']
+            if loc_result:
+                last_completed_lat = float(loc_result[0])
+                last_completed_lng = float(loc_result[1])
                 
                 distance_to_breakdown = self.haversine_distance(last_completed_lat, last_completed_lng, lat, lng)
                 
-                distance_from_breakdown = self.haversine_distance(lat, lng, dest_lat, dest_lng)
+                remaining_stops = [
+                    r for r in tracks 
+                    if r["sequence_order"] > breakdown_seq 
+                    and r["is_active"] 
+                    and r["loc"] is not None
+                ]
+                
+                remaining_stops.sort(key=lambda x: x["sequence_order"])
+                
+                distance_from_breakdown = 0
+                current_lat, current_lng = lat, lng
+                
+                for stop in remaining_stops:
+                    stop_loc_code = stop["loc"]
+                    
+                    # Fetch stop coordinates
+                    stop_loc_result = self.session.execute(loc_query, {
+                        'loc_code': stop_loc_code
+                    }).fetchone()
+                    
+                    if stop_loc_result:
+                        stop_lat = float(stop_loc_result[0])
+                        stop_lng = float(stop_loc_result[1])
+                        
+                        segment_distance = self.haversine_distance(current_lat, current_lng, stop_lat, stop_lng)
+                        distance_from_breakdown += segment_distance
+                        
+                        current_lat, current_lng = stop_lat, stop_lng
                 
                 total_remaining_distance = distance_to_breakdown + distance_from_breakdown
-                
+                print(total_remaining_distance, "TTTT")
                 if total_remaining_distance > 0:
                     percentage_to_breakdown = (distance_to_breakdown / total_remaining_distance) * 100
                 else:
                     percentage_to_breakdown = 0
-                
-                original_trip_cost = (original_actual_cost * percentage_to_breakdown) / 100
-                
-                breakdown_trip_cost = original_actual_cost - original_trip_cost
-                
+                print(percentage_to_breakdown, "BREAKDOWNN")
+                original_trip_cost = round((original_actual_cost * percentage_to_breakdown) / 100, 2)
+                print(original_trip_cost, "TRIP COSTTT")
+                breakdown_trip_cost = round(original_actual_cost - original_trip_cost, 2)
+                print(breakdown_trip_cost, "COSTTT")
                 update_original_cost_sql = text(f"""
                     UPDATE {HYPERDRIVE_SCHEMA}.trip
                     SET actual_km = :distance_traveled,
@@ -494,7 +521,6 @@ class BreakdownProcess():
                 })
         
         # --- End Cost Allocation ---
-
         self.session.commit()
 
         return {
