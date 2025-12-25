@@ -358,7 +358,7 @@ def update_trip_track(event, token_data=None, _is_global=False, _allowed_locatio
 
             ### PADLOCK IMAGE CHECK ###
             trip_image_id = None
-            if photo_type == 'padlock' and s3_key:
+            if photo_type in ('lockedPadlock','padlock') and s3_key:
                 from generate_s3_urls import validate_padlock_image
                 extracted_text, err_res = validate_padlock_image(s3_key, trip_id)
                 if err_res:
