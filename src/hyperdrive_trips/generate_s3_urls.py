@@ -26,6 +26,79 @@ logger.addHandler(handler)
 session = boto3.session.Session()
 s3_client = boto3.client("s3", region_name="ap-south-1")
 
+def validate_padlock_image(s3_key, trip_id):
+    """
+    Common function to extract padlock number using AI and validate it against the database.
+    Returns (extracted_text, error_response_dict)
+    """
+    try:
+        logger.info("Initiating AI scan for padlock image using S3 Key: %s", s3_key)
+        
+        file_obj = BytesIO()
+        s3_client.download_fileobj(S3_BUCKET, s3_key, file_obj)
+        file_obj.seek(0)
+        image_data = file_obj.read()
+
+        genai.configure(api_key=GEMINI_API_KEY)
+        model = genai.GenerativeModel("models/gemini-2.0-flash")
+
+        prompt = "Extract the large, bold number printed directly on the center of the black padlock face. Return ONLY the number. Ignore the numbers on the white sticker at the bottom."
+        
+        mime_type, _ = mimetypes.guess_type(s3_key)
+        if not mime_type:
+            mime_type = "image/jpeg"
+
+        response = model.generate_content([
+            {'mime_type': mime_type, 'data': image_data},
+            prompt
+        ])
+        
+        extracted_text = response.text.strip()
+        logger.info("AI scan result: %s", extracted_text)
+        
+        with postgres_c.begin() as connection:
+            trip_padlock_query = text(f"""
+                SELECT padlock_id
+                FROM {HYPERDRIVE_SCHEMA}.trip
+                WHERE trip_id = :trip_id
+            """)
+            trip_result = connection.execute(trip_padlock_query, {"trip_id": trip_id}).fetchone()
+            
+            if not trip_result or not trip_result[0]:
+                logger.error(f"No padlock assigned to trip {trip_id}")
+                return None, error_response(
+                    error="Failed",
+                    status_code=400,
+                    details="No padlock assigned to this trip"
+                )
+            
+            trip_padlock_id = trip_result[0]
+            
+            padlock_verify_query = text(f"""
+                SELECT lock_id
+                FROM {HYPERDRIVE_SCHEMA}.padlock_mast
+                WHERE id = :padlock_id AND lock_id = :extracted_lock_id
+            """)
+            padlock_result = connection.execute(padlock_verify_query, {
+                "padlock_id": trip_padlock_id,
+                "extracted_lock_id": extracted_text
+            }).fetchone()
+            
+            if not padlock_result:
+                logger.error(f"Padlock mismatch: extracted '{extracted_text}' does not match assigned padlock for trip {trip_id}")
+                return None, error_response(
+                    error="Failed",
+                    status_code=400,
+                    details=f"Padlock number mismatch. The scanned padlock '{extracted_text}' does not match the assigned padlock for this trip."
+                )
+            
+            logger.info(f"Padlock validation successful: {extracted_text} matches trip {trip_id}")
+            return extracted_text, None
+
+    except Exception as exc:
+        logger.error(f"Padlock validation failed: {exc}", exc_info=True)
+        return None, error_response(error="Failed", status_code=500, details=f"Padlock validation failed: {str(exc)}")
+
 @require_scope_or_location([TRIP_WRITE], "presigned url generation")
 def pre_signed_url_post(event: dict, token_data=None, _is_global=False, _allowed_locations=None) -> dict:
     """
@@ -141,37 +214,17 @@ def update_s3_key(event: dict, token_data=None, _is_global=False, _allowed_locat
         # Extract user id from token_data if present
         user_id = token_data.get("employee_id") if token_data else "unknown"
 
+        response_params = {
+            "trip_id": trip_id,
+            "s3_key": s3_key,
+            "photo_type": photo_type,
+        }
+
         if photo_type == 'padlock':
-            try:
-                logger.info("Initiating AI scan for padlock image using S3 Key...")
-                
-                file_obj = BytesIO()
-                s3_client.download_fileobj(S3_BUCKET, s3_key, file_obj)
-                file_obj.seek(0)
-                image_data = file_obj.read()
-
-                genai.configure(api_key=GEMINI_API_KEY)
-                model = genai.GenerativeModel("models/gemini-2.0-flash")
-
-                prompt = "Extract the large, bold number printed directly on the center of the black padlock face. Return ONLY the number. Ignore the numbers on the white sticker at the bottom."
-                
-                mime_type, _ = mimetypes.guess_type(s3_key)
-                if not mime_type:
-                    mime_type = "image/jpeg"
-
-                response = model.generate_content([
-                    {'mime_type': mime_type, 'data': image_data},
-                    prompt
-                ])
-                
-                extracted_text = response.text.strip()
-                logger.info("AI scan result: %s", extracted_text)
-                
-                response_params["extracted_padlock_number"] = extracted_text
-        
-            except Exception as ai_exc:
-                logger.error(f"AI Scan failed: {ai_exc}", exc_info=True)
-                return error_response(error="Failed",status_code=500,details=f"AI Scan failed: {str(ai_exc)}")
+            extracted_text, err_res = validate_padlock_image(s3_key, trip_id)
+            if err_res:
+                return err_res
+            response_params["extracted_padlock_number"] = extracted_text
 
 
         insert_sql = text(f"""
@@ -232,12 +285,7 @@ def update_s3_key(event: dict, token_data=None, _is_global=False, _allowed_locat
             logger.exception("Error generating presigned URL for key %s: %s", s3_key, exc)
             presigned_url = None
 
-        response_params = {
-            "trip_id": trip_id,
-            "s3_key": s3_key,
-            "photo_type": photo_type,
-            "presigned_url": presigned_url,
-        }
+        response_params["presigned_url"] = presigned_url
 
         camel_case_result = {snack_to_camel_case(k): v for k, v in response_params.items()}
 
@@ -305,7 +353,7 @@ def delete_trip_image(event: dict, token_data=None, _is_global=False, _allowed_l
 
         # Validate photo_type value
         photo_type = str(photo_type_param).strip()
-        valid_photo_types = ['preload', 'postload', 'padlock', 'proposedDistance']
+        valid_photo_types = ['preload', 'postload', 'padlock', 'proposedDistance', 'lockedPadlock']
         if photo_type not in valid_photo_types:
             return error_response(
                 error="Failed",

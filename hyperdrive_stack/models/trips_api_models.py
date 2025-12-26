@@ -17,7 +17,7 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
             required=["trip_id", "photo_type", "content_type"],
             properties={
                 "trip_id": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
-                "photo_type": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, enum=["preload", "postload", "padlock", "proposedDistance"]),
+                "photo_type": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, enum=["preload", "postload", "padlock", "proposedDistance", "lockedPadlock"]),
                 "content_type": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING)
             }
         )
@@ -83,7 +83,10 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
             properties={
                 "tripId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
                 "storeId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
-                "status": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, enum=["dispatched", "arrived"])
+                "status": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, enum=["dispatched", "arrived"]),
+                "trackId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "photoType": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, enum=["preload", "postload", "padlock", "proposedDistance","lockedPadlock"]),
+                "s3Key": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING)                
             }
         )
     )
@@ -182,7 +185,8 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
                 "loc": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
                 "tripId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
                 "lat": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
-                "lng": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING)
+                "lng": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "trackId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER)
             }
         )
     )
