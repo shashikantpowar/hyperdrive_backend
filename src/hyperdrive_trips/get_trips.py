@@ -490,7 +490,7 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
                         'status', td.eway_bill_status
                     )), '[]'::json)::text
                     FROM {HYPERDRIVE_SCHEMA}.trip_documents td
-                    WHERE trip_id = :trip_id AND td.eway_bill_path IS NOT NULL
+                    WHERE trip_id = :trip_id --AND td.eway_bill_path IS NOT NULL
                 )::TEXT AS trip_eway_bills,
                 (
                     SELECT COALESCE(json_agg(jsonb_build_object(
@@ -499,7 +499,7 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
                         'status', td.tax_invoice_status
                     )), '[]'::json)::text
                     FROM {HYPERDRIVE_SCHEMA}.trip_documents td
-                    WHERE trip_id = :trip_id AND td.tax_invoice_path IS NOT NULL
+                    WHERE trip_id = :trip_id --AND td.tax_invoice_path IS NOT NULL
                 )::TEXT AS trip_tax_invoices,
                 (
                     SELECT COALESCE(json_agg(jsonb_build_object(
@@ -508,7 +508,7 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
                         'status', td.dc_status
                     )), '[]'::json)::text
                     FROM {HYPERDRIVE_SCHEMA}.trip_documents td
-                    WHERE trip_id = :trip_id AND td.delivery_challan_path IS NOT NULL
+                    WHERE trip_id = :trip_id --AND td.delivery_challan_path IS NOT NULL
                 )::TEXT AS trip_del_challans
             FROM {HYPERDRIVE_SCHEMA}.trip t
             LEFT JOIN {HYPERDRIVE_SCHEMA}.trip_images preload  ON preload.trip_id = t.trip_id AND preload.entity_type = 'preload'
@@ -956,6 +956,8 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
             t.route_id,
             t.rate_id,
             t.trip_status,
+            t.trip_start_time::varchar,
+            t.trip_end_time::varchar,
             t.vehicle_id,  -- Remove COALESCE before going to Prod
             supp.supplier as vendor_id,
             supp.sup_name as vendor_name,
