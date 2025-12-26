@@ -174,7 +174,8 @@ class MasterCreationApi(Construct):
                 "method.request.querystring.effectiveTo": False,
                 "method.request.querystring.sortBy": False,
                 "method.request.querystring.sortOrder": False,
-                "method.request.querystring.isActive": False
+                "method.request.querystring.isActive": False,
+                "method.request.querystring.rateId": False
             },
             method_responses=method_response
         )
