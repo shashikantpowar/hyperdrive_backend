@@ -996,12 +996,15 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
                     'lockOpen',tt_sub.pl_open,
                     'trackId',tt_sub.track_id,
                     'lat',  coalesce(loc_detail.latitude, tt_sub.latitude::varchar),
-                    'long', coalesce(loc_detail.longitude, tt_sub.longitude::varchar)
+                    'long', coalesce(loc_detail.longitude, tt_sub.longitude::varchar),
+                    'lockedPadlockS3DownloadUrl', ti.image
                 ) ORDER BY tt_sub.sequence_order)
                 FROM
                     {HYPERDRIVE_SCHEMA}.trip_track tt_sub
                 LEFT JOIN
                     master.loc loc_detail ON tt_sub.loc = loc_detail.loc
+				LEFT JOIN
+                    {HYPERDRIVE_SCHEMA}.trip_images ti ON ti.id = tt_sub.trip_image_id
                 WHERE
                     tt_sub.trip_id = t.trip_id and tt_sub.loc_type in ('stop', 'breakdown')
             )::TEXT AS stops
@@ -1087,6 +1090,20 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
         trip_progress_df.columns = [snack_to_camel_case(col) for col in trip_progress_df.columns]
 
         response_data = trip_progress_df.to_dict("records")[0]
+
+        if response_data.get('stops'):
+            for stop in response_data['stops']:
+                s3_key = stop.get('lockedPadlockS3DownloadUrl')
+                if s3_key:
+                    try:
+                        presigned_url = s3_client.generate_presigned_url(
+                            'get_object',
+                            Params={'Bucket': S3_BUCKET, 'Key': s3_key},
+                            ExpiresIn=3600
+                        )
+                        stop['lockedPadlockS3DownloadUrl'] = presigned_url
+                    except Exception as e:
+                        stop['lockedPadlockS3DownloadUrl'] = None
 
         res = {
             "statusCode": 200,
