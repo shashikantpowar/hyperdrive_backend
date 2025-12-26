@@ -874,11 +874,11 @@ def mark_non_ops_route(event, token_data=None, _is_global=False, _allowed_locati
                 )
 
             trip_status = current_record[0]
-            if trip_status not in ('Created', 'Assigned', 'R2D'):
+            if trip_status not in ('Created', 'Assigned'):
                 return error_response(
                     error="Failed",
                     status_code=400,
-                    details=f"Non-ops cannot be marked for trip {trip_id}. Trip must be in 'Created', 'Assigned', or 'R2D' state, currently '{trip_status}'."
+                    details=f"Non-ops cannot be marked for trip {trip_id}. Trip must be in 'Created', 'Assigned' state, currently '{trip_status}'."
                 )
 
             # 5. Update trip track with non-ops information
