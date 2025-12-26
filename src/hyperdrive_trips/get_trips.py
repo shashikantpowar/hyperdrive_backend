@@ -188,7 +188,7 @@ def handle_get_created_trips(event, token_data=None, _is_global=False, _allowed_
                 cp.total_planned_stops,
                 cp.completed_stops
             ORDER BY
-                t.created_at {order}
+                t.trip_date {order}
             LIMIT
                 {page_size}
             OFFSET
