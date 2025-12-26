@@ -278,25 +278,59 @@ def update_trip_status(event, token_data, _is_global=False, _allowed_locations=N
 
             connection.execute(update_sql, params)
 
-            # 4. Perform the Update for trip_track
-            update_tt_sql = text(f"""
-                UPDATE {HYPERDRIVE_SCHEMA}.trip_track
-                SET
-                    loc_arr_act = CURRENT_TIMESTAMP,
-                    loc_dep_act = CURRENT_TIMESTAMP,
-                    status = 'Completed',
-                    updated_by = :user_id,
-                    updated_at = CURRENT_TIMESTAMP
-                WHERE trip_id = :trip_id
-                AND loc_type = 'source'
-            """)
+            if status == 'InTransit':
+                # 4. Perform the Update for trip_track
+                update_tt_sql = text(f"""
+                    UPDATE {HYPERDRIVE_SCHEMA}.trip_track
+                    SET
+                        loc_arr_act = CURRENT_TIMESTAMP,
+                        loc_dep_act = CURRENT_TIMESTAMP,
+                        status = 'Completed',
+                        updated_by = :user_id,
+                        updated_at = CURRENT_TIMESTAMP
+                    WHERE trip_id = :trip_id
+                    AND loc_type = 'source'
+                """)
 
-            params = {
-                'trip_id': trip_id,
-                'user_id': user_id
-            }
+                params = {
+                    'trip_id': trip_id,
+                    'user_id': user_id
+                }
 
-            connection.execute(update_tt_sql, params)
+                connection.execute(update_tt_sql, params)
+
+                # 5. Calculate and Update Cost
+                cost_calc_sql = text(f"""
+                    WITH CostCalc AS (
+                        SELECT
+                            tp.trip_id,
+                            CASE
+                                WHEN cm.freight_method = 'FR' THEN rtm.trip_rate
+                                WHEN cm.freight_method = 'PKM' THEN (COALESCE(tp.nonops_rev_km, tp.actual_km) * rtm.per_km_rate)
+                                ELSE ((rtm.mg_amount / rtm.min_guarantee_km) * COALESCE(tp.nonops_rev_km, tp.actual_km))
+                            END::FLOAT AS calculated_actual_cost,
+                            CASE
+                                WHEN cm.freight_method = 'FR' THEN rtm.trip_rate + COALESCE(rm.toll_cost, 0)
+                                WHEN cm.freight_method = 'PKM' THEN (COALESCE(tp.nonops_rev_km, tp.actual_km) * rtm.per_km_rate) + COALESCE(rm.toll_cost, 0)
+                                ELSE ((rtm.mg_amount / rtm.min_guarantee_km) * COALESCE(tp.nonops_rev_km, tp.actual_km)) + COALESCE(rm.toll_cost, 0)
+                            END::FLOAT AS calculated_total_cost
+                        FROM
+                            {HYPERDRIVE_SCHEMA}.trip tp
+                            JOIN {HYPERDRIVE_SCHEMA}.route_mast rm ON rm.route_id = tp.route_id
+                            JOIN {HYPERDRIVE_SCHEMA}.contract_mast cm ON cm.contract_id = tp.contract_id
+                            JOIN {HYPERDRIVE_SCHEMA}.rate_mast rtm ON rtm.rate_id = tp.rate_id
+                        WHERE
+                            tp.trip_id = :trip_id
+                    )
+                    UPDATE {HYPERDRIVE_SCHEMA}.trip t
+                    SET 
+                        actual_cost = c.calculated_actual_cost,
+                        tot_trip_cost = c.calculated_total_cost
+                    FROM CostCalc c
+                    WHERE t.trip_id = c.trip_id
+                """)
+                connection.execute(cost_calc_sql, {'trip_id': trip_id})
+                logger.info(f"Calculated and updated cost for trip {trip_id}")
 
         logger.info(f"Updated trip ID {trip_id} to status '{status}' by user {user_id}")
 
