@@ -565,7 +565,8 @@ def propose_updated_distance(event, token_data=None, _is_global=False, _allowed_
                 manual_rev_km_approval = :approval_status,
                 manual_rev_cost = :cost,
                 updated_by = :user_id,
-                trip_status = 'Ended'
+                trip_status = 'Ended',
+                tot_trip_cost = CASE WHEN :approval_status = 'Approved' THEN :cost ELSE tot_trip_cost END
             WHERE trip_id = :trip_id
             """)
 
