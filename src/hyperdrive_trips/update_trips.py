@@ -500,33 +500,34 @@ def propose_updated_distance(event, token_data=None, _is_global=False, _allowed_
             actual_km = trip_km_df.iloc[0]['actual_km']
 
             # 3. Determine the approval status based on the business logic
+
+            proposed_cost_cal_sql = text(f"""
+            SELECT
+                CASE
+                    WHEN cm.freight_method = 'FR' THEN rtm.trip_rate + rm.toll_cost
+                    WHEN cm.freight_method = 'PKM' THEN (:updated_km * rtm.per_km_rate) + rm.toll_cost
+                    ELSE ((rtm.mg_amount / rtm.min_guarantee_km) * :updated_km) + rm.toll_cost
+                END::FLOAT AS proposed_total_cost
+            FROM
+                {HYPERDRIVE_SCHEMA}.trip tp
+                LEFT JOIN {HYPERDRIVE_SCHEMA}.route_mast rm ON rm.route_id = tp.route_id
+                LEFT JOIN hyperdrive_dev.rate_mast rtm ON rtm.rate_id = tp.rate_id
+                LEFT JOIN hyperdrive_dev.contract_mast cm ON cm.contract_id = rtm.contract_id
+            WHERE
+                tp.trip_id = :trip_id
+            """)
+
+            # 3. FETCH the proposed cost
+            cost_result = pd.read_sql(proposed_cost_cal_sql, con=connection, params={'trip_id': trip_id, "updated_km": updated_km})
+            print("🐍 File: hyperdrive_trips/get_trips.py | Line: 1681 | propose_updated_distance ~ cost_result",cost_result)
+            proposed_total_cost = float(cost_result.iloc[0]['proposed_total_cost'])
+
             if abs(updated_km - actual_km) < 100:
                 approval_status = 'Approved'
                 response_status = 'Approved'
             else:
                 approval_status = 'Pending'
                 response_status = 'Pending Approval' # Changed for consistent response
-
-                proposed_cost_cal_sql = text(f"""
-                SELECT
-                    CASE
-                        WHEN cm.freight_method = 'FR' THEN rtm.trip_rate + rm.toll_cost
-                        WHEN cm.freight_method = 'PKM' THEN (:updated_km * rtm.per_km_rate) + rm.toll_cost
-                        ELSE ((rtm.mg_amount / rtm.min_guarantee_km) * :updated_km) + rm.toll_cost
-                    END::FLOAT AS proposed_total_cost
-                FROM
-                    {HYPERDRIVE_SCHEMA}.trip tp
-                    LEFT JOIN {HYPERDRIVE_SCHEMA}.route_mast rm ON rm.route_id = tp.route_id
-                    LEFT JOIN hyperdrive_dev.rate_mast rtm ON rtm.rate_id = tp.rate_id
-                    LEFT JOIN hyperdrive_dev.contract_mast cm ON cm.contract_id = rtm.contract_id
-                WHERE
-                    tp.trip_id = :trip_id
-                """)
-
-                # 3. FETCH the proposed cost
-                cost_result = pd.read_sql(proposed_cost_cal_sql, con=connection, params={'trip_id': trip_id, "updated_km": updated_km})
-                print("🐍 File: hyperdrive_trips/get_trips.py | Line: 1681 | propose_updated_distance ~ cost_result",cost_result)
-                proposed_total_cost = float(cost_result.iloc[0]['proposed_total_cost'])
 
                 proposed_cost_image_sql = text(f"""
                 SELECT ARRAY_AGG(image) as images FROM {HYPERDRIVE_SCHEMA}.trip_images tp WHERE tp.trip_id = :trip_id and entity_type = 'proposedDistance' """)
@@ -564,7 +565,8 @@ def propose_updated_distance(event, token_data=None, _is_global=False, _allowed_
                 manual_rev_km_approval = :approval_status,
                 manual_rev_cost = :cost,
                 updated_by = :user_id,
-                trip_status = 'Ended'
+                trip_status = 'Ended',
+                tot_trip_cost = CASE WHEN :approval_status = 'Approved' THEN :cost ELSE tot_trip_cost END
             WHERE trip_id = :trip_id
             """)
 
