@@ -173,8 +173,8 @@ def update_trip_stop_sequence(event, token_data=None, _is_global=False, _allowed
             
             update_trip_sql = text(f"""
                 UPDATE {HYPERDRIVE_SCHEMA}.trip
-                SET actual_km = :total_km,
-                actual_time = :total_min
+                SET nonops_rev_km = :total_km,
+                nonops_rev_time = :total_min
                 WHERE trip_id = :trip_id
             """)
             
@@ -934,20 +934,20 @@ def mark_non_ops_route(event, token_data=None, _is_global=False, _allowed_locati
             total_km, total_min = calculate_updated_distance(stops_list)
             
             # 7. Update the Trip with new distance
-            if total_km > 0:
-                update_trip_sql = text(f"""
-                    UPDATE {HYPERDRIVE_SCHEMA}.trip
-                    SET nonops_rev_km = :total_km,
-                        nonops_rev_time = :total_min,
-                        updated_at = CURRENT_TIMESTAMP
-                    WHERE trip_id = :trip_id
-                """)
-                connection.execute(update_trip_sql, {
-                    'total_km': float(total_km), 
-                    'trip_id': trip_id, 
-                    'total_min': total_min
-                })
-                logger.info(f"Recalculated distance for trip {trip_id}: {total_km} km")
+            # if total_km >= 0:
+            update_trip_sql = text(f"""
+                UPDATE {HYPERDRIVE_SCHEMA}.trip
+                SET nonops_rev_km = :total_km,
+                    nonops_rev_time = :total_min,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE trip_id = :trip_id
+            """)
+            connection.execute(update_trip_sql, {
+                'total_km': float(total_km), 
+                'trip_id': trip_id, 
+                'total_min': total_min
+            })
+            logger.info(f"Recalculated distance for trip {trip_id}: {total_km} km")
 
             response_result = {
                 "tripId": trip_id,
