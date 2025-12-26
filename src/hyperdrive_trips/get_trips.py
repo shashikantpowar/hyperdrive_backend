@@ -71,7 +71,7 @@ def handle_get_created_trips(event, token_data=None, _is_global=False, _allowed_
         # Build the dynamic WHERE clause and parameters dictionary
         params = {}
 
-        where_clauses = ["t.trip_date > CURRENT_DATE - INTERVAL '30 days'"]
+        where_clauses = ["t.trip_date > CURRENT_DATE - INTERVAL '30 days' AND (t.adhoc_approval_status in ('Approved') or adhoc_approval_status is null)"]
 
         # Add conditional filters
         if 'user' in query_params:
