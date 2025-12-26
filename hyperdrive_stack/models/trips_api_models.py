@@ -180,7 +180,7 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
         content_type="application/json",
         schema=apigw.JsonSchema(
             type=apigw.JsonSchemaType.OBJECT,
-            required=["loc", "tripId", "lat", "lng"],
+            required=["tripId", "lat", "lng"],
             properties={
                 "loc": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
                 "tripId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
