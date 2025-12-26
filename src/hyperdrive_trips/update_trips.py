@@ -328,6 +328,9 @@ def update_trip_track(event, token_data=None, _is_global=False, _allowed_locatio
         status = payload.get('status')
         # Extract user ID from token data
         user_id = token_data.get('employee_id') if token_data else 'unknown'
+        photo_type = payload.get("photoType")
+        s3_key = payload.get("s3Key")
+
 
         with postgres_c.begin() as connection:
             # Authorization check
@@ -353,6 +356,20 @@ def update_trip_track(event, token_data=None, _is_global=False, _allowed_locatio
 
             existing_arrival, existing_departure, seq_order = current_record
 
+            ### PADLOCK IMAGE CHECK ###
+            trip_image_id = None
+            if photo_type in ('lockedPadlock','padlock') and s3_key:
+                from generate_s3_urls import validate_padlock_image
+                extracted_text, err_res = validate_padlock_image(s3_key, trip_id)
+                if err_res:
+                    return err_res
+                insert_sql = text(f"""
+                    INSERT INTO {HYPERDRIVE_SCHEMA}.trip_images (image, entity_type, trip_id)
+                    VALUES (:s3_key,:photo_type,:trip_id)
+                    RETURNING id
+                """)
+                trip_image_id = connection.execute(insert_sql, {'s3_key': s3_key, 'photo_type': photo_type, 'trip_id': trip_id}).scalar()
+            
             # --- DISPATCH BEFORE ARRIVAL CHECK ---
             if status == 'dispatched' and not existing_arrival:
                 return error_response(error="Failed", details="Cannot dispatch - arrival must be recorded first.", status_code=400)
@@ -400,7 +417,8 @@ def update_trip_track(event, token_data=None, _is_global=False, _allowed_locatio
                 'trip_id': trip_id,
                 'loc': loc,
                 'status': status,
-                'user_id': user_id
+                'user_id': user_id,
+                'trip_image_id': trip_image_id
             }
 
             update_sql = text(f"""
@@ -413,6 +431,7 @@ def update_trip_track(event, token_data=None, _is_global=False, _allowed_locatio
                         WHEN :status = 'dispatched' THEN 'Completed'
                         ELSE status
                     END,
+                    trip_image_id = COALESCE(:trip_image_id, trip_image_id),
                     updated_by = :user_id
                 WHERE trip_id = :trip_id AND loc = :loc
             """)
@@ -427,7 +446,7 @@ def update_trip_track(event, token_data=None, _is_global=False, _allowed_locatio
             res =  {
                 "statusCode": 200,
                 "msg": "Success",
-                "result": {"tripId": trip_id, "storeId": loc, "status": status, "sequenceOrder": seq_order}
+                "result": {"tripId": trip_id, "storeId": loc, "status": status, "sequenceOrder": seq_order, "tripImageId": trip_image_id}
             }
             return to_proxy_response(res)
 

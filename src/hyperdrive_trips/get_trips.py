@@ -490,7 +490,7 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
                         'status', td.eway_bill_status
                     )), '[]'::json)::text
                     FROM {HYPERDRIVE_SCHEMA}.trip_documents td
-                    WHERE trip_id = :trip_id AND td.eway_bill_path IS NOT NULL
+                    WHERE trip_id = :trip_id --AND td.eway_bill_path IS NOT NULL
                 )::TEXT AS trip_eway_bills,
                 (
                     SELECT COALESCE(json_agg(jsonb_build_object(
@@ -499,7 +499,7 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
                         'status', td.tax_invoice_status
                     )), '[]'::json)::text
                     FROM {HYPERDRIVE_SCHEMA}.trip_documents td
-                    WHERE trip_id = :trip_id AND td.tax_invoice_path IS NOT NULL
+                    WHERE trip_id = :trip_id --AND td.tax_invoice_path IS NOT NULL
                 )::TEXT AS trip_tax_invoices,
                 (
                     SELECT COALESCE(json_agg(jsonb_build_object(
@@ -508,7 +508,7 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
                         'status', td.dc_status
                     )), '[]'::json)::text
                     FROM {HYPERDRIVE_SCHEMA}.trip_documents td
-                    WHERE trip_id = :trip_id AND td.delivery_challan_path IS NOT NULL
+                    WHERE trip_id = :trip_id --AND td.delivery_challan_path IS NOT NULL
                 )::TEXT AS trip_del_challans
             FROM {HYPERDRIVE_SCHEMA}.trip t
             LEFT JOIN {HYPERDRIVE_SCHEMA}.trip_images preload  ON preload.trip_id = t.trip_id AND preload.entity_type = 'preload'
@@ -956,6 +956,8 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
             t.route_id,
             t.rate_id,
             t.trip_status,
+            t.trip_start_time::varchar,
+            t.trip_end_time::varchar,
             t.vehicle_id,  -- Remove COALESCE before going to Prod
             supp.supplier as vendor_id,
             supp.sup_name as vendor_name,
@@ -995,15 +997,18 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
                     'isActive', tt_sub.is_active,
                     'lockOpen',tt_sub.pl_open,
                     'trackId',tt_sub.track_id,
-                    'lat', loc_detail.latitude,
-                    'long', loc_detail.longitude
+                    'lat',  coalesce(loc_detail.latitude, tt_sub.latitude::varchar),
+                    'long', coalesce(loc_detail.longitude, tt_sub.longitude::varchar),
+                    'lockedPadlockS3DownloadUrl', ti.image
                 ) ORDER BY tt_sub.sequence_order)
                 FROM
                     {HYPERDRIVE_SCHEMA}.trip_track tt_sub
-                INNER JOIN
+                LEFT JOIN
                     master.loc loc_detail ON tt_sub.loc = loc_detail.loc
+				LEFT JOIN
+                    {HYPERDRIVE_SCHEMA}.trip_images ti ON ti.id = tt_sub.trip_image_id
                 WHERE
-                    tt_sub.trip_id = t.trip_id and tt_sub.loc_type = 'stop'
+                    tt_sub.trip_id = t.trip_id and tt_sub.loc_type in ('stop', 'breakdown')
             )::TEXT AS stops
         FROM
             {HYPERDRIVE_SCHEMA}.trip t
@@ -1088,6 +1093,20 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
 
         response_data = trip_progress_df.to_dict("records")[0]
 
+        if response_data.get('stops'):
+            for stop in response_data['stops']:
+                s3_key = stop.get('lockedPadlockS3DownloadUrl')
+                if s3_key:
+                    try:
+                        presigned_url = s3_client.generate_presigned_url(
+                            'get_object',
+                            Params={'Bucket': S3_BUCKET, 'Key': s3_key},
+                            ExpiresIn=3600
+                        )
+                        stop['lockedPadlockS3DownloadUrl'] = presigned_url
+                    except Exception as e:
+                        stop['lockedPadlockS3DownloadUrl'] = None
+
         res = {
             "statusCode": 200,
             "msg": "Success",
@@ -1102,7 +1121,6 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
         logger.error(f"Error retrieving trip progress details for trip_id {trip_id}: {str(e)}")
         return error_response(error="Failed", status_code=500, details=f"An unexpected error occurred: {str(e)}")
     
-
 @require_scope_for_any_location(TRIP_WRITE)
 def end_trip(payload, token_data=None, _allowed_locations=None):
     """
