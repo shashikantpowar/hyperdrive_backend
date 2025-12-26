@@ -507,6 +507,11 @@ class RateService:
             where.append("rm.is_active = :is_active")
             query_params["is_active"] = is_active
 
+        if "rate_id" in params and params["rate_id"] is not None:
+            rate_id = params["rate_id"]
+            where.append("rm.rate_id = :rate_id")
+            query_params["rate_id"] = rate_id
+
         where_sql = " AND ".join(where)
 
         sort_by = params.get("sort_by", "effective_from")
