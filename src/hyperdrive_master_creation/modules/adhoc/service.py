@@ -112,7 +112,7 @@ class AdhocTripService:
             JOIN {secrets.SCHEMA}.trip_track tt ON t.trip_id = tt.trip_id
             WHERE 
                 t.is_active = TRUE
-                AND t.trip_status IN ('Created','Assigned','R2D')
+                AND t.trip_status IN ('Created','Assigned')
                 AND t.trip_date::date = CURRENT_DATE + 1
                 AND (adhoc_approval_status in ('Approved') or adhoc_approval_status is null)
             GROUP BY t.trip_id, t.trip_reference
