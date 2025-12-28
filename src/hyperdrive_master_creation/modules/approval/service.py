@@ -572,6 +572,13 @@ class ApprovalService:
             return
 
         if action == "YES":
+            update_trip_adhoc_sql = text(f"""
+                UPDATE {secrets.SCHEMA}.trip
+                SET is_adhoc = TRUE
+                WHERE trip_id = ANY(:trip_ids)
+            """)
+            self.c.execute(update_trip_adhoc_sql, {"trip_ids": overlapping_ids})
+
             update_track_sql = text(f"""
                 UPDATE {secrets.SCHEMA}.trip_track
                 SET is_active = False
@@ -629,6 +636,43 @@ class ApprovalService:
 
             self.c.execute(reject_approval_sql, {"trip_ids": cancelled_trip_ids})
             print("🧹 Auto-rejected pending approvals for trips:", cancelled_trip_ids)
+
+            active_trip_ids = list(set(overlapping_ids) - set(cancelled_trip_ids))
+            if active_trip_ids:
+                for tid in active_trip_ids:
+                    stops_q = text(f"""
+                        SELECT loc FROM {secrets.SCHEMA}.trip_track
+                        WHERE trip_id = :tid AND is_active = TRUE
+                        ORDER BY sequence_order
+                    """)
+                    stops = [int(r["loc"]) for r in self.c.execute(stops_q, {"tid": tid}).mappings().all()]
+                    
+                    if len(stops) < 2:
+                        continue
+
+                    total_km = 0
+                    total_min = 0
+                    for i in range(1, len(stops)):
+                        from_l, to_l = stops[i-1], stops[i]
+                        d_q = text(f"""
+                            SELECT distance_google, duration_google 
+                            FROM {secrets.SCHEMA}.distance_matrix 
+                            WHERE from_loc = :f AND to_loc = :t 
+                            LIMIT 1
+                        """)
+                        d_row = self.c.execute(d_q, {"f": from_l, "t": to_l}).mappings().first()
+                        if d_row:
+                            total_km += float(d_row["distance_google"] or 0)
+                            total_min += int(d_row["duration_min"] or 0)
+                    
+                    self.c.execute(text(f"""
+                        UPDATE {secrets.SCHEMA}.trip
+                        SET nonops_rev_km = :km, 
+                            nonops_rev_time = :tm,
+                            updated_at = NOW()
+                        WHERE trip_id = :tid
+                    """), {"km": total_km, "tm": total_min, "tid": tid})
+                print(f"📏 Recalculated metrics for trips: {active_trip_ids}")
 
         else:
             cancel_sql = text(f"""
