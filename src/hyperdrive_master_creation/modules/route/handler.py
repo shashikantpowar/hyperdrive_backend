@@ -1,4 +1,4 @@
-from .service import RouteService, RouteAlreadyExist, RouteNameAlreadyExist
+from .service import RouteService, RouteAlreadyExist, RouteNameAlreadyExist, SameRouteError, InvalidRoute
 from app_config.session import session_scope
 from datetime import datetime
 from utils.http_response import error_response, success_response
@@ -87,6 +87,12 @@ def create_route(**kwargs):
     except RouteAlreadyExist as e:
         return error_response(status_code=400, error= f"Route with same or subset of stores already exists.")
     
+    except SameRouteError as e:
+        return error_response(status_code=400, error= f"For a 2-stop route, Source and sink cannot be the same.")
+
+    except InvalidRoute as e:
+        return error_response(status_code=400, error= f"At least two stops are required to create a route.")
+
     except Exception as e:
         print("🐍 File: route/handler.py | create_route | Exception:", e)
         traceback.print_exc()

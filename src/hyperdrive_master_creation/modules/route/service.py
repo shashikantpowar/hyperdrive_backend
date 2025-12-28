@@ -13,14 +13,22 @@ import json
 from typing import Dict, Any, Tuple, List
 import traceback
 from modules.approval.service import ApprovalService
+
 class RouteNotFound(Exception):
     pass
 
 class RouteAlreadyExist(Exception):
     pass
 
+class InvalidRoute(Exception):
+    pass
+
+class SameRouteError(Exception):
+    pass
+
 class RouteNameAlreadyExist(Exception):
     pass
+
 class RouteService:
     def __init__(self, conn: Connection, owner_user_id: int):
         self.c = conn
@@ -36,7 +44,7 @@ class RouteService:
         stops = payload.get("stops", [])
 
         if not stops or len(stops) < 2:
-            raise Exception("At least two stops are required to create a route.")
+            raise InvalidRoute
 
         ordered_locs = [self._as_int_loc(s) for s in stops]
         new_store_set = set(ordered_locs)
@@ -44,7 +52,7 @@ class RouteService:
         new_seq = ordered_locs
         
         if len(new_seq) == 2 and new_seq[0] == new_seq[-1]:
-            raise Exception("For a 2-stop route, Source and sink cannot be the same.")
+            raise SameRouteError
 
         eff_from = datetime.strptime(payload["effective_from"], "%Y-%m-%d").date() if payload.get("effective_from") else None
         eff_to   = datetime.strptime(payload["effective_to"],   "%Y-%m-%d").date() if payload.get("effective_to")   else None
