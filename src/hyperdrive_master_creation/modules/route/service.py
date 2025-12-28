@@ -42,6 +42,9 @@ class RouteService:
         new_store_set = set(ordered_locs)
         # new_stores = {int(stop["loc"]) if isinstance(stop, dict) else int(stop) for stop in stops}
         new_seq = ordered_locs
+        
+        if len(new_seq) == 2 and new_seq[0] == new_seq[-1]:
+            raise Exception("For a 2-stop route, Source and sink cannot be the same.")
 
         eff_from = datetime.strptime(payload["effective_from"], "%Y-%m-%d").date() if payload.get("effective_from") else None
         eff_to   = datetime.strptime(payload["effective_to"],   "%Y-%m-%d").date() if payload.get("effective_to")   else None
@@ -60,19 +63,14 @@ class RouteService:
         print("🐍 File: route/service.py | Line: 59 | create ~ existing_routes",existing_routes)
 
         for r in existing_routes:
-            existing_stores = set(r["store_seq"] or [])
-            if not existing_stores:
+            existing_seq = list(r["store_seq"] or [])
+            if not existing_seq:
                 continue
             
             overlap = not (eff_to < r["eff_from"] or eff_from > r["eff_to"])
-            existing_seq = list(r["store_seq"] or [])
-            exact_match = (new_seq == existing_seq)
-
-            # same_or_subset = new_store_set.issubset(existing_stores) or new_store_set == existing_stores
-            # same_window = (eff_from == r["eff_from"]) and (eff_to == r["eff_to"])
-            # print("🐍 File: route/service.py | Line: 61 | create ~ same_window",same_window)
-            if overlap and exact_match:
-                print("⚠️ Overlapping route found:", r["route_id"])
+            
+            if overlap and set(new_seq) == set(existing_seq) and len(new_seq) == len(existing_seq):
+                print(f"⚠️ Overlapping route set found: {r['route_id']} with stops {existing_seq}")
                 raise RouteAlreadyExist
             # if new_stores.issubset(existing_stores) or new_stores == existing_stores:
             #     raise RouteAlreadyExist
