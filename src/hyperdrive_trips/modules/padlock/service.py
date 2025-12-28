@@ -47,7 +47,7 @@ class PadlockProcess():
 
     def _get_padlock(self, asset_id):
         q = text(f"""
-            SELECT id, asset_id, device_id
+            SELECT id, asset_id, device_id, battery_percentage, updated_at
             FROM {HYPERDRIVE_SCHEMA}.padlock_mast
             WHERE asset_id = :a AND is_active = TRUE
         """)
@@ -74,12 +74,26 @@ class PadlockProcess():
         if not trip.get("is_active"):
             raise Exception("Trip is inactive; cannot assign padlock")
     
-        padlock_id = self._get_padlock(asset_id)
-        if not padlock_id:
+        padlock_record = self._get_padlock(asset_id)
+        if not padlock_record:
             raise Exception("Asset Id Invalid")
-        is_padlock_already_assigned = self._get_padlock_assigned_trip(padlock_id.get("id"))
+
+        is_padlock_already_assigned = self._get_padlock_assigned_trip(padlock_record.get("id"))
         if is_padlock_already_assigned:
             raise Exception(f"""Lock already assigned to the active trip - {is_padlock_already_assigned.get('trip_reference')}""")
+
+        # Battery check: Block assignment if battery < 18% and updated within last 48 hours
+        battery = padlock_record.get("battery_percentage")
+        updated_at = padlock_record.get("updated_at")
+        if battery is not None and updated_at:
+            current_date = datetime.now().date()
+            if isinstance(updated_at, str):
+                updated_at = datetime.fromisoformat(updated_at)
+            last_updated_date = updated_at.date()
+            if (current_date - last_updated_date).days <= 1:
+                if battery < 18:
+                    raise Exception(f"Low battery ({battery}%). Please charge the device before assigning.")
+
         
         update_q = text(f"""
             UPDATE {HYPERDRIVE_SCHEMA}.trip 
@@ -88,7 +102,7 @@ class PadlockProcess():
             WHERE trip_id = :t AND is_active = TRUE
             RETURNING trip_id, padlock_id, trip_status, updated_at::varchar;
         """)
-        row = self.session.execute(update_q,{"f": padlock_id.get("id"), "t": trip_id,"u": str(self.user_id)}).mappings().fetchone()
+        row = self.session.execute(update_q,{"f": padlock_record.get("id"), "t": trip_id,"u": str(self.user_id)}).mappings().fetchone()
         self.session.commit()
         result = {snack_to_camel_case(k): v for k, v in dict(row).items()} if row else {}
         return result    
@@ -174,7 +188,8 @@ class PadlockProcess():
         track_id = payload.get("track_id")
         sdk_response = payload.get("sdk_response")
         status = payload.get("status", False)
-        print("🐍 File: padlock/service.py | Line: 148 | update ~ sdk_response",sdk_response)
+        battery_percentage = payload.get("battery_percentage")
+        print("🐍 File: padlock/service.py | Line: 177 | update ~ sdk_response",sdk_response)
 
         trip = self._get_trip(trip_id)
         if store_id:
@@ -229,6 +244,16 @@ class PadlockProcess():
                 RETURNING trip_id as tripId, {trip.get("padlock_id")} as padlockId, pl_open as plOpen, loc_arr_act::varchar as locArrAct, updated_at::varchar as updatedAt;
             """)
         row = self.session.execute(update_q,{"t": trip_id,"l": store_id, "u": str(self.user_id), "s": status, "tid": track_id}).mappings().fetchone()
+        
+        if battery_percentage is not None and trip.get("padlock_id"):
+            update_padlock_sql = text(f"""
+                UPDATE {HYPERDRIVE_SCHEMA}.padlock_mast
+                SET battery_percentage = :bp,
+                    updated_at = NOW()
+                WHERE id = :pid
+            """)
+            self.session.execute(update_padlock_sql, {"bp": battery_percentage, "pid": trip.get("padlock_id")})
+
         self.session.commit()
 
         result = {snack_to_camel_case(k): v for k, v in dict(row).items()} if row else {}
