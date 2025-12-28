@@ -188,7 +188,7 @@ def handle_get_created_trips(event, token_data=None, _is_global=False, _allowed_
                 cp.total_planned_stops,
                 cp.completed_stops
             ORDER BY
-                t.created_at {order}
+                t.trip_date {order}
             LIMIT
                 {page_size}
             OFFSET
@@ -1010,7 +1010,34 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
                     {HYPERDRIVE_SCHEMA}.trip_images ti ON ti.id = tt_sub.trip_image_id
                 WHERE
                     tt_sub.trip_id = t.trip_id and tt_sub.loc_type in ('stop', 'breakdown')
-            )::TEXT AS stops
+            )::TEXT AS stops,
+            (
+                SELECT COALESCE(json_agg(jsonb_build_object(
+                    'bolNo', td.bol_no,
+                    'url', td.eway_bill_path,
+                    'status', td.eway_bill_status
+                )), '[]'::json)::text
+                FROM {HYPERDRIVE_SCHEMA}.trip_documents td
+                WHERE trip_id = :trip_id --AND td.eway_bill_path IS NOT NULL
+            )::TEXT AS trip_eway_bills,
+            (
+                SELECT COALESCE(json_agg(jsonb_build_object(
+                    'bolNo', td.bol_no,
+                    'url', td.tax_invoice_path,
+                    'status', td.tax_invoice_status
+                )), '[]'::json)::text
+                FROM {HYPERDRIVE_SCHEMA}.trip_documents td
+                WHERE trip_id = :trip_id --AND td.tax_invoice_path IS NOT NULL
+            )::TEXT AS trip_tax_invoices,
+            (
+                SELECT COALESCE(json_agg(jsonb_build_object(
+                    'bolNo', td.bol_no,
+                    'url', td.delivery_challan_path,
+                    'status', td.dc_status
+                )), '[]'::json)::text
+                FROM {HYPERDRIVE_SCHEMA}.trip_documents td
+                WHERE trip_id = :trip_id --AND td.delivery_challan_path IS NOT NULL
+            )::TEXT AS trip_del_challans
         FROM
             {HYPERDRIVE_SCHEMA}.trip t
         LEFT JOIN (select trip_id , pl_open, track_id from {HYPERDRIVE_SCHEMA}.trip_track tt 
@@ -1089,6 +1116,9 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
                 behind_schedule = minutes_since_departure > total_min
 
         trip_progress_df['stops'] = trip_progress_df['stops'].apply(lambda x: json.loads(x) if x else [])
+        trip_progress_df['trip_eway_bills'] = trip_progress_df['trip_eway_bills'].apply(lambda x: json.loads(x) if x else [])
+        trip_progress_df['trip_tax_invoices'] = trip_progress_df['trip_tax_invoices'].apply(lambda x: json.loads(x) if x else [])
+        trip_progress_df['trip_del_challans'] = trip_progress_df['trip_del_challans'].apply(lambda x: json.loads(x) if x else [])
         trip_progress_df['behind_schedule'] = behind_schedule
         trip_progress_df.columns = [snack_to_camel_case(col) for col in trip_progress_df.columns]
 
