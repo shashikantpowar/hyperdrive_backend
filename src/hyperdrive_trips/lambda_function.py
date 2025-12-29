@@ -93,7 +93,7 @@ def main(event, context=None):
                 params = {
                     "page": int(query_params.get("page", 1)),
                     "page_size": int(query_params.get("page_size", 20)),
-                    "order": query_params.get("order", "desc").lower(),
+                    "sortOrder": query_params.get("sortOrder", "desc").lower(),
                     "user": user_id,
                     "trip_date": query_params.get("trip_date", ""),
                     "origin": query_params.get("origin", ""),

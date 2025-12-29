@@ -62,7 +62,7 @@ def handle_get_created_trips(event, token_data=None, _is_global=False, _allowed_
         # Authorization check and parameter validation
         page = int(query_params.get('page', 1))
         page_size = int(query_params.get('page_size', 20))
-        order = query_params.get('order', 'DESC')
+        order = query_params.get('sortOrder', 'DESC')
         print("🐍 File: hyperdrive_trips/get_trips.py | Line: 41 | handle_get_created_trips ~ query_params",query_params)
         
         page = max(1, page)
