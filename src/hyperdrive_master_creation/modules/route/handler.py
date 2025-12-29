@@ -1,4 +1,4 @@
-from .service import RouteService, RouteAlreadyExist, RouteNameAlreadyExist, SameRouteError, InvalidRoute
+from .service import RouteService, RouteAlreadyExist, RouteNameAlreadyExist, SameRouteError, InvalidRoute, ConsecutiveStopsError
 from app_config.session import session_scope
 from datetime import datetime
 from utils.http_response import error_response, success_response
@@ -92,6 +92,9 @@ def create_route(**kwargs):
 
     except InvalidRoute as e:
         return error_response(status_code=400, error= f"At least two stops are required to create a route.")
+
+    except ConsecutiveStopsError as e:
+        return error_response(status_code=400, error="Consecutive duplicate stops are not allowed (e.g., A -> A).")
 
     except Exception as e:
         print("🐍 File: route/handler.py | create_route | Exception:", e)
@@ -198,6 +201,9 @@ def update_route(**kwargs):
                 status_code=409,
                 error="Update failed: Another active route already exists for the overlapping date range."
             )
+        if isinstance(e, ConsecutiveStopsError):
+             return error_response(status_code=400, error="Consecutive duplicate stops are not allowed")
+             
         return error_response(status_code=500, error="Unexpected error while updating route.")
 
 def format_duration(minutes: float) -> str:

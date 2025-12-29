@@ -24,13 +24,13 @@ class PadlockProcess():
     def _get_trip(self, trip_id):
         q = text(f"""
             SELECT trip_id, vehicle_id, breakdown_vehicle_id, 
-                 t.is_active, trip_status, pm.device_id, t.padlock_id,  pm.device_id,
+                 t.is_active, trip_status, pm.device_id, t.padlock_id, pm.device_id, t.status,
                  ARRAY_AGG(ssm.loc ORDER BY ssm.sequence_order) as routes
             FROM {HYPERDRIVE_SCHEMA}.trip t
             INNER JOIN {HYPERDRIVE_SCHEMA}.store_sequence_mast ssm on ssm.route_id = t.route_id
             LEFT JOIN {HYPERDRIVE_SCHEMA}.padlock_mast pm on pm.id = t.padlock_id
             WHERE trip_id = :t
-            GROUP BY 1,2,3,4,5,6,7, 8
+            GROUP BY 1,2,3,4,5,6,7,8, 9
         """)
         print("🐍 File: breakdown/service.py | Line: 28 | _get_trip ~ q",q)
         return self.session.execute(q, {"t": trip_id}).mappings().fetchone()
@@ -46,7 +46,7 @@ class PadlockProcess():
 
     def _get_padlock(self, asset_id):
         q = text(f"""
-            SELECT id, asset_id, device_id, battery_percentage, updated_at
+            SELECT id, asset_id, device_id, battery_perc, updated_at
             FROM {HYPERDRIVE_SCHEMA}.padlock_mast
             WHERE asset_id = :a AND is_active = TRUE
         """)
@@ -82,15 +82,19 @@ class PadlockProcess():
             raise Exception(f"""Lock already assigned to the active trip - {is_padlock_already_assigned.get('trip_reference')}""")
 
         # Battery check: Block assignment if battery < 18% and updated within last 48 hours
-        battery = padlock_record.get("battery_percentage")
+        battery = padlock_record.get("battery_perc")
         updated_at = padlock_record.get("updated_at")
         if battery is not None and updated_at:
             current_date = datetime.now().date()
             if isinstance(updated_at, str):
                 updated_at = datetime.fromisoformat(updated_at)
             last_updated_date = updated_at.date()
-            if (current_date - last_updated_date).days <= 1:
+            days_diff = (current_date - last_updated_date).days
+            if days_diff <= 1:
                 if battery < 18:
+                    raise Exception(f"Low battery ({battery}%). Please charge the device before assigning.")
+            elif days_diff <= 10:
+                if battery < 25:
                     raise Exception(f"Low battery ({battery}%). Please charge the device before assigning.")
 
         
@@ -171,7 +175,7 @@ class PadlockProcess():
             raise Exception(f"Padlock is attached to another trip: {assigned.get('trip_reference')}")
 
 
-        if loc_type == "breakdown":
+        if trip.get("status").lower() == "breakdown":
             row = {"trip_id": trip_id, "padlock_id": trip.get("device_id"), "pl_open": True}
         else:
             distance_m = self.haversine(float(lat), float(lng), store.get("latitude"), store.get("longitude")) * 1000
