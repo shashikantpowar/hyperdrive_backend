@@ -1320,7 +1320,7 @@ def doc_gen_status(event, token_data=None, _allowed_locations=None):
             td.tax_invoice_path,
             td.ewb_date
         FROM
-            tran.shipment sh
+            {TRAN_SCHEMA}.shipment sh
         LEFT JOIN
             master.loc l1 ON sh.from_loc = l1.loc
         LEFT JOIN
@@ -1375,9 +1375,9 @@ def is_doc_gen_required(event, token_data=None, _is_global=False, _allowed_locat
                 return error_response(error="Failed", details="Forbidden: You do not have permission to access this location.", status_code=403)
 
         # 3. Secure SQL Query
-        base_sql = text("""
+        base_sql = text(f"""
             SELECT DISTINCT shipment, order_no, bol_no, from_loc, to_loc,trip_id
-            FROM tran.shipment
+            FROM {TRAN_SCHEMA}.shipment
             WHERE trip_id = :trip_id_param 
             AND from_loc = :loc_param
         """)

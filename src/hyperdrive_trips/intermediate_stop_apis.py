@@ -41,9 +41,9 @@ def check_loc_shipment(event, token_data=None, _is_global=False, _allowed_locati
             return error_response(error="Failed", details="Required parameters 'tripId' and 'locCode' are missing.", status_code=400)
 
         # 2. SECURE SQL Query (No f-strings; use named parameters)
-        check_loc_shipment_sql = text("""
+        check_loc_shipment_sql = text(f"""
             SELECT 1 
-            FROM tran.shipment 
+            FROM {TRAN_SCHEMA}.shipment 
             WHERE trip_id = :trip_id_param 
               AND from_loc = :loc_param 
             LIMIT 1
