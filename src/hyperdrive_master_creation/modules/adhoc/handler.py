@@ -12,8 +12,16 @@ def preview_ad_hoc(**kwargs):
     token_data = kwargs.get("token_data") or {}
     payload = kwargs.get("payload") or {}
     user_id = token_data.get("employee_id")
+    allowed = kwargs.get("_allowed_locations")
 
     try:
+        if allowed is not None:
+             stops = payload.get("stops", [])
+             if stops:
+                  source_loc = str(stops[0])
+                  if source_loc not in set(map(str, allowed)):
+                       return error_response(status_code=403, error=f"Forbidden: You do not have permission to create trips from location {source_loc}")
+
         with session_scope() as s:
             svc = AdhocTripService(s, user_id)
             result = svc.preview_ad_hoc_trip(payload)
@@ -33,8 +41,16 @@ def create_ad_hoc(**kwargs):
     token_data = kwargs.get("token_data") or {}
     payload = kwargs.get("payload") or {}
     user_id = token_data.get("employee_id")
+    allowed = kwargs.get("_allowed_locations")
 
     try:
+        if allowed is not None:
+             stops = payload.get("stops", [])
+             if stops:
+                  source_loc = str(stops[0])
+                  if source_loc not in set(map(str, allowed)):
+                       return error_response(status_code=403, error=f"Forbidden: You do not have permission to create trips from location {source_loc}")
+
         with session_scope() as s:
             svc = AdhocTripService(s, user_id)
             result, status_code = svc.create_ad_hoc_trip(payload)

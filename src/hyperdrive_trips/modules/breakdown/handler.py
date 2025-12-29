@@ -13,7 +13,7 @@ from auth import require_scope, require_scope_or_location
 from .service import BreakdownProcess
 
 
-@require_scope_or_location([TRIP_WRITE])
+@require_scope_or_location([TRIP_WRITE], module="Breakdown Management")
 def update_trip_breakdown_vehicle(**kwargs):
     print("🐍 File: breakdown/handler.py | Line: 18 | undefined ~ kwargs",kwargs)
     payload = kwargs.get("event")
@@ -36,7 +36,7 @@ def update_trip_breakdown_vehicle(**kwargs):
     except Exception as error:
         return error_response(error=str(error))
     
-@require_scope_or_location([TRIP_WRITE])
+@require_scope_or_location([TRIP_WRITE], module="Breakdown Management")
 def create_brkdown_trip(**kwargs):
     payload = kwargs.get("event")
     print("🐍 File: breakdown/handler.py | Line: 43 | create_brkdown_trip ~ payload",payload)

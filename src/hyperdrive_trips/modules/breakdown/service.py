@@ -150,7 +150,7 @@ class BreakdownProcess():
             is_adhoc, trip_source, updated_by, trip_brkdwn_id)
             VALUES
             (:trip_reference, :route_id, 'Created', TRUE,
-            :trip_date, :trip_start_time, TRUE, 'fleet', :updated_by, :trip_id)
+            :trip_date, :trip_start_time, TRUE, 'HD_Breakdown', :updated_by, :trip_id)
             RETURNING trip_id, trip_reference, created_at
         """)
         return self.session.execute(sql, payload).mappings().first()
@@ -165,7 +165,7 @@ class BreakdownProcess():
             vehicle_id, padlock_id, rate_id, contract_id)
             VALUES
             (:trip_reference, :route_id, 'InTransit', TRUE,
-            :trip_date, :trip_start_time, TRUE, 'fleet', :updated_by, :trip_id,
+            :trip_date, :trip_start_time, TRUE, 'HD_Breakdown', :updated_by, :trip_id,
             :vehicle_id, :padlock_id, :rate_id, :contract_id)
             RETURNING trip_id, trip_reference, created_at
         """)
@@ -330,6 +330,10 @@ class BreakdownProcess():
         trip = self._get_trip(trip_id)
         if not trip:
             raise Exception("Trip not found")
+
+        if self.allowed_locations:
+            if trip.get("routes") and str(trip.get("routes")[0]) not in self.allowed_locations:
+                 raise Exception("Permission denied for creating breakdown trip")
 
         tracks = self._get_all_trip_track(trip_id)
         if not tracks:

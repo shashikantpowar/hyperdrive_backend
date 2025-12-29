@@ -14,7 +14,7 @@ from utils.constants import TRIP_VIEW, TRIP_WRITE, SUCCESS
 from auth import require_scope, require_scope_or_location
 from .service import PadlockProcess
 
-@require_scope_or_location([TRIP_WRITE])
+@require_scope_or_location([TRIP_WRITE], module="Padlock Management")
 def assign_padlock(**kwargs):
     token_data = kwargs.get("token_data")
     payload = kwargs.get("event")
@@ -31,7 +31,7 @@ def assign_padlock(**kwargs):
     except Exception as error:
         return error_response(error=str(error))
 
-@require_scope_or_location([TRIP_WRITE])
+@require_scope_or_location([TRIP_WRITE], module="Padlock Management")
 def open_padlock(**kwargs):
     token_data = kwargs.get("token_data")
     payload = kwargs.get("event")
@@ -47,7 +47,7 @@ def open_padlock(**kwargs):
     except Exception as error:
         return error_response(error=str(error))
 
-@require_scope_or_location([TRIP_WRITE])
+@require_scope_or_location([TRIP_WRITE], module="Padlock Management")
 def update_padlock_status(**kwargs):
     token_data = kwargs.get("token_data")
     payload = kwargs.get("event")
