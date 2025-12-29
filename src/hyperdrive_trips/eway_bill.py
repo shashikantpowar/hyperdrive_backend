@@ -125,7 +125,7 @@ def generate_ewaybill(event, token_data=None):
     
     try:
         vendor_query = f"""select sh.bol_no, sh.trip_id, s.supplier, s.sup_name, f.vehicle_num
-        from tran.shipment sh
+        from {TRAN_SCHEMA}.shipment sh
         left join {HYPERDRIVE_SCHEMA}.trip t ON sh.trip_id = t.trip_id::TEXT
         LEft join {HYPERDRIVE_SCHEMA}.fleet_mast f ON t.vehicle_id = f.fleet_id
         left join master.supplier s ON f.vendor_id = s.supplier
@@ -146,7 +146,7 @@ def generate_ewaybill(event, token_data=None):
 
         with postgres_c.begin() as connection:
             rms_query = f"""select s.shipment,s.bol_no,s.ship_date,s.to_loc,s.from_loc, s.item,s.unit_cost,s.expected_qty,i.item_desc as product_name
-                from tran.shipment s
+                from {TRAN_SCHEMA}.shipment s
                 left join master.item i ON s.item = i.item 
                 where bol_no = '{bol_no}' and expected_qty <> '0'"""
             df = pd.read_sql_query(rms_query, connection)
@@ -413,7 +413,7 @@ def generate_bulk_ewaybills(event, token_data=None):
         # 2. Get Distinct BOLs for the Trip
         bol_sql = text(f"""
             SELECT DISTINCT bol_no
-            FROM tran.shipment
+            FROM {TRAN_SCHEMA}.shipment
             WHERE trip_id = :trip_id
             AND from_loc = :from_loc
             AND bol_no IS NOT NULL
@@ -525,7 +525,7 @@ def generate_manual_ewaybill(payload):
 
     with postgres_c.begin() as connection:
 
-        rms_query = """
+        rms_query = f"""
             SELECT
                 shipment,
                 bol_no,
@@ -535,7 +535,7 @@ def generate_manual_ewaybill(payload):
                 item,
                 unit_cost,
                 expected_qty
-            FROM tran.shipment
+            FROM {TRAN_SCHEMA}.shipment
             WHERE from_loc = %s
               AND trip_id =  %s
               AND expected_qty <> '0'
@@ -743,7 +743,7 @@ def generate_manual_ewaybill(payload):
 #     trip_id = payload.get('trip_id')
 
 #     with postgres_c.begin() as connection:
-#         rms_query = f"""select shipment,bol_no,ship_date,to_loc,from_loc, item,unit_cost,expected_qty from tran.shipment where from_loc = '{loc}' and trip_id = '{trip_id}' and expected_qty <> '0' """
+#         rms_query = f"""select shipment,bol_no,ship_date,to_loc,from_loc, item,unit_cost,expected_qty from {TRAN_SCHEMA}.shipment where from_loc = '{loc}' and trip_id = '{trip_id}' and expected_qty <> '0' """
 #         print("🐍 File: hyperdrive_trips/eway_bill.py | Line: 452 | generate_manual_ewaybill ~ rms_query",rms_query)
 #         df = pd.read_sql_query(rms_query,con=connection)
 

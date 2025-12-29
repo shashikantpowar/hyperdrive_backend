@@ -73,7 +73,7 @@ def generate_challan(event, token_data=None):
     try:
         with postgres_c.begin() as connection:
             # 1. SECURE QUERY: Item and Shipment Details
-            rms_sql = text("""
+            rms_sql = text(f"""
                 SELECT 
                     s.item, i.item_desc, i.hsn, i.uom, ROUND(s.unit_cost,2) AS rate, 
                     ROUND(s.unit_cost * s.expected_qty,2) AS taxable_val, 
@@ -81,7 +81,7 @@ def generate_challan(event, token_data=None):
                     ROUND(COALESCE(gst.igst, 0) * s.unit_cost * s.expected_qty / 100,2) AS igst_amt,
                     ROUND(s.unit_cost * s.expected_qty + COALESCE(gst.igst, 0) * s.unit_cost * s.expected_qty / 100,2) AS total_val,
                     s.from_loc, s.to_loc, COALESCE(s.invoice_date, CURRENT_DATE)::DATE AS invoice_date, s.order_no
-                FROM tran.shipment s
+                FROM {TRAN_SCHEMA}.shipment s
                 LEFT JOIN master.item i ON s.item = i.item 
                 LEFT JOIN master.gst gst ON i.tax_cat = gst.tax_cat 
                     AND i.hsn = gst.hsn AND gst.from_taxpayer_type = 'R' AND gst.to_taxpayer_type = 'R'
@@ -250,7 +250,7 @@ def generate_bulk_dcs(event, token_data=None):
         # 2. Get Distinct BOLs for the Trip
         bol_sql = text(f"""
             SELECT DISTINCT bol_no
-            FROM tran.shipment
+            FROM {TRAN_SCHEMA}.shipment
             WHERE trip_id = :trip_id
             AND from_loc = :from_loc
             AND bol_no IS NOT NULL
