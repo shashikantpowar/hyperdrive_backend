@@ -97,7 +97,7 @@ class NotificationService:
 
         q = text(f"""
             SELECT
-                notification_id,
+                id,
                 entity_type,
                 entity_id,
                 action_type,
@@ -129,7 +129,7 @@ class NotificationService:
         self.c.execute(text("""
             UPDATE app_notification
             SET is_read = TRUE
-            WHERE notification_id = :nid
+            WHERE id = :nid
               AND user_id = :uid
         """), {
             "nid": notification_id,
