@@ -463,8 +463,8 @@ def delete_trip_image(event: dict, token_data=None, _is_global=False, _allowed_l
             #         AND is_active IS TRUE
             # """.format(schema=HYPERDRIVE_SCHEMA))
 
-            delete_sql = text("""
-                DELETE FROM hyperdrive_dev.trip_images
+            delete_sql = text(f"""
+                DELETE FROM {HYPERDRIVE_SCHEMA}.trip_images
                 WHERE trip_id = :trip_id
                 AND entity_type = :photo_type
             """)

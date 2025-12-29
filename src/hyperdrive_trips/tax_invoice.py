@@ -31,8 +31,8 @@ def update_table(response_payload, bol_no):
     irn_no = response_payload.get('irn')
     tax_invoice_path = response_payload.get('file_location')
     
-    upsert_query = text("""
-        INSERT INTO hyperdrive_dev.trip_documents (
+    upsert_query = text(f"""
+        INSERT INTO {HYPERDRIVE_SCHEMA}.trip_documents (
             bol_no,
             irn_no,
             tax_invoice_path

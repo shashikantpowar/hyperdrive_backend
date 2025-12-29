@@ -545,8 +545,8 @@ def propose_updated_distance(event, token_data=None, _is_global=False, _allowed_
             FROM
                 {HYPERDRIVE_SCHEMA}.trip tp
                 LEFT JOIN {HYPERDRIVE_SCHEMA}.route_mast rm ON rm.route_id = tp.route_id
-                LEFT JOIN hyperdrive_dev.rate_mast rtm ON rtm.rate_id = tp.rate_id
-                LEFT JOIN hyperdrive_dev.contract_mast cm ON cm.contract_id = rtm.contract_id
+                LEFT JOIN {HYPERDRIVE_SCHEMA}.rate_mast rtm ON rtm.rate_id = tp.rate_id
+                LEFT JOIN {HYPERDRIVE_SCHEMA}.contract_mast cm ON cm.contract_id = rtm.contract_id
             WHERE
                 tp.trip_id = :trip_id
             """)
