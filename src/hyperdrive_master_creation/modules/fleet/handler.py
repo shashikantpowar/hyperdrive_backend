@@ -97,12 +97,14 @@ def update_fleet(**kwargs):
     user_id = token_data.get("employee_id")
     vehicle_num = payload.get("vehicle_num")
     vendor_id = payload.get("vendor_id")
-    is_active = payload.get("is_active", True)    
+    is_active = payload.get("is_active", True)
+    
     if not payload or not payload.get("fleet_id"):
         return error_response(status_code=400, error="Missing 'fleet_id' in payload.")
 
     try:
         with session_scope() as s:
+
             if is_active:
                 existing = s.execute(
                     text(f"""
