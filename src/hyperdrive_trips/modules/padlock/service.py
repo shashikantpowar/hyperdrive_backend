@@ -37,10 +37,9 @@ class PadlockProcess():
 
     def _get_trip_track_details(self, track_id):
         q = text(f"""
-            SELECT lat, lng, loc_type, status
-            FROM {HYPERDRIVE_SCHEMA}.trip t
+            SELECT latitude, longitude, loc_type, status
+            FROM {HYPERDRIVE_SCHEMA}.trip_track t
             WHERE track_id = :t
-            GROUP BY 1,2,3,4,5,6,7, 8
         """)
         print("🐍 File: breakdown/service.py | Line: 28 | _get_trip ~ q",q)
         return self.session.execute(q, {"t": track_id}).mappings().fetchone()
@@ -153,8 +152,8 @@ class PadlockProcess():
                 trip_track_details = self._get_trip_track_details(track_id)
                 if not trip_track_details:
                     raise Exception("Invalid track.")
-                lat = float(trip_track_details.get("lat"))
-                lng = float(trip_track_details.get("lng"))
+                lat = float(trip_track_details.get("latitude"))
+                lng = float(trip_track_details.get("longitude"))
                 loc_type = trip_track_details.get("loc_type")
                 status = trip_track_details.get("status")
 
