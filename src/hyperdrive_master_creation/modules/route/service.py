@@ -29,6 +29,9 @@ class SameRouteError(Exception):
 class RouteNameAlreadyExist(Exception):
     pass
 
+class ConsecutiveStopsError(Exception):
+    pass
+
 class RouteService:
     def __init__(self, conn: Connection, owner_user_id: int):
         self.c = conn
@@ -47,6 +50,11 @@ class RouteService:
             raise InvalidRoute
 
         ordered_locs = [self._as_int_loc(s) for s in stops]
+        
+        for i in range(len(ordered_locs) - 1):
+            if ordered_locs[i] == ordered_locs[i+1]:
+                raise ConsecutiveStopsError
+
         new_store_set = set(ordered_locs)
         # new_stores = {int(stop["loc"]) if isinstance(stop, dict) else int(stop) for stop in stops}
         new_seq = ordered_locs
@@ -453,6 +461,11 @@ class RouteService:
 
         stops = payload.get("stops", [])
         if stops:
+            ordered_locs = [self._as_int_loc(s) for s in stops]
+            for i in range(len(ordered_locs) - 1):
+                if ordered_locs[i] == ordered_locs[i+1]:
+                    raise ConsecutiveStopsError
+
             payload["source_loc"] = stops[0]["loc"]
             payload["sink_dest"] = stops[-1]["loc"]
 
