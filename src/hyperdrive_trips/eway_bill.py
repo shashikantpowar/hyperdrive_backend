@@ -39,8 +39,8 @@ def update_table(response_payload, bol_no):
     eway_bill_path = response_payload.get('file_location')
     ewb_date = response_payload.get('ewbDate')
     
-    upsert_query = text("""
-        INSERT INTO hyperdrive_dev.trip_documents (
+    upsert_query = text(f"""
+        INSERT INTO {HYPERDRIVE_SCHEMA}.trip_documents (
             bol_no,
             eway_bill_no,
             eway_bill_path,
