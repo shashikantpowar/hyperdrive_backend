@@ -247,7 +247,7 @@ class PadlockProcess():
         if battery_percentage is not None and trip.get("padlock_id"):
             update_padlock_sql = text(f"""
                 UPDATE {HYPERDRIVE_SCHEMA}.padlock_mast
-                SET battery_percentage = :bp,
+                SET battery_perc = :bp,
                     updated_at = NOW()
                 WHERE id = :pid
             """)
