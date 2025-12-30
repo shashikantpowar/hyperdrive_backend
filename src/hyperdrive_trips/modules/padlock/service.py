@@ -24,7 +24,7 @@ class PadlockProcess():
     def _get_trip(self, trip_id):
         q = text(f"""
             SELECT trip_id, vehicle_id, breakdown_vehicle_id, 
-                 t.is_active, trip_status, pm.device_id, t.padlock_id, pm.device_id, t.status,
+                 t.is_active, trip_status, pm.device_id, t.padlock_id, pm.device_id, t.trip_status,
                  ARRAY_AGG(ssm.loc ORDER BY ssm.sequence_order) as routes
             FROM {HYPERDRIVE_SCHEMA}.trip t
             INNER JOIN {HYPERDRIVE_SCHEMA}.store_sequence_mast ssm on ssm.route_id = t.route_id
