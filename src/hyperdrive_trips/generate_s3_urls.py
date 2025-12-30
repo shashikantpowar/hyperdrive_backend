@@ -42,7 +42,7 @@ def validate_padlock_image(s3_key, trip_id):
         genai.configure(api_key=GEMINI_API_KEY)
         model = genai.GenerativeModel("models/gemini-2.0-flash")
 
-        prompt = "Extract the large, bold number printed directly on the center of the black padlock face. Return ONLY the number. Ignore the numbers on the white sticker at the bottom."
+        prompt = "Extract the large, bold number printed directly on the center of the black padlock face. Return ONLY the number. Ignore the numbers on the white sticker at the bottom. If you cannot find the number return 'not found'"
         
         mime_type, _ = mimetypes.guess_type(s3_key)
         if not mime_type:
@@ -52,7 +52,12 @@ def validate_padlock_image(s3_key, trip_id):
             {'mime_type': mime_type, 'data': image_data},
             prompt
         ])
-        
+        if response.text.strip() == "not found":
+            return None, error_response(
+                error="Failed. Please scan the padlock image again.",
+                status_code=400,
+                details=""
+            )
         extracted_text = response.text.strip()
         logger.info("AI scan result: %s", extracted_text)
         
