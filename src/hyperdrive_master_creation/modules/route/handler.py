@@ -104,7 +104,7 @@ def create_route(**kwargs):
         return error_response(status_code=400, error= f"At least two stops are required to create a route.")
 
     except ConsecutiveStopsError as e:
-        return error_response(status_code=400, error="Consecutive duplicate stops are not allowed (e.g., A -> A).")
+        return error_response(status_code=400, error="Consecutive duplicate stops are not allowed.")
 
     except Exception as e:
         print("🐍 File: route/handler.py | create_route | Exception:", e)
