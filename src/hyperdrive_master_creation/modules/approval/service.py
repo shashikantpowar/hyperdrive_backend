@@ -1089,11 +1089,7 @@ class ApprovalService:
                 pass
         
     def lists(self, params: dict | None = None, limit: int = 10, offset: int = 0, search: str = ""):
-        """
-        Return each approval row as before, plus special handling for:
-        - entity_type = 'trip' AND payload_json.type = 'adhoc_trip_resolution'
-          → includes adhoc trip preview + overlappingTrips details.
-        """
+
         params = params or {}
         user_id = params.get("user_id")
         where = ["status != 'approved'"]
@@ -1138,7 +1134,6 @@ class ApprovalService:
                          (current_data_json->>'vendor_id')::int) = :vendor_id
             """)
             qparams["vendor_id"] = int(params.get("vendor_id") or params.get("vendorId"))
-
         if params.get("freight_method"):
             where.append("""
                 LOWER(COALESCE(payload_json->>'freight_method', current_data_json->>'freight_method'))
@@ -1221,8 +1216,8 @@ class ApprovalService:
             ORDER BY {order_sql}
             LIMIT :limit OFFSET :offset
         """)
-        rows = self.c.execute(page_q, qparams).mappings().all()
 
+        rows = self.c.execute(page_q, qparams).mappings().all()
         contract_vendor_cache: Dict[int, int | None] = {}
 
         def _get_contract_vendor_id_cached(contract_id: int | None) -> int | None:
