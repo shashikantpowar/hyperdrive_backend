@@ -1158,7 +1158,7 @@ class ApprovalService:
                         ) AS stop
                         JOIN {secrets.MASTER_SCHEMA}.loc l
                           ON (l.loc::text = stop->>'loc')
-                        WHERE l.loc = :dc_city
+                        WHERE l.dc_city = :dc_city
                      ))
                 )
             """)
