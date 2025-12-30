@@ -54,9 +54,9 @@ def validate_padlock_image(s3_key, trip_id):
         ])
         if response.text.strip() == "not found":
             return None, error_response(
-                error="Failed",
+                error="Failed. Please scan the padlock image again.",
                 status_code=400,
-                details="Padlock number not found from the image"
+                details=""
             )
         extracted_text = response.text.strip()
         logger.info("AI scan result: %s", extracted_text)
