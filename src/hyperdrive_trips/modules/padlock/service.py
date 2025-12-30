@@ -174,8 +174,7 @@ class PadlockProcess():
         if assigned.trip_id != trip_id:
             raise Exception(f"Padlock is attached to another trip: {assigned.get('trip_reference')}")
 
-
-        if trip.get("status").lower() == "breakdown":
+        if trip.get("trip_status").lower() == "breakdown":
             row = {"trip_id": trip_id, "padlock_id": trip.get("device_id"), "pl_open": True}
         else:
             distance_m = self.haversine(float(lat), float(lng), store.get("latitude"), store.get("longitude")) * 1000
