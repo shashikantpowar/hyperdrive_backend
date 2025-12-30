@@ -1089,11 +1089,7 @@ class ApprovalService:
                 pass
         
     def lists(self, params: dict | None = None, limit: int = 10, offset: int = 0, search: str = ""):
-        """
-        Return each approval row as before, plus special handling for:
-        - entity_type = 'trip' AND payload_json.type = 'adhoc_trip_resolution'
-          → includes adhoc trip preview + overlappingTrips details.
-        """
+
         params = params or {}
         user_id = params.get("user_id")
         where = ["status != 'approved'"]
@@ -1132,7 +1128,42 @@ class ApprovalService:
             where.append("status = :status")
             qparams["status"] = params["status"]
 
-        # --- Search Filter ---
+        if params.get("vendor_id") not in (None, "", "null"):
+            where.append("""
+                COALESCE((payload_json->>'vendor_id')::int,
+                         (current_data_json->>'vendor_id')::int) = :vendor_id
+            """)
+            qparams["vendor_id"] = int(params.get("vendor_id") or params.get("vendorId"))
+        if params.get("freight_method"):
+            where.append("""
+                LOWER(COALESCE(payload_json->>'freight_method', current_data_json->>'freight_method'))
+                = LOWER(:freight_method)
+            """)
+            qparams["freight_method"] = params.get("freight_method")
+
+        if params.get("dc_city"):
+            where.append(f"""
+                (
+                    (entity_type IN ('contract','rate')
+                     AND LOWER(COALESCE(payload_json->>'dc_city', current_data_json->>'dc_city')) = LOWER(:dc_city))
+                    OR
+                    (entity_type = 'route'
+                     AND EXISTS (
+                        SELECT 1
+                        FROM jsonb_array_elements(
+                            COALESCE(
+                                (payload_json->'stops'),
+                                (current_data_json->'stops')
+                            )
+                        ) AS stop
+                        JOIN {secrets.MASTER_SCHEMA}.loc l
+                          ON (l.loc::text = stop->>'loc')
+                        WHERE l.loc = :dc_city
+                     ))
+                )
+            """)
+            qparams["dc_city"] = params.get("dc_city") or params.get("dcCity")
+
         if search:
             where.append("""(
                 COALESCE(payload_json->>'contract_name', current_data_json->>'contract_name', '') ILIKE :search
@@ -1296,8 +1327,8 @@ class ApprovalService:
             ORDER BY {order_sql}
             LIMIT :limit OFFSET :offset
         """)
-        rows = self.c.execute(page_q, qparams).mappings().all()
 
+        rows = self.c.execute(page_q, qparams).mappings().all()
         contract_vendor_cache: Dict[int, int | None] = {}
 
         def _get_contract_vendor_id_cached(contract_id: int | None) -> int | None:
