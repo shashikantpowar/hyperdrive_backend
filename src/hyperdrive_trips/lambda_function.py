@@ -10,6 +10,8 @@ import logging
 import jwt
 from aws_lambda_powertools.utilities.validation import SchemaValidationError, validate
 from concurrent.futures import ThreadPoolExecutor
+from sqlalchemy import text
+import pandas as pd
 from config import *
 import schemas
 import get_trips
@@ -325,44 +327,143 @@ def main(event, context=None):
             validate(event=payload, schema=schemas.UPDATE_TRIP_SEQUENCE)
             return update_trips.update_trip_stop_sequence(event, token_data=token_data)
         
+        # if raw_path == '/v1/trips/docGeneration/bulk':
+        #     payload = get_payload(event)
+        #     req_type = payload.get("documentType")
+        #     mode = payload.get("mode")
+        #     # Case 1: Generate All Documents
+        #     if req_type == "all":
+        #         logger.info("Starting parallel generation for ALL document types.")
+                
+        #         with ThreadPoolExecutor(max_workers=3) as executor:
+        #             # Submit tasks
+        #             future_ewb = executor.submit(_execute_and_extract, eway_bill.generate_bulk_ewaybills, event, token_data)
+        #             future_tax = executor.submit(_execute_and_extract, tax_invoice.generate_bulk_tax_invoices, event, token_data)
+        #             future_dc = executor.submit(_execute_and_extract, delivery_challan.generate_bulk_dcs, event, token_data)
+                    
+        #             # Gather results
+        #             results = {
+        #                 "ewayBill": future_ewb.result(),
+        #                 "taxInvoice": future_tax.result(),
+        #                 "deliveryChallan": future_dc.result()
+        #             }
+                
+        #         return to_proxy_response({
+        #             "statusCode": 200,
+        #             "msg": "Bulk Generation Complete",
+        #             "result": results
+        #         })
+        #     # Case 2: Specific Document Types
+        #     if req_type == "ewayBill":
+        #         if mode == "manual":
+        #             manual_payload = {"loc": payload.get("fromLoc"), "trip_id": payload.get("tripId")}
+        #             return eway_bill.generate_manual_ewaybill(manual_payload)                
+        #         return eway_bill.generate_bulk_ewaybills(event, token_data=token_data)
+        #     elif req_type == "taxInvoice":
+        #         return tax_invoice.generate_bulk_tax_invoices(event, token_data=token_data)
+        #     elif req_type == "deliveryChallan":
+        #         return delivery_challan.generate_bulk_dcs(event, token_data=token_data)
+        #     else:
+        #         return error_response(error="Failed", details="Invalid document type", status_code=400)
+
         if raw_path == '/v1/trips/docGeneration/bulk':
             payload = get_payload(event)
             req_type = payload.get("documentType")
             mode = payload.get("mode")
+            trip_id = payload.get('tripId')
+            from_loc = payload.get('fromLoc')
+            
             # Case 1: Generate All Documents
             if req_type == "all":
                 logger.info("Starting parallel generation for ALL document types.")
                 
-                with ThreadPoolExecutor(max_workers=3) as executor:
-                    # Submit tasks
-                    future_ewb = executor.submit(_execute_and_extract, eway_bill.generate_bulk_ewaybills, event, token_data)
-                    future_tax = executor.submit(_execute_and_extract, tax_invoice.generate_bulk_tax_invoices, event, token_data)
-                    future_dc = executor.submit(_execute_and_extract, delivery_challan.generate_bulk_dcs, event, token_data)
+                # First, determine which documents to generate based on GSTIN
+                try:
+                    # Get BOL list and check GSTIN conditions
+                    bol_sql = text(f"""
+                        SELECT DISTINCT s.bol_no, sl.gstin as seller_gstin, bl.gstin as buyer_gstin
+                        FROM {TRAN_SCHEMA}.shipment s
+                        LEFT JOIN master.loc sl ON s.from_loc = sl.loc
+                        LEFT JOIN master.loc bl ON s.to_loc = bl.loc
+                        WHERE s.trip_id = :trip_id
+                        AND s.from_loc = :from_loc
+                        AND s.bol_no IS NOT NULL
+                    """)
                     
-                    # Gather results
-                    results = {
-                        "ewayBill": future_ewb.result(),
-                        "taxInvoice": future_tax.result(),
-                        "deliveryChallan": future_dc.result()
-                    }
-                
-                return to_proxy_response({
-                    "statusCode": 200,
-                    "msg": "Bulk Generation Complete",
-                    "result": results
-                })
-            # Case 2: Specific Document Types
-            if req_type == "ewayBill":
-                if mode == "manual":
-                    manual_payload = {"loc": payload.get("fromLoc"), "trip_id": payload.get("tripId")}
-                    return eway_bill.generate_manual_ewaybill(manual_payload)                
-                return eway_bill.generate_bulk_ewaybills(event, token_data=token_data)
-            elif req_type == "taxInvoice":
-                return tax_invoice.generate_bulk_tax_invoices(event, token_data=token_data)
-            elif req_type == "deliveryChallan":
-                return delivery_challan.generate_bulk_dcs(event, token_data=token_data)
-            else:
-                return error_response(error="Failed", details="Invalid document type", status_code=400)
+                    with postgres_c.begin() as connection:
+                        bol_df = pd.read_sql(bol_sql, con=connection, params={
+                            'trip_id': str(trip_id), 
+                            'from_loc': from_loc
+                        })
+                    
+                    if bol_df.empty:
+                        return error_response(
+                            error="Failed", 
+                            status_code=404, 
+                            details=f"No shipments found for Trip ID {trip_id}"
+                        )
+                    
+                    # Check if GSTINs are same or different
+                    # Assuming all BOLs in a trip have same from_loc and to_loc
+                    seller_gstin = bol_df['seller_gstin'].iloc[0]
+                    buyer_gstin = bol_df['buyer_gstin'].iloc[0]
+                    
+                    same_gstin = (seller_gstin == buyer_gstin)
+                    
+                    logger.info(f"Trip {trip_id}: Seller GSTIN={seller_gstin}, Buyer GSTIN={buyer_gstin}, Same={same_gstin}")
+                    
+                    # Prepare futures dictionary
+                    futures = {}
+                    
+                    with ThreadPoolExecutor(max_workers=3) as executor:
+                        # Always generate E-way bill
+                        futures['ewayBill'] = executor.submit(
+                            _execute_and_extract, 
+                            eway_bill.generate_bulk_ewaybills, 
+                            event, 
+                            token_data
+                        )
+                        
+                        # Conditionally generate Tax Invoice OR Delivery Challan
+                        if same_gstin:
+                            # Same GSTIN -> Generate Delivery Challan only
+                            logger.info("Same GSTIN detected - generating Delivery Challan")
+                            futures['deliveryChallan'] = executor.submit(
+                                _execute_and_extract, 
+                                delivery_challan.generate_bulk_dcs, 
+                                event, 
+                                token_data
+                            )
+                        else:
+                            # Different GSTIN -> Generate Tax Invoice only
+                            logger.info("Different GSTIN detected - generating Tax Invoice")
+                            futures['taxInvoice'] = executor.submit(
+                                _execute_and_extract, 
+                                tax_invoice.generate_bulk_tax_invoices, 
+                                event, 
+                                token_data
+                            )
+                        
+                        # Gather results
+                        results = {key: future.result() for key, future in futures.items()}
+                    
+                    return to_proxy_response({
+                        "statusCode": 200,
+                        "msg": "Bulk Generation Complete",
+                        "result": results,
+                        "metadata": {
+                            "sameGstin": same_gstin,
+                            "generatedDocuments": list(results.keys())
+                        }
+                    })
+                    
+                except Exception as e:
+                    logger.error(f"Error in bulk document generation: {str(e)}", exc_info=True)
+                    return error_response(
+                        error="Failed", 
+                        status_code=500, 
+                        details=f"Failed to process bulk documents: {str(e)}"
+                    )
         
         if raw_path == '/v1/trips/webhook/status':
             payload = get_payload(event)
