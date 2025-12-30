@@ -76,4 +76,8 @@ class Settings():
     SSO_AUDIENCE = os.environ.get("SSO_AUDIENCE","fleet_uat")
     APPLICATION_NAME = "hyperdrive_prod" if ENV == "PROD" else "hyperdrive_uat"
 
+    IDIFY_API_ENDPOINT = credentials["IDIFY_API_ENDPOINT"]
+    IDFY_API_KEY = credentials["IDFY_API_KEY"] 
+    IDFY_ACCOUNT_ID = credentials["IDFY_ACCOUNT_ID"]
+
 secrets = Settings()
