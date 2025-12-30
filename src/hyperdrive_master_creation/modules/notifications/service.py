@@ -126,8 +126,8 @@ class NotificationService:
         }, "success", 200
 
     def mark_read(self, notification_id: int):
-        self.c.execute(text("""
-            UPDATE app_notification
+        self.c.execute(text(f"""
+            UPDATE {secrets.SCHEMA}.app_notification
             SET is_read = TRUE
             WHERE id = :nid
               AND user_id = :uid
