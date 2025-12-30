@@ -58,6 +58,7 @@ class RateService:
             where_cond.append(f"""pri_fleet_id = :pri_fleet_id""")
         if trip_rate_route_id:
             where_cond.append(f"""trip_rate_route_id = :trip_rate_route_id""")
+
         # else:
         #     where_cond = "1=1"
         
@@ -87,8 +88,7 @@ class RateService:
             "eff_from": eff_from,
             "eff_to": eff_to,
             "cap_min": cap_min,
-            "cap_max": cap_max,
-            "trip_rate_route_id": trip_rate_route_id
+            "cap_max": cap_max
         }).mappings().first()
         if overlap:
             return {"error": "Overlapping active rate already exists"}, 409
