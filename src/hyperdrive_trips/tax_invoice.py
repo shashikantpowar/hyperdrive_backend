@@ -353,7 +353,7 @@ def generate_single_tax_invoice_wrapper(bol_no, token_data):
         # Note: generate_tax_invoice might return a proxy response dict or raw dict depending on implementation
         # We check 'statusCode' inside the result body if it's parsed, or top level
         status_code = result.get('statusCode')
-        status = 'Success' if status_code == 200 else 'Failed'
+        status = 'PENDING' if status_code == 200 else 'Failed'
         
         return {
             'bolNo': bol_no,
