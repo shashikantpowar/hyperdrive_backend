@@ -11,7 +11,7 @@ TRIPS = {
             "minimum": 1,
             "maximum": 100
         },
-        "order": {
+        "sortOrder": {
             "type": "string",
             "enum": ["asc", "desc"]
         },

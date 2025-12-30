@@ -62,7 +62,7 @@ def handle_get_created_trips(event, token_data=None, _is_global=False, _allowed_
         # Authorization check and parameter validation
         page = int(query_params.get('page', 1))
         page_size = int(query_params.get('page_size', 20))
-        order = query_params.get('order', 'DESC')
+        order = query_params.get('sortOrder', 'DESC')
         print("🐍 File: hyperdrive_trips/get_trips.py | Line: 41 | handle_get_created_trips ~ query_params",query_params)
         
         page = max(1, page)
@@ -1320,7 +1320,7 @@ def doc_gen_status(event, token_data=None, _allowed_locations=None):
             td.tax_invoice_path,
             td.ewb_date
         FROM
-            tran.shipment sh
+            {TRAN_SCHEMA}.shipment sh
         LEFT JOIN
             master.loc l1 ON sh.from_loc = l1.loc
         LEFT JOIN
@@ -1375,9 +1375,9 @@ def is_doc_gen_required(event, token_data=None, _is_global=False, _allowed_locat
                 return error_response(error="Failed", details="Forbidden: You do not have permission to access this location.", status_code=403)
 
         # 3. Secure SQL Query
-        base_sql = text("""
+        base_sql = text(f"""
             SELECT DISTINCT shipment, order_no, bol_no, from_loc, to_loc,trip_id
-            FROM tran.shipment
+            FROM {TRAN_SCHEMA}.shipment
             WHERE trip_id = :trip_id_param 
             AND from_loc = :loc_param
         """)

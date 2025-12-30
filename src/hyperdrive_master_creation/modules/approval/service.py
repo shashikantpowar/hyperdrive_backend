@@ -1165,10 +1165,121 @@ class ApprovalService:
             qparams["dc_city"] = params.get("dc_city") or params.get("dcCity")
 
         if search:
-            where.append("""
-                COALESCE(payload_json->>'contract_name', current_data_json->>'contract_name') ILIKE :search
-            """)
+            where.append("""(
+                COALESCE(payload_json->>'contract_name', current_data_json->>'contract_name', '') ILIKE :search
+                OR COALESCE(payload_json->>'vehicle_num', current_data_json->>'vehicle_num', '') ILIKE :search
+                OR COALESCE(payload_json->>'route_name', current_data_json->>'route_name', '') ILIKE :search
+                OR COALESCE(payload_json->>'tripReference', payload_json->>'trip_reference', current_data_json->>'tripReference', current_data_json->>'trip_reference', '') ILIKE :search
+                OR COALESCE(payload_json->>'name', current_data_json->>'name', '') ILIKE :search
+                OR COALESCE(payload_json->>'trip_id', current_data_json->>'trip_id', '') ILIKE :search
+            )""")
             qparams["search"] = f"%{search}%"
+
+        # --- Vendor Filter ---
+        if params.get("vendor_id") not in (None, "", "null"):
+            vid = int(params.get("vendor_id") or params.get("vendorId"))
+            where.append(f"""(
+                -- Direct match in payload/current (Contract, Fleet directly have vendor_id)
+                COALESCE((payload_json->>'vendor_id')::int, (current_data_json->>'vendor_id')::int) = :vendor_id
+                
+                -- Rate: Lookup via contract_id
+                OR (
+                    entity_type = 'rate' AND EXISTS (
+                        SELECT 1 FROM {secrets.SCHEMA}.contract_mast cm 
+                        WHERE cm.contract_id = COALESCE((payload_json->>'contract_id')::int, (current_data_json->>'contract_id')::int)
+                        AND cm.vendor_id = :vendor_id
+                    )
+                )
+            )""")
+            qparams["vendor_id"] = vid
+
+        # --- Freight Method Filter ---
+        if params.get("freight_method"):
+            fm = params.get("freight_method")
+            where.append(f"""(
+                -- Direct match
+                LOWER(COALESCE(payload_json->>'freight_method', current_data_json->>'freight_method', '')) = LOWER(:freight_method)
+                
+                -- Rate: Lookup via contract_id
+                OR (
+                    entity_type = 'rate' AND EXISTS (
+                        SELECT 1 FROM {secrets.SCHEMA}.contract_mast cm 
+                        WHERE cm.contract_id = COALESCE((payload_json->>'contract_id')::int, (current_data_json->>'contract_id')::int)
+                        AND LOWER(cm.freight_method) = LOWER(:freight_method)
+                    )
+                )
+            )""")
+            qparams["freight_method"] = fm
+
+        # --- DC City Filter ---
+        if params.get("dc_city"):
+            dc = params.get("dc_city") or params.get("dcCity")
+            where.append(f"""(
+                -- Contract/Rate: Direct match or lookup
+                (
+                    entity_type IN ('contract', 'rate') AND (
+                        LOWER(COALESCE(payload_json->>'dc_city', current_data_json->>'dc_city', '')) = LOWER(:dc_city)
+                        OR (
+                            entity_type = 'rate' AND EXISTS (
+                                SELECT 1 FROM {secrets.SCHEMA}.contract_mast cm 
+                                WHERE cm.contract_id = COALESCE((payload_json->>'contract_id')::int, (current_data_json->>'contract_id')::int)
+                                AND LOWER(cm.dc_city) = LOWER(:dc_city)
+                            )
+                        )
+                    )
+                )
+                -- Route: Check if ANY stop matches the DC City param (assuming param is loc ID or loc Name?)
+                -- Usually filters pass IDs. If it's an ID:
+                OR (
+                    entity_type = 'route' AND EXISTS (
+                        SELECT 1 FROM jsonb_array_elements(COALESCE(payload_json->'stops', current_data_json->'stops')) AS stop
+                        WHERE (stop->>'loc') = :dc_city
+                    )
+                )
+            )""")
+            qparams["dc_city"] = str(dc)
+
+        # --- Stops Filter (Route) ---
+        if params.get("stops"):
+            # Assuming 'stops' param is a loc_id to check if it exists in the route
+            stop_loc = str(params.get("stops"))
+            where.append("""(
+                entity_type = 'route' AND EXISTS (
+                    SELECT 1 FROM jsonb_array_elements(COALESCE(payload_json->'stops', current_data_json->'stops')) AS stop
+                    WHERE (stop->>'loc') = :stop_loc
+                )
+            )""")
+            qparams["stop_loc"] = stop_loc
+
+        # --- Origin Filter (Trip/Adhoc) ---
+        if params.get("origin"):
+            origin = str(params.get("origin"))
+            where.append("""(
+                entity_type = 'trip' AND (
+                    -- Standard Trip fields
+                    (payload_json->>'source_loc') = :origin OR (current_data_json->>'source_loc') = :origin
+                    -- Or First Stop in stops array
+                    OR (
+                        COALESCE(payload_json->'stops', current_data_json->'stops')->0->>'loc' = :origin
+                    )
+                )
+            )""")
+            qparams["origin"] = origin
+
+        # --- Destination Filter (Trip/Adhoc) ---
+        if params.get("destination"):
+            dest = str(params.get("destination"))
+            where.append("""(
+                entity_type = 'trip' AND (
+                    -- Standard Trip fields
+                    (payload_json->>'sink_dest') = :dest OR (current_data_json->>'sink_dest') = :dest
+                    -- Or Last Stop in stops array
+                    OR (
+                         (COALESCE(payload_json->'stops', current_data_json->'stops')->-1)->>'loc' = :dest
+                    )
+                )
+            )""")
+            qparams["dest"] = dest
 
         where_sql = " AND ".join(where)
 

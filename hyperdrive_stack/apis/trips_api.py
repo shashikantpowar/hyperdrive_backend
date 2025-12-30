@@ -43,7 +43,7 @@ class TripsApi(Construct):
             request_parameters={
                 "method.request.querystring.page": False,
                 "method.request.querystring.page_size": False,
-                "method.request.querystring.order": False,
+                "method.request.querystring.sortOrder": False,
                 "method.request.querystring.user": False,
                 "method.request.querystring.trip_date": False,
                 "method.request.querystring.origin": False,

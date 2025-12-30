@@ -36,8 +36,20 @@ def create_rate(**kwargs):
     payload = kwargs.get("payload")
     user_id = token_data.get("employee_id")
     rate_name = payload.get("name").strip()
+    allowed = kwargs.get("_allowed_locations")
+
     try:
         with session_scope() as s:
+            
+            if payload.get("contractId") and allowed is not None:
+                contract_dc_q = text(f"SELECT dc_city FROM {secrets.SCHEMA}.contract_mast WHERE contract_id = :cid")
+                res = s.execute(contract_dc_q, {"cid": payload.get("contractId")}).mappings().first()
+                if res:
+                    contract_dc = res["dc_city"]
+                    if str(contract_dc) not in set(map(str, allowed)):
+                         return error_response(status_code=403, error=f"Forbidden: You do not have permission to create rates for contract in DC {contract_dc}")
+
+
             if rate_name:
                 name_check_sql = text(f"""
                     SELECT rate_id FROM {secrets.SCHEMA}.rate_mast
@@ -68,11 +80,35 @@ def update_rate(**kwargs):
     payload = kwargs.get("payload")
     token_data = kwargs.get("token_data")
     user_id = token_data.get("employee_id")
+    allowed = kwargs.get("_allowed_locations")
+
     if not payload or not payload.get("rate_id"):
         return error_response(status_code=400, error="Missing 'rate_id' in payload.")
 
     try:
         with session_scope() as s:
+            
+            if allowed is not None:
+                rate_contract_q = text(f"""
+                    SELECT cm.dc_city 
+                    FROM {secrets.SCHEMA}.rate_mast rm
+                    JOIN {secrets.SCHEMA}.contract_mast cm ON rm.contract_id = cm.contract_id
+                    WHERE rm.rate_id = :rid
+                """)
+                cur_res = s.execute(rate_contract_q, {"rid": payload["rate_id"]}).mappings().first()
+                if cur_res:
+                     current_dc = cur_res["dc_city"]
+                     if str(current_dc) not in set(map(str, allowed)):
+                          return error_response(status_code=403, error=f"Forbidden: You do not have permission to update rates for DC {current_dc}")
+            
+            if payload.get("contractId") and allowed is not None:
+                new_contract_dc_q = text(f"SELECT dc_city FROM {secrets.SCHEMA}.contract_mast WHERE contract_id = :cid")
+                new_res = s.execute(new_contract_dc_q, {"cid": payload.get("contractId")}).mappings().first()
+                if new_res:
+                    new_dc = new_res["dc_city"]
+                    if str(new_dc) not in set(map(str, allowed)):
+                         return error_response(status_code=403, error=f"Forbidden: You do not have permission to link rate to contract in DC {new_dc}")
+
 
             if "rate_name" in payload and payload.get("rate_name"):
                 new_name = payload["rate_name"].strip()
@@ -84,18 +120,17 @@ def update_rate(**kwargs):
                     AND rate_id <> :rate_id
                     LIMIT 1
                 """)
+                
+                existing = s.execute(name_check, {
+                    "name": new_name,
+                    "rate_id": payload["rate_id"]
+                }).mappings().first()
 
-                with session_scope() as s:
-                    existing = s.execute(name_check, {
-                        "name": new_name,
-                        "rate_id": payload["rate_id"]
-                    }).mappings().first()
-
-                    if existing:
-                        return error_response(
-                            status_code=409,
-                            error=f"Rate name '{new_name}' already exists. Please choose another name."
-                        )            
+                if existing:
+                    return error_response(
+                        status_code=409,
+                        error=f"Rate name '{new_name}' already exists. Please choose another name."
+                    )            
             svc = RateService(s, user_id)
             res, status = svc.update(payload)
 

@@ -225,6 +225,7 @@ def update_contract(**kwargs):
     body = kwargs.get("payload", {})
     contract_id = body.get("contract_id")
     user_id = kwargs.get("token_data").get("employee_id")
+    allowed = kwargs.get("_allowed_locations")
 
     if not contract_id:
         return error_response(status_code=400, error="Missing 'contract_id' in payload.")
@@ -241,6 +242,24 @@ def update_contract(**kwargs):
         return error_response(status_code=400, error="Invalid date format. Expected YYYY-MM-DD.")
 
     with session_scope() as s:
+        fetch_current = s.execute(
+            text(f"SELECT dc_city FROM {secrets.SCHEMA}.contract_mast WHERE contract_id = :cid"),
+            {"cid": contract_id}
+        ).mappings().first()
+
+        if not fetch_current:
+             return error_response(status_code=404, error="Contract not found.")
+
+        if allowed is not None:
+             current_dc = fetch_current["dc_city"]
+             if str(current_dc) not in set(map(str, allowed)):
+                  return error_response(status_code=403, error=f"Forbidden: You do not have permission to update contracts for DC {current_dc}")
+        
+        if "dc_city" in body and allowed is not None:
+             new_dc = body["dc_city"]
+             if str(new_dc) not in set(map(str, allowed)):
+                  return error_response(status_code=403, error=f"Forbidden: You do not have permission to set DC to {new_dc}")
+
 
         if "contract_name" in body and body.get("contract_name").strip():
             new_name = body["contract_name"].strip()

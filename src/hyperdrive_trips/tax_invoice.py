@@ -31,8 +31,8 @@ def update_table(response_payload, bol_no):
     irn_no = response_payload.get('irn')
     tax_invoice_path = response_payload.get('file_location')
     
-    upsert_query = text("""
-        INSERT INTO hyperdrive_dev.trip_documents (
+    upsert_query = text(f"""
+        INSERT INTO {HYPERDRIVE_SCHEMA}.trip_documents (
             bol_no,
             irn_no,
             tax_invoice_path
@@ -68,7 +68,7 @@ def generate_pdf_payload(bol_no):
 
     with postgres_c.begin() as connection:
         # 1. SECURE QUERY: Item and Shipment Details
-        rms_sql = text("""
+        rms_sql = text(f"""
             SELECT
                 s.item, i.item_desc, i.hsn, i.uom, ROUND(s.unit_cost,2) AS rate,
                 s.expected_qty AS qty,
@@ -78,7 +78,7 @@ def generate_pdf_payload(bol_no):
                 ROUND(COALESCE(gst.igst, 0) * s.unit_cost * s.expected_qty / 100,2) AS igst_amt,
                 ROUND(s.unit_cost * s.expected_qty + COALESCE(gst.igst, 0) * s.unit_cost * s.expected_qty / 100,2) AS total_val,
                 s.from_loc, s.to_loc, COALESCE(s.invoice_date, CURRENT_DATE)::DATE AS invoice_date, s.order_no
-            FROM tran.shipment s
+            FROM {TRAN_SCHEMA}.shipment s
             LEFT JOIN master.item i ON s.item = i.item
             LEFT JOIN master.gst gst ON i.tax_cat = gst.tax_cat
                 AND i.hsn = gst.hsn AND gst.from_taxpayer_type = 'R' AND gst.to_taxpayer_type = 'R'
@@ -164,7 +164,7 @@ def generate_tax_invoice(event, token_data=None):
     
     try:
         pdf_data = generate_pdf_payload(bol_no)
-        rms_query = f"""select shipment,bol_no, ship_date::date,to_loc,from_loc, item,unit_cost,expected_qty from tran.shipment where bol_no = '{bol_no}' and expected_qty <> '0'"""
+        rms_query = f"""select shipment,bol_no, ship_date::date,to_loc,from_loc, item,unit_cost,expected_qty from {TRAN_SCHEMA}.shipment where bol_no = '{bol_no}' and expected_qty <> '0'"""
 
         with postgres_c.begin() as connection:
             df = pd.read_sql(rms_query, con=connection)
@@ -404,7 +404,7 @@ def generate_bulk_tax_invoices(event, token_data=None):
         # 2. Get Distinct BOLs for the Trip
         bol_sql = text(f"""
             SELECT DISTINCT bol_no
-            FROM tran.shipment
+            FROM {TRAN_SCHEMA}.shipment
             WHERE trip_id = :trip_id
             AND from_loc = :from_loc
             AND bol_no IS NOT NULL
