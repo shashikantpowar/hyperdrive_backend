@@ -434,9 +434,7 @@ class BreakdownProcess():
             distance_to_breakdown = float(covered_kms)
             distance_from_breakdown = original_actual_km - distance_to_breakdown
             if distance_from_breakdown < 0:
-                distance_from_breakdown = 0
-            
-            logger.info(f"Using manual coveredKms: {distance_to_breakdown}")
+                distance_from_breakdown = 0            
         
         elif lat and lng and original_actual_km > 0:
             # Case 2: Use GPS coordinates (Haversine)
