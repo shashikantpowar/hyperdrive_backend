@@ -39,7 +39,7 @@ def query_suppliers(session, *, active_contracts=False, vendor_id=None, limit=10
 
     if active_contracts:
         join_contract_sql = f"INNER JOIN {secrets.SCHEMA}.contract_mast cm ON cm.vendor_id = s.supplier"
-        where.append("cm.is_active = TRUE and cm.approval_status = 'approved' ")
+        where.append("cm.is_active = TRUE and cm.approval_status in ('approved','Approved')")
     where_sql = " AND ".join(where)
 
     suppliers_sql = text(f"""

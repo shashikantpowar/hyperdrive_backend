@@ -736,9 +736,10 @@ class ApprovalService:
                     }
                     table_name = table_map.get(entity_type)
                     if table_name:
+                        approval_status_col = "adhoc_approval_status" if entity_type == "trip" else "approval_status"
                         upd_status = text(f"""
                             UPDATE {secrets.SCHEMA}.{table_name}
-                            SET approval_status = 'approved',
+                            SET {approval_status_col} = 'Approved',
                                 approver_id = :approver_id,
                                 updated_at = NOW()
                             WHERE {entity_type}_id = :eid
