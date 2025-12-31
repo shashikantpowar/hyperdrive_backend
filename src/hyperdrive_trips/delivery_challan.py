@@ -23,7 +23,7 @@ logger.addHandler(handler)
 # --- Step 1: Initialize Lambda client ---
 lambda_client = boto3.client('lambda', region_name='ap-south-1')
 
-def mark_challan_submitted(bol_no):
+def mark_challan_submitted(bol_no, trip_id=None):
     """
     UPSERTs the trip_documents record with status='submitted'.
     This is called immediately after triggering the async PDF generation.
@@ -179,7 +179,7 @@ def generate_challan(event, token_data=None):
         )
         
         logger.info(f"Async invocation of Supertax initiated for BOL {bol_no}")
-        return mark_challan_submitted(bol_no)
+        return mark_challan_submitted(bol_no, trip_id=None)
 
     except Exception as e:
         logger.error(f"Error in generate_challan: {str(e)}", exc_info=True)
@@ -199,7 +199,7 @@ def generate_single_dc_wrapper(bol_no, token_data):
         result = generate_challan(mock_event, token_data)
         
         status_code = result.get('statusCode')
-        status = 'Success' if status_code == 200 else 'Failed'
+        status = 'PENDING' if status_code == 200 else 'Failed'
         
         return {
             'bolNo': bol_no,

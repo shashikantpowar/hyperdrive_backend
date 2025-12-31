@@ -29,65 +29,20 @@ def rt_function(s,c,i,ce,ad):
     # print(txtrt)
     return txtrt
 
-
-def update_table(response_payload, bol_no):
-    """
-    UPSERTs (Update or Insert) the e-way bill path into the trip_documents table.
-    It handles both creation of a new record and updating an existing one.
-    """
-    eway_bill_no = response_payload.get('ewb_no')
-    eway_bill_path = response_payload.get('file_location')
-    ewb_date = response_payload.get('ewbDate')
-    
-    upsert_query = text(f"""
-        INSERT INTO {HYPERDRIVE_SCHEMA}.trip_documents (
-            bol_no,
-            eway_bill_no,
-            eway_bill_path,
-            ewb_date
-        ) VALUES (
-            :bol_no,
-            :eway_bill_no,
-            :eway_bill_path,
-            :ewb_date
-        )
-        ON CONFLICT (bol_no) DO UPDATE
-        SET 
-            eway_bill_no = EXCLUDED.eway_bill_no,
-            eway_bill_path = EXCLUDED.eway_bill_path,
-            ewb_date = EXCLUDED.ewb_date
-    """)
-
-    with postgres_c.begin() as connection:
-        try:
-            connection.execute(
-                upsert_query,
-                {"eway_bill_path": eway_bill_path, "bol_no": bol_no, "ewb_date": ewb_date, "eway_bill_no": eway_bill_no}
-            )
-            logger.info(f"UPSERT complete for BOL No: {bol_no}. Path: {eway_bill_path}")
-        except Exception as e:
-            logger.error(f"Failed to execute UPSERT for BOL No {bol_no}: {str(e)}", exc_info=True)
-            return error_response("Database UPSERT failed.", 500, detail=str(e))
-
-    res = {'statusCode': 200,
-        'msg': 'success',
-        'result': response_payload
-    }
-    
-    return to_proxy_response(res)
-
-def mark_ewaybill_submitted(bol_no):
+def mark_ewaybill_submitted(bol_no, trip_id=None):
     """
     UPSERTs the trip_documents record with eway_bill_status='submitted'.
     """
     upsert_query = text(f"""
         INSERT INTO {HYPERDRIVE_SCHEMA}.trip_documents (
             bol_no,
+            trip_id,
             eway_bill_status,
             created_at,
             updated_at
         ) VALUES (
             :bol_no,
+            :trip_id,
             'submitted',
             CURRENT_TIMESTAMP,
             CURRENT_TIMESTAMP
@@ -95,17 +50,18 @@ def mark_ewaybill_submitted(bol_no):
         ON CONFLICT (bol_no) DO UPDATE
         SET 
             eway_bill_status = 'submitted',
+            trip_id = EXCLUDED.trip_id,
             updated_at = CURRENT_TIMESTAMP
     """)
 
     try:
         with postgres_c.begin() as connection:
-            connection.execute(upsert_query, {"bol_no": bol_no})
+            connection.execute(upsert_query, {"bol_no": bol_no, "trip_id": trip_id})
             logger.info(f"Marked ewaybill_status as 'submitted' for BOL No: {bol_no}")
             
         return {
             'statusCode': 200,
-            'msg': 'Success',
+            'msg': 'PENDING',
             'result': {
                 "bolNo": bol_no,
                 "status": "submitted",
@@ -134,13 +90,17 @@ def generate_ewaybill(event, token_data=None):
 
         with postgres_c.begin() as connection:
             vendor_df = pd.read_sql_query(vendor_query, con=connection)
-            
-        # tName = vendor_df['sup_name'][0]
-        # tvNum = vendor_df['vehicle_num'][0]
+        
+        trip_id = None
+        if not vendor_df.empty:
+            trip_id = vendor_df['trip_id'].iloc[0]
+
+        tName = vendor_df['sup_name'][0]
+        tvNum = vendor_df['vehicle_num'][0]
         # irn = response_payload['irn']
 
-        tName = 'M.NARAYANA REDDY'
-        tvNum = 'TS12UD1249'
+        # tName = 'M.NARAYANA REDDY'
+        # tvNum = 'TS12UD1249'
         #irn = 'UP14RT1291'
         irn = ''
 
@@ -332,7 +292,7 @@ def generate_ewaybill(event, token_data=None):
         )
 
         logger.info(f"Async invocation of Supertax initiated for eway-bill generation for BOL {bol_no}")
-        return mark_ewaybill_submitted(bol_no)
+        return mark_ewaybill_submitted(bol_no, trip_id)
 
     except Exception as e:
         logger.error(f"Error in generate_eway_bill: {str(e)}", exc_info=True)
@@ -362,7 +322,7 @@ def generate_single_ewaybill_wrapper(bol_no, token_data):
         # Note: generate_ewaybill might return a proxy response dict or raw dict depending on implementation
         # We check 'statusCode' inside the result body if it's parsed, or top level
         status_code = result.get('statusCode')
-        status = 'Success' if status_code == 200 else 'Failed'
+        status = 'PENDING' if status_code == 200 else 'Failed'
         
         return {
             'bolNo': bol_no,
