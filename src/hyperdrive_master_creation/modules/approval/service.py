@@ -720,15 +720,6 @@ class ApprovalService:
                     and payload_json.get("overlappingTripIds") is not None
                     and payload_json.get("decision") is not None
                 )
-                # print("🐍 File: approval/service.py | Line: 558 | process_single ~ is_new_adhoc",is_new_adhoc)
-                # if (
-                #     entity_type == "trip"
-                #     and action_type == "create"
-                #     and isinstance(payload_json, dict)
-                #     and (is_adhoc or is_adhoc_legacy)
-                #     and adhoc_action in ("YES", "NO")
-                # ):
-                # print("🐍 File: approval/service.py | Line: 568 | process_single ~ adhoc_action",adhoc_action)
 
                 if is_new_adhoc and adhoc_action in ("YES", "NO"):
                     self._apply_adhoc_trip_resolution(payload_json)
@@ -740,7 +731,8 @@ class ApprovalService:
                         "contract": "contract_mast",
                         "rate": "rate_mast",
                         "route": "route_mast",
-                        "fleet": "fleet_mast"
+                        "fleet": "fleet_mast",
+                        "trip": "trip"
                     }
                     table_name = table_map.get(entity_type)
                     if table_name:
