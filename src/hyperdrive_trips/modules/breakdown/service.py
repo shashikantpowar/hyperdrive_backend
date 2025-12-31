@@ -421,16 +421,16 @@ class BreakdownProcess():
             new_seq += 1
 
         # --- Cost Allocation Logic ---
-        if trip.get("manual_rev_km") is not (None or 0):
+        if trip.get("manual_rev_km") is not None and trip.get("manual_rev_km") != 0:
             original_actual_km = float(trip.get("manual_rev_km"))
-        elif trip.get("nonops_rev_km") is not (None or 0):
+        elif trip.get("nonops_rev_km") is not None and trip.get("nonops_rev_km") != 0:
             original_actual_km = float(trip.get("nonops_rev_km"))
         else:
             original_actual_km = float(trip.get("actual_km"))
 
-        if trip.get("manual_rev_cost") is not (None or 0):
+        if trip.get("manual_rev_cost") is not None and trip.get("manual_rev_cost") != 0:
             original_actual_cost = float(trip.get("manual_rev_cost"))
-        elif trip.get("nonops_rev_cost") is not (None or 0):
+        elif trip.get("nonops_rev_cost") is not None and trip.get("nonops_rev_cost") != 0:
             original_actual_cost = float(trip.get("nonops_rev_cost"))
         else:
             original_actual_cost = float(trip.get("actual_cost"))
@@ -486,7 +486,7 @@ class BreakdownProcess():
                 # Update database
                 update_existing_cost_sql = text(f"""
                     UPDATE {HYPERDRIVE_SCHEMA}.trip
-                    SET manual_rev_km = :km, manual_rev_cost = :cost, toll_cost = 0, total_trip_cost = :cost
+                    SET manual_rev_km = :km, manual_rev_cost = :cost, toll_cost = 0, tot_trip_cost = :cost
                     WHERE trip_id = :tid
                 """)
                 
@@ -496,7 +496,7 @@ class BreakdownProcess():
                 
                 update_cost_sql = text(f"""
                     UPDATE {HYPERDRIVE_SCHEMA}.trip
-                    SET actual_km = :km, actual_cost = :cost, toll_cost = :tc, total_trip_cost = :tot_trip_cost
+                    SET actual_km = :km, actual_cost = :cost, toll_cost = :tc, tot_trip_cost = :tot_trip_cost
                     WHERE trip_id = :tid
                 """)
                 
