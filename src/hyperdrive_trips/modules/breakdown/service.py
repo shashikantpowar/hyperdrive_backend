@@ -162,11 +162,11 @@ class BreakdownProcess():
             (trip_reference, route_id, trip_status, is_active, 
             trip_date, trip_start_time, 
             is_adhoc, trip_source, updated_by, trip_brkdwn_id,
-            vehicle_id, padlock_id, rate_id, contract_id)
+            vehicle_id, rate_id, contract_id)
             VALUES
             (:trip_reference, :route_id, 'InTransit', TRUE,
             :trip_date, :trip_start_time, TRUE, 'HD_Breakdown', :updated_by, :trip_id,
-            :vehicle_id, :padlock_id, :rate_id, :contract_id)
+            :vehicle_id, :rate_id, :contract_id)
             RETURNING trip_id, trip_reference, created_at
         """)
         return self.session.execute(sql, payload).mappings().first()
@@ -407,7 +407,6 @@ class BreakdownProcess():
             "updated_by": self.user_id,
             "trip_id": trip_id,
             "vehicle_id": vehicle_id,
-            "padlock_id": original_padlock_id,
             "rate_id": trip.get("rate_id"),
             "contract_id": trip.get("contract_id")
         }
