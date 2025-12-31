@@ -1104,6 +1104,17 @@ class ApprovalService:
             where.append("entity_type = 'trip'")
             where.append("(payload_json->>'type') = 'adhoc_trip_resolution'")
 
+            # Filter out NonOps trips for Adhoc only
+            where.append(f"""
+                NOT (
+                    EXISTS (
+                        SELECT 1 FROM {secrets.SCHEMA}.trip t 
+                        WHERE t.trip_id = approval_queue.entity_id 
+                        AND t.trip_status = 'NonOps'
+                    )
+                )
+            """)
+
         elif entity_type_param:
             where.append("entity_type = :entity_type")
             qparams["entity_type"] = entity_type_param
