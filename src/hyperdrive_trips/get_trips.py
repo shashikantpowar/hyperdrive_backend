@@ -1013,31 +1013,43 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
                     tt_sub.trip_id = t.trip_id and tt_sub.loc_type in ('stop', 'breakdown')
             )::TEXT AS stops,
             (
-                SELECT COALESCE(json_agg(jsonb_build_object(
-                    'bolNo', td.bol_no,
-                    'url', td.eway_bill_path,
-                    'status', td.eway_bill_status
+                SELECT COALESCE(json_agg(DISTINCT jsonb_build_object(
+                    'bolNo', sh.bol_no,
+                    'fromLoc', sh.from_loc,
+                    'stopCode', sh.to_loc,
+                    'docType', td.doc_type,
+                    'docuverseId', td.docuverse_id,
+                    'docuverseUrl', td.docuverse_url
                 )), '[]'::json)::text
-                FROM {HYPERDRIVE_SCHEMA}.trip_documents td
-                WHERE trip_id = :trip_id --AND td.eway_bill_path IS NOT NULL
+                FROM {TRAN_SCHEMA}.shipment sh
+                LEFT JOIN {SSP_SCHEMA}.transfer_doc td ON sh.bol_no = td.request_id
+                WHERE sh.trip_id = t.trip_id::VARCHAR AND td.doc_type='EWB'
             )::TEXT AS trip_eway_bills,
             (
-                SELECT COALESCE(json_agg(jsonb_build_object(
-                    'bolNo', td.bol_no,
-                    'url', td.tax_invoice_path,
-                    'status', td.tax_invoice_status
+                SELECT COALESCE(json_agg(DISTINCT jsonb_build_object(
+                    'bolNo', sh.bol_no,
+                    'fromLoc', sh.from_loc,
+                    'stopCode', sh.to_loc,
+                    'docType', td.doc_type,
+                    'docuverseId', td.docuverse_id,
+                    'docuverseUrl', td.docuverse_url
                 )), '[]'::json)::text
-                FROM {HYPERDRIVE_SCHEMA}.trip_documents td
-                WHERE trip_id = :trip_id --AND td.tax_invoice_path IS NOT NULL
+                FROM {TRAN_SCHEMA}.shipment sh
+                LEFT JOIN {SSP_SCHEMA}.transfer_doc td ON sh.bol_no = td.request_id
+                WHERE sh.trip_id = t.trip_id::VARCHAR AND td.doc_type='INV'
             )::TEXT AS trip_tax_invoices,
             (
-                SELECT COALESCE(json_agg(jsonb_build_object(
-                    'bolNo', td.bol_no,
-                    'url', td.delivery_challan_path,
-                    'status', td.dc_status
+                SELECT COALESCE(json_agg(DISTINCT jsonb_build_object(
+                    'bolNo', sh.bol_no,
+                    'fromLoc', sh.from_loc,
+                    'stopCode', sh.to_loc,
+                    'docType', td.doc_type,
+                    'docuverseId', td.docuverse_id,
+                    'docuverseUrl', td.docuverse_url
                 )), '[]'::json)::text
-                FROM {HYPERDRIVE_SCHEMA}.trip_documents td
-                WHERE trip_id = :trip_id --AND td.delivery_challan_path IS NOT NULL
+                FROM {TRAN_SCHEMA}.shipment sh
+                LEFT JOIN {SSP_SCHEMA}.transfer_doc td ON sh.bol_no = td.request_id
+                WHERE sh.trip_id = t.trip_id::VARCHAR AND td.doc_type='DCN'
             )::TEXT AS trip_del_challans
         FROM
             {HYPERDRIVE_SCHEMA}.trip t

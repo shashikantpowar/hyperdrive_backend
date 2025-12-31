@@ -94,7 +94,8 @@ class HyperdriveUatStack(Stack):
                 "ENV": "UAT",
                 "SUPERTAX_LAMBDA": "supertax",
                 "TRAN_SCHEMA": "tran_dev",
-                "WMS_SCHEMA": "wmsplus_dev"
+                "WMS_SCHEMA": "wmsplus_dev",
+                "SSP_SCHEMA": "ssp_dev"
             }
         )
 
