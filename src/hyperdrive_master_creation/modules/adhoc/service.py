@@ -9,6 +9,7 @@ from sqlalchemy.engine import Connection
 from app_config.secrets import secrets
 from utils.helper import snake_to_camel_case
 from modules.approval.service import ApprovalService
+from modules.route.service import ConsecutiveStopsError, SameRouteError
 from datetime import datetime, date
 from sqlalchemy.exc import IntegrityError
 
@@ -57,6 +58,15 @@ class AdhocTripService:
                 "loc": loc_int,
                 "sequence_order": idx,
             })
+
+        # --- Validation Logic ---
+        locs = [x["loc"] for x in norm]
+        for i in range(len(locs) - 1):
+            if locs[i] == locs[i+1]:
+                raise ConsecutiveStopsError
+
+        if len(locs) == 2 and locs[0] == locs[-1]:
+            raise SameRouteError
 
         return norm
 
@@ -395,6 +405,16 @@ class AdhocTripService:
                     "time_prev": time_prev,
                 }
             )
+
+        # --- Validation Logic ---
+        locs = [x["loc"] for x in norm]
+        for i in range(len(locs) - 1):
+            if locs[i] == locs[i+1]:
+                raise ConsecutiveStopsError
+
+        if len(locs) == 2 and locs[0] == locs[-1]:
+            raise SameRouteError
+
         return norm
 
     def _get_or_create_adhoc_route(
