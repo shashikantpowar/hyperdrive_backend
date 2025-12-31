@@ -45,7 +45,7 @@ class BreakdownProcess():
         q = text(f"""
             SELECT contract_name, freight_method
             FROM {HYPERDRIVE_SCHEMA}.contract_mast 
-            WHERE contract_id = :c and is_active = True and approval_status = 'approved'
+            WHERE contract_id = :c and is_active = True and approval_status in ('approved','Approved')
         """)
         print("🐍 File: breakdown/service.py | Line: 28 | _get_trip ~ q",q)
         return self.session.execute(q, {"c": contract_id}).mappings().fetchone()    

@@ -456,7 +456,7 @@ class RateService:
     
     def list(self, params, limit=10, offset=1, search=""):
 
-        where = ["rm.approval_status = 'approved' "]
+        where = ["rm.approval_status in ('approved','Approved') "]
         query_params = {}
         join_sql = ""
         dc_city_list = params.get("dc_city_list")
@@ -556,7 +556,7 @@ class RateService:
                         WHERE aq.entity_id = rm.rate_id 
                         AND LOWER(aq.status) = 'pending'
                     ) THEN 'pending'
-                    ELSE COALESCE(rm.approval_status, 'approved')
+                    ELSE COALESCE(rm.approval_status, 'Approved')
                 END AS approval_status                             
                 {", ms.supplier_name AS vendor_name" if vendor_id else ""}
             FROM {secrets.SCHEMA}.rate_mast rm

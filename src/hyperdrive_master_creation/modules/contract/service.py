@@ -128,7 +128,7 @@ class ContractService:
     ) -> Dict[str, Any]:
 
         # where = ["effective_to >= CURRENT_DATE"]
-        where = ["approval_status = 'approved' "]
+        where = ["approval_status in ('approved','Approved') "]
         vendor_id  = params.get("vendor_id")
         freight_type  = params.get("freight_type")
         dc_city = params.get("dc_city")
@@ -188,7 +188,7 @@ class ContractService:
                             WHERE aq.entity_id = cm.contract_id 
                             AND LOWER(aq.status) = 'pending'
                         ) THEN 'pending'
-                        ELSE COALESCE(cm.approval_status, 'approved')
+                        ELSE COALESCE(cm.approval_status,'Approved')
                     END AS approval_status
             FROM {secrets.SCHEMA}.contract_mast cm
             INNER JOIN {secrets.MASTER_SCHEMA}.supplier ms on ms.supplier = cm.vendor_id

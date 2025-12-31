@@ -184,7 +184,7 @@ class RouteService:
         search: str = ""
     ) -> Tuple[List[Dict[str, Any]], str, int]:
 
-        where = ["approval_status = 'approved' "]
+        where = ["approval_status in ('approved','Approved') "]
         query_params = {}
 
         contract_id = params.get("contract_id")
@@ -353,7 +353,7 @@ class RouteService:
                             WHERE aq.entity_id = rm.route_id 
                             AND LOWER(aq.status) = 'pending'
                         ) THEN 'pending'
-                        ELSE COALESCE(rm.approval_status, 'approved')
+                        ELSE COALESCE(rm.approval_status, 'Approved')
                     END AS approval_status                    
                 FROM {secrets.SCHEMA}.route_mast rm
                 {route_filter_join}

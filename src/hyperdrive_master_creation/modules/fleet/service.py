@@ -469,7 +469,7 @@ class FleetService:
         return {"status": "pending", "fleetId": fleet_id, "diff": diff_dict}, 202
     
     def list(self, params, limit=10, offset=1, search=""):
-        where = ["fm.approval_status = 'approved' "]
+        where = ["fm.approval_status in ('approved','Approved') "]
         query_params = {}
 
         # --- Filters ---
@@ -532,7 +532,7 @@ class FleetService:
                     AND fm.pucc_upto >= :valid_upto 
                     AND fm.insurance_upto >= :valid_upto
                     AND fm.is_gps_enabled = TRUE
-                    AND fm.approval_status = 'approved'
+                    AND fm.approval_status in ('Approved','approved')
             """)
             query_params["trip_id_param"] = tid_param
             query_params["valid_upto"] = datetime.now().strftime("%Y-%m-%d")
@@ -595,7 +595,7 @@ class FleetService:
                         WHERE aq.entity_id = fm.fleet_id 
                         AND LOWER(aq.status) = 'pending'
                     ) THEN 'pending'
-                    ELSE COALESCE(fm.approval_status, 'approved')
+                    ELSE COALESCE(fm.approval_status, 'Approved')
                 END AS approval_status
 
                 -- (va.vehicle_details::jsonb -> 'data' ->> 'registration_authority') AS registration_authority,
