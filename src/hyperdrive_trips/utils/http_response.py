@@ -36,7 +36,7 @@ def error_response(error: str, status_code: int = 400, details: str = ""):
     return {
         "statusCode": status_code,
         "headers": _CORS,
-        "body": json.dumps({"error": error, "details": details}),
+        "body": json.dumps({"error": details, "details": details}),
     }    
 
 def fail(status=400, error="Bad Request", details=None):
