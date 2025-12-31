@@ -145,11 +145,11 @@ class BreakdownProcess():
     def _insert_trip(self, payload):
         sql = text(f"""
             INSERT INTO {HYPERDRIVE_SCHEMA}.trip
-            (trip_reference, route_id, trip_status, is_active, 
+            (trip_reference,  trip_status, is_active, 
             trip_date, trip_start_time, 
             is_adhoc, trip_source, updated_by, trip_brkdwn_id)
             VALUES
-            (:trip_reference, :route_id, 'Created', TRUE,
+            (:trip_reference, 'Created', TRUE,
             :trip_date, :trip_start_time, TRUE, 'HD_Breakdown', :updated_by, :trip_id)
             RETURNING trip_id, trip_reference, created_at
         """)
@@ -221,7 +221,6 @@ class BreakdownProcess():
         update_trip_q = text(f"""
             UPDATE {HYPERDRIVE_SCHEMA}.trip 
             SET trip_status = 'Breakdown',
-                is_active = FALSE,
                 updated_by = :u, 
                 updated_at = NOW()            
             WHERE trip_id = :t
@@ -423,8 +422,21 @@ class BreakdownProcess():
             new_seq += 1
 
         # --- Cost Allocation Logic ---
-        original_actual_km = float(trip.get("actual_km") or 0)
-        original_actual_cost = float(trip.get("actual_cost") or 0)
+        if trip.get("manual_rev_km") is not (None or 0):
+            original_actual_km = float(trip.get("manual_rev_km"))
+        elif trip.get("nonops_rev_km") is not (None or 0):
+            original_actual_km = float(trip.get("nonops_rev_km"))
+        else:
+            original_actual_km = float(trip.get("actual_km"))
+
+        if trip.get("manual_rev_cost") is not (None or 0):
+            original_actual_cost = float(trip.get("manual_rev_cost"))
+        elif trip.get("nonops_rev_cost") is not (None or 0):
+            original_actual_cost = float(trip.get("nonops_rev_cost"))
+        else:
+            original_actual_cost = float(trip.get("actual_cost"))
+        
+        toll_cost = float(trip.get("toll_cost") or 0)
 
         distance_to_breakdown = 0
         distance_from_breakdown = 0
@@ -434,9 +446,7 @@ class BreakdownProcess():
             distance_to_breakdown = float(covered_kms)
             distance_from_breakdown = original_actual_km - distance_to_breakdown
             if distance_from_breakdown < 0:
-                distance_from_breakdown = 0
-            
-            logger.info(f"Using manual coveredKms: {distance_to_breakdown}")
+                distance_from_breakdown = 0            
         
         elif lat and lng and original_actual_km > 0:
             # Case 2: Use GPS coordinates (Haversine)
@@ -475,17 +485,25 @@ class BreakdownProcess():
                 breakdown_trip_cost = round(original_actual_cost - original_trip_cost, 2)
 
                 # Update database
+                update_existing_cost_sql = text(f"""
+                    UPDATE {HYPERDRIVE_SCHEMA}.trip
+                    SET manual_rev_km = :km, manual_rev_cost = :cost, toll_cost = 0, total_trip_cost = :cost
+                    WHERE trip_id = :tid
+                """)
+                
+                self.session.execute(update_existing_cost_sql, {
+                    'km': distance_to_breakdown, 'cost': original_trip_cost, 'tid': trip_id
+                })
+                
                 update_cost_sql = text(f"""
                     UPDATE {HYPERDRIVE_SCHEMA}.trip
-                    SET actual_km = :km, actual_cost = :cost
+                    SET actual_km = :km, actual_cost = :cost, toll_cost = :tc, total_trip_cost = :tot_trip_cost
                     WHERE trip_id = :tid
                 """)
                 
                 self.session.execute(update_cost_sql, {
-                    'km': distance_to_breakdown, 'cost': original_trip_cost, 'tid': trip_id
-                })
-                self.session.execute(update_cost_sql, {
-                    'km': distance_from_breakdown, 'cost': breakdown_trip_cost, 'tid': new_trip_id
+                    'km': distance_from_breakdown, 'cost': breakdown_trip_cost, 'tc': toll_cost, 'tid': new_trip_id,
+                    "tot_trip_cost": breakdown_trip_cost + toll_cost
                 })
                 
                 print(f"Allocated Costs: Original={original_trip_cost}, Breakdown={breakdown_trip_cost}")
