@@ -30,7 +30,7 @@ def preview_ad_hoc(**kwargs):
     except AdhocValidationError as ve:
         return error_response(status_code=400, error="Invalid ad-hoc trip payload.", details=ve.errors)
     except ConsecutiveStopsError:
-        return error_response(status_code=400, error="Consecutive duplicate stops are not allowed (e.g., A -> A).")
+        return error_response(status_code=400, error="Consecutive duplicate stops are not allowed.")
     except SameRouteError:
         return error_response(status_code=400, error="For a 2-stop route, Source and sink cannot be the same.")
     except Exception as e:
@@ -71,7 +71,7 @@ def create_ad_hoc(**kwargs):
         return error_response(status_code=400, error=str(ve))
 
     except ConsecutiveStopsError:
-        return error_response(status_code=400, error="Consecutive duplicate stops are not allowed (e.g., A -> A).")
+        return error_response(status_code=400, error="Consecutive duplicate stops are not allowed.")
     except SameRouteError:
         return error_response(status_code=400, error="For a 2-stop route, Source and sink cannot be the same.")
 
