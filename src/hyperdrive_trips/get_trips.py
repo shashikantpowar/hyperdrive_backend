@@ -1019,7 +1019,7 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
                     'stopCode', sh.to_loc,
                     'docType', td.doc_type,
                     'docuverseId', td.docuverse_id,
-                    'docuverseUrl', td.docuverse_url
+                    'url', td.docuverse_url
                 )), '[]'::json)::text
                 FROM {TRAN_SCHEMA}.shipment sh
                 LEFT JOIN {SSP_SCHEMA}.transfer_doc td ON sh.bol_no = td.request_id
@@ -1032,7 +1032,7 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
                     'stopCode', sh.to_loc,
                     'docType', td.doc_type,
                     'docuverseId', td.docuverse_id,
-                    'docuverseUrl', td.docuverse_url
+                    'url', td.docuverse_url
                 )), '[]'::json)::text
                 FROM {TRAN_SCHEMA}.shipment sh
                 LEFT JOIN {SSP_SCHEMA}.transfer_doc td ON sh.bol_no = td.request_id
@@ -1045,7 +1045,7 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
                     'stopCode', sh.to_loc,
                     'docType', td.doc_type,
                     'docuverseId', td.docuverse_id,
-                    'docuverseUrl', td.docuverse_url
+                    'url', td.docuverse_url
                 )), '[]'::json)::text
                 FROM {TRAN_SCHEMA}.shipment sh
                 LEFT JOIN {SSP_SCHEMA}.transfer_doc td ON sh.bol_no = td.request_id
