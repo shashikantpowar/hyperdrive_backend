@@ -23,6 +23,10 @@ APPROVAL_SCOPE_TO_ENTITY = {
     "rate_approve": "rate",
     "route_approve": "route",
     "veh_approve": "fleet",
+    "rate_write": "rate",
+    "contract_write": "contract",
+    "route_write": "route",
+    "veh_write": "fleet"
 }
 
 
