@@ -188,6 +188,11 @@ class AdhocTripService:
                     continue
                 loc_name_map[loc_int] = lr.get("name") or "Unknown"
 
+        if stop_count > 2:
+            target_for_highlight = set(user_locs[1:-1])
+        else:
+            target_for_highlight = set(user_locs)
+
         overlapped_locs: set[int] = set()
         for t in overlapping_raw:
             seq_ints = t.get("locSeqInts") or []
@@ -196,7 +201,7 @@ class AdhocTripService:
                     li = int(loc)
                 except Exception:
                     continue
-                if li in user_set:
+                if li in target_for_highlight:
                     overlapped_locs.add(li)
 
         enriched_requested: List[Dict[str, Any]] = []
