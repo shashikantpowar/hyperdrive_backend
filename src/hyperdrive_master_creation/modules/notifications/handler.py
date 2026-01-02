@@ -36,7 +36,7 @@ def mark_notification_read(**kwargs):
     token_data = kwargs.get("token_data")
     user_id = token_data.get("employee_id")
     payload = kwargs.get("payload") or {}
-    nid = payload.get("notificationId")
+    nid = payload.get("notification_id")
 
     if not nid:
         return error_response(status_code=400, error="notificationId is required")
