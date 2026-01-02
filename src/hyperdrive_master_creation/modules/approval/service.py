@@ -884,6 +884,13 @@ class ApprovalService:
                     )
 
                 self.c.commit()
+                entity_url = {
+                    "contract": "contract",
+                    "rate": "rate",
+                    "route": "route",
+                    "fleet": "fleet",
+                    "trip": "trips"
+                }
                 self._notify(
                     target_user_id=row["requester_id"],
                     actor_user_id=approver_id,
@@ -892,7 +899,7 @@ class ApprovalService:
                     action_type="approved",
                     title=f"{entity_type.title()} Approved",
                     message=f"{entity_type.title()} {row['entity_id']} has been approved",
-                    redirect_url=f"/approvals/{entity_type}/{row['entity_id']}",
+                    redirect_url=f"{entity_url.get(entity_type)}/{row['entity_id']}",
                     send_chat=True,
                 )                
                 return {
