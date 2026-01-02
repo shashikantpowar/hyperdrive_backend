@@ -3,6 +3,8 @@ from datetime import datetime
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from typing import Any, Dict, Optional, List
+import concurrent.futures
+
 
 from app_config.secrets import secrets
 from utils.helper import camel_to_snake_case, snake_to_camel_case
@@ -419,15 +421,22 @@ class ApprovalService:
             print("🐍 File: approval/service.py | Line: 372 | raise_approval ~ approver_id",approver_id_lst)
             title = f"{et.title()} Approval Requested"
             message = f"{et.title()} {name} requires your approval"
-            et_map = {"contract": "contracts","fleet": "vehicles","rate": "rates","route": "routes","adhoc": "adhoc","ended-trips": "ended-trips"}
+            et_map = {"contract": "contracts","fleet": "vehicles","rate": "rates","route": "routes","trip": "adhoc","ended-trips": "ended-trips"}
             redirect_url = f"https://fleet.dev.more.in/approvals/{et_map.get(et)}"
             final_message  =f"{message}\n" + f"Link: {redirect_url}"
             print("🐍 File: approval/service.py | Line: 375 | raise_approval ~ message",message)
 
             
             print("🐍 File: approval/service.py | Line: 377 | raise_approval ~ redirect_url",redirect_url)
+            # --- PARALLEL NOTIFICATION LOGIC ---
+            
+            notif_svc = NotificationService(self.c, self.owner_user_id)
+            dispatcher = ChatDispatcher(secrets.APP_SERVICE_ACCOUNT)
+            fcm_service = FirebaseService()
+
+            jobs = []
             for approver in approver_id_lst:
-                self._notify(
+                nid = notif_svc.create(
                     target_user_id=approver,
                     actor_user_id=self.owner_user_id,
                     entity_type=et,
@@ -436,8 +445,86 @@ class ApprovalService:
                     title=title,
                     message=final_message,
                     redirect_url=redirect_url,
-                    send_chat=True,
+                    send_chat=True
                 )
+                
+                # B. Fetch Email
+                email = None
+                row = self.c.execute(
+                    text("SELECT company_email_id FROM hrms.jedi_master WHERE employee_id = :uid"),
+                    {"uid": str(approver)}
+                ).mappings().first()
+                if row and row.get("company_email_id"):
+                    email = row["company_email_id"]
+                
+                # C. Fetch Tokens
+                tokens = fcm_service.get_tokens(self.c, [approver])
+
+                jobs.append({
+                    "nid": nid,
+                    "email": email,
+                    "tokens": tokens,
+                    "approver": approver
+                })
+
+            def _safe_send_chat(email_addr, msg_content):
+                local_dispatcher = ChatDispatcher(secrets.APP_SERVICE_ACCOUNT)
+                local_dispatcher.send_message_only(email_addr, msg_content)
+
+            chat_futures = {}
+            fcm_futures = {}
+
+            with concurrent.futures.ThreadPoolExecutor(max_workers=5) as executor:
+                for job in jobs:
+                    if job["email"]:
+                        f = executor.submit(_safe_send_chat, job["email"], final_message)
+                        chat_futures[f] = job
+
+                    # FCM Task
+                    if job["tokens"]:
+                        f = executor.submit(
+                            fcm_service.send_to_tokens, 
+                            job["tokens"], 
+                            title, 
+                            final_message, 
+                            {
+                                "redirect_url": redirect_url or "",
+                                "entity_type": str(et),
+                                "entity_id": str(entity_id),
+                                "action_type": "raised"
+                            }
+                        )
+                        fcm_futures[f] = job
+
+                # Wait for all (limit latency)
+                done, not_done = concurrent.futures.wait(
+                    list(chat_futures.keys()) + list(fcm_futures.keys()),
+                    timeout=8 
+                )
+
+            for f, job in chat_futures.items():
+                if f not in done:
+                    print(f"timeout: Chat to {job['email']} timed out.")
+                    continue
+
+                try:
+                    f.result() # Raises exception if failed
+                    dispatcher._mark_sent(self.c, job["nid"])
+                except Exception as e:
+                    print(f"Parallel Chat Error for {job['approver']}: {e}")
+                    dispatcher._mark_failed(self.c, job["nid"], str(e))
+
+            for f, job in fcm_futures.items():
+                if f not in done:
+                    print(f"timeout: FCM to {job['approver']} timed out.")
+                    continue
+
+                try:
+                    failed_tokens = f.result()
+                    if failed_tokens:
+                        fcm_service._prune_invalid_tokens(self.c, failed_tokens)
+                except Exception as e:
+                    print(f"Parallel FCM Error for {job['approver']}: {e}")
 
         return group_id
     

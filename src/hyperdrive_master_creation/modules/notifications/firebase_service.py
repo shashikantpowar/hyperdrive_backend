@@ -48,68 +48,73 @@ class FirebaseService:
         except Exception as e:
             logger.error(f"Unexpected error initializing Firebase: {e}")
 
+    def get_tokens(self, conn, user_ids: List[int]) -> List[str]:
+        """Fetches distinct FCM tokens for user IDs."""
+        if not user_ids:
+            return []
+        
+        uids = list(set(user_ids))
+        query = text(f"""
+            SELECT fcm_token 
+            FROM {secrets.SCHEMA}.user_fcm_tokens
+            WHERE user_id IN :uids
+        """)
+        rows = conn.execute(query, {"uids": tuple(map(str, uids))}).mappings().all()
+        return [row['fcm_token'] for row in rows if row.get('fcm_token')]
+
+    def send_to_tokens(self, tokens: List[str], title: str, body: str, data: Dict[str, str] = None) -> List[str]:
+        """
+        Sends multicast to tokens. Returns list of FAILED tokens.
+        Does NOT use DB.
+        """
+        if not tokens:
+            return []
+        
+        if not FirebaseService._app:
+            logger.warning("Firebase app not initialized. Cannot send notification.")
+            return []
+
+        failed_tokens = []
+        try:
+            str_data = {k: str(v) for k, v in (data or {}).items()}
+            message = messaging.MulticastMessage(
+                notification=messaging.Notification(title=title, body=body),
+                data=str_data,
+                tokens=tokens
+            )
+            response = messaging.send_each_for_multicast(message, app=FirebaseService._app)
+            logger.info(f"FCM Multicast sent. Success: {response.success_count}, Failure: {response.failure_count}")
+
+            if response.failure_count > 0:
+                for idx, resp in enumerate(response.responses):
+                    if not resp.success:
+                        failed_tokens.append(tokens[idx])
+                        logger.error(f"Failed to send to token {tokens[idx]}: {resp.exception}")
+
+        except Exception as e:
+            logger.exception(f"Error sending FCM multicast: {e}")
+        
+        return failed_tokens
+
     def send_multicast(self, conn, user_ids: List[int], title: str, body: str, data: Dict[str, str] = None) -> None:
         """
-        Sends a multicast message to all devices registered for the given user_ids.
+        Composition of get_tokens -> send_to_tokens -> prune_tokens.
         """
         if not user_ids:
             return
 
-        if not FirebaseService._app:
-            logger.warning("Firebase app not initialized. Cannot send notification.")
-            return
-
         try:
-            # 1. Fetch tokens for these users
-            # Convert user_ids to string for query if column is varchar, or adapt as needed.
-            # Based on previous code, user_id handling seems to vary (str vs int). 
-            # My setup script used VARCHAR(50) for flexibility.
-            
-            # Ensure unique IDs and convert to appropriate type if needed
-            uids = list(set(user_ids))
-            
-            # This query assumes connection 'conn' is an SQLAlchemy connection
-            # and that user_fcm_tokens table exists.
-            query = text(f"""
-                SELECT fcm_token 
-                FROM {secrets.SCHEMA}.user_fcm_tokens
-                WHERE user_id IN :uids
-            """)
-            
-            # Handling params for IN clause might vary by driver; passing tuple is standard for pg
-            rows = conn.execute(query, {"uids": tuple(map(str, uids))}).mappings().all()
-            tokens = [row['fcm_token'] for row in rows if row.get('fcm_token')]
-
+            tokens = self.get_tokens(conn, user_ids)
             if not tokens:
-                logger.info(f"No FCM tokens found for users: {uids}")
+                logger.info(f"No FCM tokens found for users: {user_ids}")
                 return
 
-            str_data = {k: str(v) for k, v in (data or {}).items()}
-            
-            message = messaging.MulticastMessage(
-                notification=messaging.Notification(
-                    title=title,
-                    body=body
-                ),
-                data=str_data,
-                tokens=tokens
-            )
-            
-            response = messaging.send_each_for_multicast(message, app=FirebaseService._app)
-            logger.info(f"FCM Multicast sent. Success: {response.success_count}, Failure: {response.failure_count}")
-            
-            if response.failure_count > 0:
-                responses = response.responses
-                failed_tokens = []
-                for idx, resp in enumerate(responses):
-                    if not resp.success:
-                        failed_tokens.append(tokens[idx])
-                        logger.error(f"Failed to send to token {tokens[idx]}: {resp.exception}")
-                
-                self._prune_invalid_tokens(conn, failed_tokens)
+            failed_tokens = self.send_to_tokens(tokens, title, body, data)
+            if failed_tokens:
+                 self._prune_invalid_tokens(conn, failed_tokens)
 
         except Exception as e:
-            logger.exception(f"Error sending FCM multicast: {e}")
+            logger.exception(f"Error in send_multicast orchestrator: {e}")
 
     def _prune_invalid_tokens(self, conn, tokens: List[str]):
         """Removes invalid tokens from DB."""
