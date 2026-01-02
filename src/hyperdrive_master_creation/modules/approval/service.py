@@ -445,7 +445,8 @@ class ApprovalService:
                     title=title,
                     message=final_message,
                     redirect_url=redirect_url,
-                    send_chat=True
+                    send_chat=True,
+                    db_message=message,
                 )
                 
                 # B. Fetch Email
