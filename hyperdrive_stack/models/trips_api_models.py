@@ -174,6 +174,20 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
         )
     )
 
+    unassign_padlock_model = apigw.Model(
+        scope, "unassignPadlockModel",
+        rest_api=rest_api,
+        content_type="application/json",
+        schema=apigw.JsonSchema(
+            type=apigw.JsonSchemaType.OBJECT,
+            required=["assetId", "tripId"],
+            properties={
+                "tripId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "assetId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+            }
+        )
+    )
+
     open_padlock_model = apigw.Model(
         scope, "openPadlockModel",
         rest_api=rest_api,
@@ -296,5 +310,6 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
         "trip_status_webhook": trip_status_webhook_model,
         "create_brkdown_trip_model": create_brkdown_trip_model,
         "doc_gen_model": doc_gen_model,
-        "doc_gen_status_webhook_model": doc_gen_status_webhook_model
+        "doc_gen_status_webhook_model": doc_gen_status_webhook_model,
+        "unassign_padlock_model": unassign_padlock_model
     }
