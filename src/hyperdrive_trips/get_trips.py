@@ -483,33 +483,66 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
                     LEFT JOIN master.loc ssml ON tt.loc = ssml.loc
                     WHERE trip_id = :trip_id AND tt.loc_type in ('stop', 'breakdown')
                 )::TEXT AS stops,
-                (
-                    SELECT COALESCE(json_agg(jsonb_build_object(
-                        'bolNo', td.bol_no,
-                        'url', td.eway_bill_path,
-                        'status', td.eway_bill_status
-                    )), '[]'::json)::text
-                    FROM {HYPERDRIVE_SCHEMA}.trip_documents td
-                    WHERE trip_id = :trip_id --AND td.eway_bill_path IS NOT NULL
-                )::TEXT AS trip_eway_bills,
-                (
-                    SELECT COALESCE(json_agg(jsonb_build_object(
-                        'bolNo', td.bol_no,
-                        'url', td.tax_invoice_path,
-                        'status', td.tax_invoice_status
-                    )), '[]'::json)::text
-                    FROM {HYPERDRIVE_SCHEMA}.trip_documents td
-                    WHERE trip_id = :trip_id --AND td.tax_invoice_path IS NOT NULL
-                )::TEXT AS trip_tax_invoices,
-                (
-                    SELECT COALESCE(json_agg(jsonb_build_object(
-                        'bolNo', td.bol_no,
-                        'url', td.delivery_challan_path,
-                        'status', td.dc_status
-                    )), '[]'::json)::text
-                    FROM {HYPERDRIVE_SCHEMA}.trip_documents td
-                    WHERE trip_id = :trip_id --AND td.delivery_challan_path IS NOT NULL
-                )::TEXT AS trip_del_challans
+            (
+                SELECT jsonb_object_agg(
+                    stop_code::TEXT,
+                    jsonb_build_object(
+                        'ewayBills', COALESCE(eway_bills, '[]'::jsonb),
+                        'taxInvoices', COALESCE(tax_invoices, '[]'::jsonb),
+                        'delChallans', COALESCE(del_challans, '[]'::jsonb)
+                    )
+                )::TEXT
+                FROM (
+                    SELECT DISTINCT sh.to_loc as stop_code
+                    FROM {TRAN_SCHEMA}.shipment sh
+                    WHERE sh.trip_id = t.trip_id::VARCHAR
+                ) stop_codes
+                LEFT JOIN LATERAL (
+                    SELECT jsonb_agg(DISTINCT jsonb_build_object(
+                        'bolNo', sh.bol_no,
+                        'fromLoc', sh.from_loc,
+                        'stopCode', sh.to_loc,
+                        'docType', td.doc_type,
+                        'docuverseId', td.docuverse_id,
+                        'url', td.docuverse_url
+                    )) as eway_bills
+                    FROM {TRAN_SCHEMA}.shipment sh
+                    LEFT JOIN {SSP_SCHEMA}.transfer_doc td ON sh.bol_no = td.request_id
+                    WHERE sh.trip_id = t.trip_id::VARCHAR 
+                        AND sh.to_loc = stop_codes.stop_code
+                        AND td.doc_type = 'EWB'
+                ) ewb ON TRUE
+                LEFT JOIN LATERAL (
+                    SELECT jsonb_agg(DISTINCT jsonb_build_object(
+                        'bolNo', sh.bol_no,
+                        'fromLoc', sh.from_loc,
+                        'stopCode', sh.to_loc,
+                        'docType', td.doc_type,
+                        'docuverseId', td.docuverse_id,
+                        'url', td.docuverse_url
+                    )) as tax_invoices
+                    FROM {TRAN_SCHEMA}.shipment sh
+                    LEFT JOIN {SSP_SCHEMA}.transfer_doc td ON sh.bol_no = td.request_id
+                    WHERE sh.trip_id = t.trip_id::VARCHAR 
+                        AND sh.to_loc = stop_codes.stop_code
+                        AND td.doc_type = 'INV'
+                ) inv ON TRUE
+                LEFT JOIN LATERAL (
+                    SELECT jsonb_agg(DISTINCT jsonb_build_object(
+                        'bolNo', sh.bol_no,
+                        'fromLoc', sh.from_loc,
+                        'stopCode', sh.to_loc,
+                        'docType', td.doc_type,
+                        'docuverseId', td.docuverse_id,
+                        'url', td.docuverse_url
+                    )) as del_challans
+                    FROM {TRAN_SCHEMA}.shipment sh
+                    LEFT JOIN {SSP_SCHEMA}.transfer_doc td ON sh.bol_no = td.request_id
+                    WHERE sh.trip_id = t.trip_id::VARCHAR 
+                        AND sh.to_loc = stop_codes.stop_code
+                        AND td.doc_type = 'DCN'
+                ) dcn ON TRUE
+            ) AS documents
             FROM {HYPERDRIVE_SCHEMA}.trip t
             LEFT JOIN {HYPERDRIVE_SCHEMA}.trip_images preload  ON preload.trip_id = t.trip_id AND preload.entity_type = 'preload'
             LEFT JOIN {HYPERDRIVE_SCHEMA}.trip_images postload ON postload.trip_id = t.trip_id AND postload.entity_type = 'postload'
@@ -613,9 +646,7 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
         
         route_df['stops'] = route_df['stops'].apply(lambda x: json.loads(x) if x else [])
 
-        route_df['trip_eway_bills'] = route_df['trip_eway_bills'].apply(lambda x: json.loads(x) if x else [])
-        route_df['trip_tax_invoices'] = route_df['trip_tax_invoices'].apply(lambda x: json.loads(x) if x else [])
-        route_df['trip_del_challans'] = route_df['trip_del_challans'].apply(lambda x: json.loads(x) if x else [])
+        route_df['documents'] = route_df['documents'].apply(lambda x: json.loads(x) if x else [])
 
         route_df.columns = [snack_to_camel_case(col) for col in route_df.columns]
         response_data = route_df.to_dict("records")[0]
