@@ -33,6 +33,8 @@ def error_response(error: str, status_code: int = 400, details: str = ""):
     """
     Function created to provide error response.
     """
+    if details == "":
+        details = error
     return {
         "statusCode": status_code,
         "headers": _CORS,

@@ -27,6 +27,7 @@ class NotificationService:
         redirect_url: str | None = None,
         payload: dict | None = None,
         send_chat: bool = True,
+        db_message: str | None = None,
     ) -> int:
 
         q = text(f"""
@@ -50,7 +51,7 @@ class NotificationService:
             "entity_id": entity_id,
             "action_type": action_type,
             "title": title,
-            "message": message,
+            "message": db_message or message,
             "payload_json": json.dumps(payload or {}),
             "redirect_url": redirect_url,
         }).scalar()
