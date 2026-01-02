@@ -140,7 +140,7 @@ class PadlockProcess():
             WHERE trip_id = :t AND is_active = TRUE
             RETURNING trip_id, padlock_id, trip_status, updated_at::varchar;
         """)
-        row = self.session.execute(update_q,{"f": padlock_record.get("id"), "t": trip_id,"u": str(self.user_id)}).mappings().fetchone()
+        row = self.session.execute(update_q,{"t": trip_id,"u": str(self.user_id)}).mappings().fetchone()
         self.session.commit()
         result = {snack_to_camel_case(k): v for k, v in dict(row).items()} if row else {}
         return result    
