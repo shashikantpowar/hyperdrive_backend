@@ -347,6 +347,16 @@ class TripsApi(Construct):
             method_responses=method_response
         )  
 
+        unassign_padlock_resource = trips_resource.add_resource("unassignPadlock")
+        unassign_padlock_model = models["unassign_padlock_model"]
+        unassign_padlock_resource.add_method(
+            "POST",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            request_models={"application/json": unassign_padlock_model},
+            method_responses=method_response
+        )
+
         open_padlock_resource = trips_resource.add_resource("openPadlock")
         open_padlock_model = models["open_padlock_model"]
         open_padlock_resource.add_method(

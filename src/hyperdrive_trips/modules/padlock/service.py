@@ -111,6 +111,39 @@ class PadlockProcess():
         return result    
 
 
+    def unassign(self, trip_id, asset_id):
+        
+        trip = self._get_trip(trip_id)
+        if not trip:
+            raise Exception("Trip does not exist.")
+        if self.allowed_locations:
+            if trip.get("routes") and str(trip.get("routes")[0]) not in self.allowed_locations:
+                raise Exception("You do not have enough permissions to un assign the padlock for this trip.")
+
+        if not trip.get("is_active"):
+            raise Exception("Trip is inactive; cannot assign padlock")
+    
+        padlock_record = self._get_padlock(asset_id)
+        if not padlock_record:
+            raise Exception("Asset Id Invalid")
+
+        is_padlock_already_assigned = self._get_padlock_assigned_trip(padlock_record.get("id"))
+        if is_padlock_already_assigned.trip_id != trip_id:
+            raise Exception("Lock is not assigned to this trip")
+
+        update_q = text(f"""
+            UPDATE {HYPERDRIVE_SCHEMA}.trip 
+            SET padlock_id = NULL,
+            updated_by = :u, updated_at = NOW()            
+            WHERE trip_id = :t AND is_active = TRUE
+            RETURNING trip_id, padlock_id, trip_status, updated_at::varchar;
+        """)
+        row = self.session.execute(update_q,{"f": padlock_record.get("id"), "t": trip_id,"u": str(self.user_id)}).mappings().fetchone()
+        self.session.commit()
+        result = {snack_to_camel_case(k): v for k, v in dict(row).items()} if row else {}
+        return result    
+
+
     def _get_store_latlng(self, store_id):
         q = text(f"""
             SELECT latitude, longitude
