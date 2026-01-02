@@ -123,11 +123,13 @@ class PadlockProcess():
         if not trip.get("is_active"):
             raise Exception("Trip is inactive; cannot assign padlock")
     
-        padlock_record = self._get_padlock(asset_id)
-        if not padlock_record:
-            raise Exception("Asset Id Invalid")
+        # padlock_record = self._get_padlock(asset_id)
+        # if not padlock_record:
+        #     raise Exception("Asset Id Invalid")
+        if trip.get("padlock_id") is None:
+            raise Exception("Lock is not assigned to this trip")
 
-        is_padlock_already_assigned = self._get_padlock_assigned_trip(padlock_record.get("id"))
+        is_padlock_already_assigned = self._get_padlock_assigned_trip(trip.get("padlock_id"))
         if is_padlock_already_assigned.trip_id != trip_id:
             raise Exception("Lock is not assigned to this trip")
 
