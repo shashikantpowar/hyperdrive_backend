@@ -161,32 +161,34 @@ class ChatDispatcher:
             "admin", "directory_v1", credentials=dir_creds, cache_discovery=False
         )
 
-    def send(self, conn, *, notification_id: int, email: str, message: str):
-        print("🐍 File: notifications/service.py | Line: 165 | __init__ ~ email",email)
-        try:
-            if email not in self._DM_CACHE:
-                print("🐍 File: notifications/service.py | Line: 167 | send ~ email",email)
-                user = self.directory_client.users().get(
-                    userKey=email, fields="id"
-                ).execute()
-                print("🐍 File: notifications/service.py | Line: 171 | send ~ user",user)
-
-                dm_space = self.chat_client.spaces().findDirectMessage(
-                    name=f"users/{user['id']}"
-                ).execute()
-                print("🐍 File: notifications/service.py | Line: 176 | send ~ dm_space",dm_space)
-
-                self._DM_CACHE[email] = dm_space["name"]
-
-            self.chat_client.spaces().messages().create(
-                parent=self._DM_CACHE[email],
-                body={"text": message}
+    def send_message_only(self, email: str, message: str) -> None:
+        """
+        Sends the message via Google Chat API. 
+        Does NOT interact with DB.
+        Raises exception on failure.
+        """
+        if email not in self._DM_CACHE:
+            user = self.directory_client.users().get(
+                userKey=email, fields="id"
             ).execute()
 
-            self._mark_sent(conn, notification_id)
+            dm_space = self.chat_client.spaces().findDirectMessage(
+                name=f"users/{user['id']}"
+            ).execute()
 
+            self._DM_CACHE[email] = dm_space["name"]
+
+        self.chat_client.spaces().messages().create(
+            parent=self._DM_CACHE[email],
+            body={"text": message}
+        ).execute()
+
+    def send(self, conn, *, notification_id: int, email: str, message: str):
+        try:
+            self.send_message_only(email, message)
+            self._mark_sent(conn, notification_id)
         except Exception as e:
-            print("🐍 File: notifications/service.py | Line: 185 | send ~ e",e)
+            print("ChatDispatcher send error:", e)
             self._mark_failed(conn, notification_id, str(e))
 
     def _mark_sent(self, conn, notification_id: int):
