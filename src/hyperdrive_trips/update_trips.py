@@ -325,11 +325,12 @@ def update_trip_status(event, token_data, _is_global=False, _allowed_locations=N
                     UPDATE {HYPERDRIVE_SCHEMA}.trip t
                     SET 
                         actual_cost = c.calculated_actual_cost,
-                        tot_trip_cost = c.calculated_total_cost
+                        tot_trip_cost = c.calculated_total_cost,
+                        dispatched_by = :user_id
                     FROM CostCalc c
                     WHERE t.trip_id = c.trip_id
                 """)
-                connection.execute(cost_calc_sql, {'trip_id': trip_id})
+                connection.execute(cost_calc_sql, {'trip_id': trip_id, 'user_id': user_id})
                 logger.info(f"Calculated and updated cost for trip {trip_id}")
 
         logger.info(f"Updated trip ID {trip_id} to status '{status}' by user {user_id}")
