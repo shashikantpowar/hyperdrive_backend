@@ -1012,45 +1012,52 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
                 WHERE
                     tt_sub.trip_id = t.trip_id and tt_sub.loc_type in ('stop', 'breakdown')
             )::TEXT AS stops,
-            (
-                SELECT COALESCE(json_agg(DISTINCT jsonb_build_object(
+            LEFT JOIN LATERAL (
+                SELECT jsonb_agg(DISTINCT jsonb_build_object(
                     'bolNo', sh.bol_no,
                     'fromLoc', sh.from_loc,
                     'stopCode', sh.to_loc,
                     'docType', td.doc_type,
                     'docuverseId', td.docuverse_id,
                     'url', td.docuverse_url
-                )), '[]'::json)::text
+                )) as eway_bills
                 FROM {TRAN_SCHEMA}.shipment sh
                 LEFT JOIN {SSP_SCHEMA}.transfer_doc td ON sh.bol_no = td.request_id
-                WHERE sh.trip_id = t.trip_id::VARCHAR AND td.doc_type='EWB'
-            )::TEXT AS trip_eway_bills,
-            (
-                SELECT COALESCE(json_agg(DISTINCT jsonb_build_object(
+                WHERE sh.trip_id = t.trip_id::VARCHAR 
+                    AND sh.to_loc = stop_codes.stop_code
+                    AND td.doc_type = 'EWB'
+            ) ewb ON TRUE
+            LEFT JOIN LATERAL (
+                SELECT jsonb_agg(DISTINCT jsonb_build_object(
                     'bolNo', sh.bol_no,
                     'fromLoc', sh.from_loc,
                     'stopCode', sh.to_loc,
                     'docType', td.doc_type,
                     'docuverseId', td.docuverse_id,
                     'url', td.docuverse_url
-                )), '[]'::json)::text
+                )) as tax_invoices
                 FROM {TRAN_SCHEMA}.shipment sh
                 LEFT JOIN {SSP_SCHEMA}.transfer_doc td ON sh.bol_no = td.request_id
-                WHERE sh.trip_id = t.trip_id::VARCHAR AND td.doc_type='INV'
-            )::TEXT AS trip_tax_invoices,
-            (
-                SELECT COALESCE(json_agg(DISTINCT jsonb_build_object(
+                WHERE sh.trip_id = t.trip_id::VARCHAR 
+                    AND sh.to_loc = stop_codes.stop_code
+                    AND td.doc_type = 'INV'
+            ) inv ON TRUE
+            LEFT JOIN LATERAL (
+                SELECT jsonb_agg(DISTINCT jsonb_build_object(
                     'bolNo', sh.bol_no,
                     'fromLoc', sh.from_loc,
                     'stopCode', sh.to_loc,
                     'docType', td.doc_type,
                     'docuverseId', td.docuverse_id,
                     'url', td.docuverse_url
-                )), '[]'::json)::text
+                )) as del_challans
                 FROM {TRAN_SCHEMA}.shipment sh
                 LEFT JOIN {SSP_SCHEMA}.transfer_doc td ON sh.bol_no = td.request_id
-                WHERE sh.trip_id = t.trip_id::VARCHAR AND td.doc_type='DCN'
-            )::TEXT AS trip_del_challans
+                WHERE sh.trip_id = t.trip_id::VARCHAR 
+                    AND sh.to_loc = stop_codes.stop_code
+                    AND td.doc_type = 'DCN'
+            ) dcn ON TRUE
+        ) AS documents
         FROM
             {HYPERDRIVE_SCHEMA}.trip t
         LEFT JOIN (select trip_id , pl_open, track_id from {HYPERDRIVE_SCHEMA}.trip_track tt 
