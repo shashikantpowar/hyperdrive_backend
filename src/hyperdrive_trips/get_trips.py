@@ -1052,7 +1052,7 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
                     )
                 )::TEXT
                 FROM (
-                    SELECT DISTINCT sh.to_loc as stop_code
+                    SELECT DISTINCT sh.from_loc as stop_code
                     FROM {TRAN_SCHEMA}.shipment sh
                     WHERE sh.trip_id = t.trip_id::VARCHAR
                 ) stop_codes
@@ -1068,7 +1068,7 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
                     FROM {TRAN_SCHEMA}.shipment sh
                     LEFT JOIN {SSP_SCHEMA}.transfer_doc td ON sh.bol_no = td.request_id
                     WHERE sh.trip_id = t.trip_id::VARCHAR 
-                        AND sh.to_loc = stop_codes.stop_code
+                        AND sh.from_loc = stop_codes.stop_code
                         AND td.doc_type = 'EWB'
                 ) ewb ON TRUE
                 LEFT JOIN LATERAL (
@@ -1083,7 +1083,7 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
                     FROM {TRAN_SCHEMA}.shipment sh
                     LEFT JOIN {SSP_SCHEMA}.transfer_doc td ON sh.bol_no = td.request_id
                     WHERE sh.trip_id = t.trip_id::VARCHAR 
-                        AND sh.to_loc = stop_codes.stop_code
+                        AND sh.from_loc = stop_codes.stop_code
                         AND td.doc_type = 'INV'
                 ) inv ON TRUE
                 LEFT JOIN LATERAL (
@@ -1098,7 +1098,7 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
                     FROM {TRAN_SCHEMA}.shipment sh
                     LEFT JOIN {SSP_SCHEMA}.transfer_doc td ON sh.bol_no = td.request_id
                     WHERE sh.trip_id = t.trip_id::VARCHAR 
-                        AND sh.to_loc = stop_codes.stop_code
+                        AND sh.from_loc = stop_codes.stop_code
                         AND td.doc_type = 'DCN'
                 ) dcn ON TRUE
             ) AS documents
