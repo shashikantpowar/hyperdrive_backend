@@ -407,7 +407,7 @@ UPDATE_TRIP_TRACK={
       "enum": ["dispatched", "arrived"]
     }
   },
-  "required": [ "tripId", "storeId", "status"]
+  "required": [ "tripId", "status"]
 }
 
 UPDATE_TRIP_STATUS={

@@ -361,7 +361,7 @@ def update_trip_track(event, token_data=None, _is_global=False, _allowed_locatio
         trip_id = payload.get('tripId')
         loc = payload.get('storeId')
         status = payload.get('status')
-        track_id = payload.get('track_id')
+        track_id = payload.get('trackId')
         # Extract user ID from token data
         user_id = token_data.get('employee_id') if token_data else 'unknown'
         photo_type = payload.get("photoType")
