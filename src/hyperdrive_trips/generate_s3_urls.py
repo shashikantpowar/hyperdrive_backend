@@ -234,7 +234,7 @@ def update_s3_key(event: dict, token_data=None, _is_global=False, _allowed_locat
         if photo_type == 'proposedDistance':
             delete_sql = text(f"""
                 DELETE FROM {HYPERDRIVE_SCHEMA}.trip_images WHERE 
-                trip_id =:trip_id AND entity_typ = 'proposedDistance'
+                trip_id =:trip_id AND entity_type = 'proposedDistance'
             """)
 
         insert_sql = text(f"""
