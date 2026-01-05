@@ -165,6 +165,7 @@ def validate_locs_in_trip(event, token_data=None, _allowed_locations=None):
             LEFT JOIN {HYPERDRIVE_SCHEMA}.trip t ON tt.trip_id = t.trip_id
             WHERE tt.trip_id = :trip_id
             AND t.trip_date = CURRENT_DATE + 1
+            AND t.is_active is TRUE
         """)
 
         with postgres_c.begin() as connection:
@@ -328,6 +329,7 @@ def validate_locs_in_trip_wms(event):
             LEFT JOIN {HYPERDRIVE_SCHEMA}.trip t ON tt.trip_id = t.trip_id
             WHERE tt.trip_id = :trip_id
             AND t.trip_date = CURRENT_DATE
+            AND t.is_active is TRUE
         """)
 
         with postgres_c.begin() as connection:
