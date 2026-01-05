@@ -1298,18 +1298,19 @@ def end_trip(payload, token_data=None, _allowed_locations=None):
             image_result = pd.read_sql(proposed_cost_image_sql, con=connection, params={'trip_id': trip_id})
 
             proposed_cost_images = image_result.iloc[0]['images']
-            presigned_url_arr = []
+            image_array = []
             for image in proposed_cost_images:
-                try:
-                    presigned_url = s3_client.generate_presigned_url(
-                        "get_object",
-                        Params={"Bucket": S3_BUCKET, "Key": image},
-                        ExpiresIn=3600,
-                    )
-                    presigned_url_arr.append(presigned_url)
-                except Exception as error:
-                    print(error)
-                    presigned_url = ""
+                image_array.append(image)
+                # try:
+                #     presigned_url = s3_client.generate_presigned_url(
+                #         "get_object",
+                #         Params={"Bucket": S3_BUCKET, "Key": image},
+                #         ExpiresIn=3600,
+                #     )
+                
+                # except Exception as error:
+                #     print(error)
+                #     presigned_url = ""
 
             trip_details = text(f"""
             SELECT manual_rev_km, manual_rev_km_reason, manual_rev_cost FROM {HYPERDRIVE_SCHEMA}.trip where trip_id = :trip_id """)
