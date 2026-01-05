@@ -629,7 +629,7 @@ def propose_updated_distance(event, token_data=None, _is_global=False, _allowed_
             "result": {
                 "tripId": trip_id,
                 "updatedKm": updated_km,
-                "status": response_status
+                "msg": f"Proposed updated distance {updated_km} km for trip ID {trip_id}, status: {response_status}"
             }
         }
         return to_proxy_response(res)
