@@ -361,6 +361,7 @@ def update_trip_track(event, token_data=None, _is_global=False, _allowed_locatio
         trip_id = payload.get('tripId')
         loc = payload.get('storeId')
         status = payload.get('status')
+        track_id = payload.get('track_id')
         # Extract user ID from token data
         user_id = token_data.get('employee_id') if token_data else 'unknown'
         photo_type = payload.get("photoType")
@@ -381,13 +382,13 @@ def update_trip_track(event, token_data=None, _is_global=False, _allowed_locatio
                 SELECT tt.loc_arr_act, tt.loc_dep_act, tt.sequence_order
                 FROM {HYPERDRIVE_SCHEMA}.trip_track tt
                 WHERE tt.trip_id = :trip_id
-                AND tt.loc = :loc
+                AND tt.track_id = :track_id
             """)
 
-            current_record = connection.execute(check_sql, {'trip_id': trip_id, 'loc': loc}).fetchone()
+            current_record = connection.execute(check_sql, {'trip_id': trip_id, 'track_id': track_id}).fetchone()
 
             if not current_record:
-                return error_response(error="Failed", details=f"Active trip track not found for trip {trip_id}, store {loc}", status_code=404)
+                return error_response(error="Failed", details=f"Active trip track not found for trip {trip_id}", status_code=404)
 
             existing_arrival, existing_departure, seq_order = current_record
 
@@ -450,7 +451,7 @@ def update_trip_track(event, token_data=None, _is_global=False, _allowed_locatio
 
             params = {
                 'trip_id': trip_id,
-                'loc': loc,
+                'track_id': track_id,
                 'status': status,
                 'user_id': user_id,
                 'trip_image_id': trip_image_id
@@ -468,7 +469,7 @@ def update_trip_track(event, token_data=None, _is_global=False, _allowed_locatio
                     END,
                     trip_image_id = COALESCE(:trip_image_id, trip_image_id),
                     updated_by = :user_id
-                WHERE trip_id = :trip_id AND loc = :loc
+                WHERE trip_id = :trip_id AND track_id = :track_id
             """)
 
             result = connection.execute(update_sql, params)
@@ -476,12 +477,12 @@ def update_trip_track(event, token_data=None, _is_global=False, _allowed_locatio
             if result.rowcount == 0:
                 return error_response(error="Failed", details="Failed to update trip status. Trip is already marked Arrived or Dispatched", status_code=500)
 
-            logger.info(f"Updated trip status to '{status}' for trip {trip_id}, store {loc}, sequence {seq_order}")
+            logger.info(f"Updated trip status to '{status}' for trip {trip_id}, track {track_id}")
 
             res =  {
                 "statusCode": 200,
                 "msg": "Success",
-                "result": {"tripId": trip_id, "storeId": loc, "status": status, "sequenceOrder": seq_order, "tripImageId": trip_image_id}
+                "result": {"tripId": trip_id, "trackId": track_id, "status": status, "tripImageId": trip_image_id}
             }
             return to_proxy_response(res)
 
