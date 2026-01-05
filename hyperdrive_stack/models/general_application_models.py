@@ -75,9 +75,35 @@ def general_application_models(scope: Construct, rest_api: apigw.RestApi) -> dic
         )
     )
 
+    create_padlock_master_model = apigw.Model(
+        scope, "CreatePadlockMasterModel",
+        rest_api=rest_api,
+        content_type="application/json",
+        schema=apigw.JsonSchema(
+            title="CreatePadlockMaster",
+            type=apigw.JsonSchemaType.OBJECT,
+            required=["assetId", "lockId", "deviceId"],
+            properties={
+                "assetId": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.STRING,
+                    description="Asset ID"
+                ),
+                "lockId": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.STRING,
+                    description="Lock ID"
+                ),
+                "deviceId": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.STRING,
+                    description="Device ID"
+                )
+            }
+        )
+    )
+
     return {
         "upload_documents_model": upload_documents_model,
         "register_device_token_model": register_device_token_model,
-        "mark_notification_read_model": mark_notification_read_model
+        "mark_notification_read_model": mark_notification_read_model,
+        "create_padlock_master_model": create_padlock_master_model
     }
 

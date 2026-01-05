@@ -368,6 +368,15 @@ class GeneralApplicationApi(Construct):
             method_responses=method_response
         )
 
+        create_padlock_master = version.add_resource("createPadlockMaster")
+        create_padlock_master.add_method(
+            "POST",
+            master_lambda_integration,
+            request_validator=request_validator,
+            request_models={"application/json": models["create_padlock_master_model"]},
+            method_responses=method_response
+        )        
+
 
 class TripsApiExtended(Construct):
     def __init__(self, scope: Construct, id: str, *, rest_api: apigw.RestApi, api_v1_resource: apigw.IResource, request_validator: apigw.RequestValidator, master_lambda: _lambda.Function):
