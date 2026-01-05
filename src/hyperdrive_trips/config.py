@@ -37,6 +37,8 @@ S3_BUCKET = os.environ.get("S3_BUCKET","more-hyperdrive")
 SUPERTAX_LAMBDA = os.environ.get("SUPERTAX_LAMBDA")
 MORE_SSO_AUDIENCE = os.environ.get("MORE_SSO_AUDIENCE","fleet_uat")
 ENV = os.environ.get("MORE_SSO_AUDIENCE","local")
+SUPERTAX_URL = os.environ.get("SUPERTAX_URL","https://dto63rh5ue.execute-api.ap-south-1.amazonaws.com/ssp_dev/ssp_supertax_uat")
+SUPERTAX_URL_ENV = os.environ.get("SUPERTAX_CALL_ENV","hyperdrive_uat")
 
     # Secret variables.
 if ENV != "local":
@@ -56,6 +58,8 @@ DB_PORT=hyperdrive_secret_json["DB_PORT"]
 JWT_SECRET_KEY = hyperdrive_secret_json["JWT_SECRET_KEY"]
 MORE_SSO_PUBLIC_KEY_URI = hyperdrive_secret_json["SSO_PUBLIC_KEY_URI"]
 GEMINI_API_KEY = hyperdrive_secret_json.get("GOOGLE_API_KEY")
+
+SUPERTAX_API_KEY = hyperdrive_secret_json.get("SUPERTAX_API_KEY")
 
 encoded_password = quote_plus(DB_PASS)
 postgres_c = create_engine(f"postgresql://{DB_USER}:{encoded_password}@{DB_HOST}:{DB_PORT}/{DB_NAME}", echo=False,connect_args={"application_name": f"{APP_NAME}"}, poolclass=NullPool)

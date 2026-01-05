@@ -11,6 +11,7 @@ from sqlalchemy import text
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from utils.funcs import *
 from utils.http_response import *
+import requests
 
 # Setup logger
 logger = logging.getLogger(__name__)
@@ -23,52 +24,10 @@ logger.addHandler(handler)
 # --- Step 1: Initialize Lambda client ---
 lambda_client = boto3.client('lambda', region_name='ap-south-1')
 
-def mark_challan_submitted(bol_no, trip_id=None):
-    """
-    UPSERTs the trip_documents record with status='submitted'.
-    This is called immediately after triggering the async PDF generation.
-    """
-    upsert_query = text(f"""
-        INSERT INTO {HYPERDRIVE_SCHEMA}.trip_documents (
-            bol_no,
-            dc_status,
-            created_at,
-            updated_at
-        ) VALUES (
-            :bol_no,
-            'submitted',
-            CURRENT_TIMESTAMP,
-            CURRENT_TIMESTAMP
-        )
-        ON CONFLICT (bol_no) DO UPDATE
-        SET 
-            dc_status = 'submitted',
-            updated_at = CURRENT_TIMESTAMP
-    """)
-
-    try:
-        with postgres_c.begin() as connection:
-            connection.execute(upsert_query, {"bol_no": bol_no})
-            logger.info(f"Marked Delivery Challan as 'submitted' for BOL No: {bol_no}")
-            
-        return {
-            'statusCode': 200,
-            'msg': 'Success',
-            'result': {
-                "bolNo": bol_no,
-                "status": "submitted",
-                "message": "Challan generation initiated successfully."
-            }
-        }
-
-    except Exception as e:
-        logger.error(f"Failed to update status for BOL No {bol_no}: {str(e)}", exc_info=True)
-        return error_response(error="Database UPSERT failed", status_code=500, details=str(e))
-
 def generate_challan(event, token_data=None):
     
     query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
-    bol_no = query_params.get('bolNo', '2001800127')
+    bol_no = query_params.get('bolNo')
     
     try:
         with postgres_c.begin() as connection:
@@ -140,7 +99,8 @@ def generate_challan(event, token_data=None):
         dc_payload = {
             "action": "generate_challan",
             "user_id": token_data.get('employee_id'),
-            "module_name": "hyperdrive_uat",
+            "module_name": SUPERTAX_URL_ENV,
+            "doc_type": "DCN",
             "pdf_data": {
                 "items": ItemList,
                 "total_invoice_val": total_invoice_val,
@@ -172,14 +132,9 @@ def generate_challan(event, token_data=None):
         }
         
         # Invoke the Supertax Lambda ASYNCHRONOUSLY
-        lambda_client.invoke(
-            FunctionName=f'{SUPERTAX_LAMBDA}',
-            InvocationType='Event', 
-            Payload=json.dumps(dc_payload, indent=4, default=str)
-        )
-        
-        logger.info(f"Async invocation of Supertax initiated for BOL {bol_no}")
-        return mark_challan_submitted(bol_no, trip_id=None)
+        res = requests.post(SUPERTAX_URL, json=dc_payload, headers={"x-api-key": SUPERTAX_API_KEY})
+        logger.info(f"invocation of Supertax initiated for eway-bill generation for BOL {bol_no}")
+        return res.json()
 
     except Exception as e:
         logger.error(f"Error in generate_challan: {str(e)}", exc_info=True)
