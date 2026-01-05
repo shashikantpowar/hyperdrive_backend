@@ -232,10 +232,15 @@ def update_s3_key(event: dict, token_data=None, _is_global=False, _allowed_locat
             response_params["extracted_padlock_number"] = extracted_text
 
         if photo_type == 'proposedDistance':
-            delete_sql = text(f"""
-                DELETE FROM {HYPERDRIVE_SCHEMA}.trip_images WHERE 
-                trip_id =:trip_id AND entity_type = 'proposedDistance'
-            """)
+            with postgres_c.begin() as connection:
+                delete_sql = text(f"""
+                    DELETE FROM {HYPERDRIVE_SCHEMA}.trip_images WHERE 
+                    trip_id =:trip_id AND entity_type = 'proposedDistance'
+                """)
+                connection.execute(delete_sql, {"trip_id": trip_id})
+                connection.commit()
+            
+
 
         insert_sql = text(f"""
             INSERT INTO {HYPERDRIVE_SCHEMA}.trip_images (image, entity_type, trip_id)
@@ -270,9 +275,6 @@ def update_s3_key(event: dict, token_data=None, _is_global=False, _allowed_locat
                         status_code=403,
                         details="Forbidden: You do not have permission to modify this trip."
                     )
-
-            connection.execute(delete_sql, {"trip_id": trip_id})
-            connection.commit()
             result = connection.execute(insert_sql, params_db)
             # result = connection.execute(update_sql, params_db)
 
