@@ -106,7 +106,7 @@ def log_supertax_request(service, source, user_id, request_payload, postgres_c):
         return None
 
 
-def log_supertax_response(log_id, response_payload, status_code,  postgres_c):
+def log_supertax_response(log_id, response_payload, response_time_stamp,  postgres_c):
     """
     Update the log entry with response details after API call.
     """
@@ -115,7 +115,6 @@ def log_supertax_response(log_id, response_payload, status_code,  postgres_c):
             UPDATE {HYPERDRIVE_SCHEMA}.third_party_api_log
             SET 
                 response_payload = :response_payload,
-                response_status_code = :response_status_code,
                 response_timestamp = :response_timestamp,
                 updated_at = :updated_at
             WHERE id = :log_id
@@ -127,7 +126,6 @@ def log_supertax_response(log_id, response_payload, status_code,  postgres_c):
                 {
                     'log_id': log_id,
                     'response_payload': json.dumps(response_payload) if response_payload else None,
-                    'response_status_code': status_code,
                     'response_timestamp': datetime.now(),
                     'updated_at': datetime.now()
                 }

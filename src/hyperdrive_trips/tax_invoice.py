@@ -306,9 +306,9 @@ def generate_tax_invoice(event, token_data=None):
         if log_id:
             log_supertax_response(
                 log_id=log_id,
-                response_status_code=res.status_code,
                 response_payload=response_data,
-                response_time_stamp=end_time
+                response_time_stamp=end_time,
+                postgres_c=postgres_c
             )
         
         logger.info(f"Supertax API response for BOL {bol_no}: status={res.status_code}, time={response_time_ms}ms")
