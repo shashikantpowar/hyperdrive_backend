@@ -1,9 +1,5 @@
 import json
 import pandas as pd
-import boto3
-import logging
-import boto3
-import json 
 import logging
 from config import *
 from sqlalchemy import text
@@ -11,7 +7,6 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from utils.funcs import *
 from utils.http_response import *
 import requests
-import numpy as np
 from datetime import datetime
 
 # Setup logger
@@ -21,9 +16,6 @@ handler = logging.StreamHandler()
 formatter = logging.Formatter('%(asctime)s - %(levelname)s - %(message)s')
 handler.setFormatter(formatter)
 logger.addHandler(handler)
-
-# --- Step 1: Initialize Lambda client ---
-lambda_client = boto3.client('lambda', region_name='ap-south-1')
 
 def generate_pdf_payload(bol_no):
 

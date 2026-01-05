@@ -1,5 +1,3 @@
-import json 
-import boto3
 import pandas as pd
 from sqlalchemy import text
 import logging
