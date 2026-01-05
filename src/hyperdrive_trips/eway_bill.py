@@ -5,9 +5,11 @@ import json
 import logging
 from config import *
 from sqlalchemy import text
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from utils.funcs import *
+
+IST = timezone(timedelta(hours=5, minutes=30))
 from utils.http_response import *
 import io
 import json
@@ -186,7 +188,7 @@ def generate_ewaybill(event, token_data=None):
         final_item_df = final_item_df.assign(ttin='')
         final_item_df = final_item_df.assign(tname=tName)
         final_item_df = final_item_df.assign(tinum=bol_no)
-        final_item_df = final_item_df.assign(tdate=datetime.now().strftime("%d/%m/%Y"))
+        final_item_df = final_item_df.assign(tdate=datetime.now(IST).strftime("%d/%m/%Y"))
         final_item_df = final_item_df.assign(tvnum=tvNum)
         final_item_df = final_item_df.assign(tvtype='R')
         # final_item_df = final_item_df.assign(product_name='product')
@@ -406,7 +408,7 @@ def generate_excel(json_data):
         df.to_excel(excel_stream, index=False)
         excel_stream.seek(0)
 
-        file_name = f"exports/data_{datetime.utcnow().timestamp()}.xlsx"
+        file_name = f"exports/data_{datetime.now(IST).timestamp()}.xlsx"
 
         s3.put_object(
             Bucket=BUCKET_NAME,
@@ -785,7 +787,7 @@ def generate_manual_ewaybill(payload):
 #         final_item_df["ttin"] = ''
 #         # final_item_df["tname"] = tName
 #         final_item_df["tinum"] = final_df["BOL_NO"]
-#         final_item_df["tdate"] = datetime.now().strftime("%d/%m/%Y")
+#         final_item_df["tdate"] = datetime.now(IST).strftime("%d/%m/%Y")
 #         final_item_df["product_name"] = "Test"
 #         final_item_df["desc"] = "desc"
 #         final_item_df["FROM_OTHERPARTYNAME"] = "More Retail Private Limited"
@@ -855,3 +857,114 @@ def generate_manual_ewaybill(payload):
 #             res = error_response("E-way bill generation failed.", 500)
 
 #         return to_proxy_response(res)
+
+
+def generate_bulk_ewaybills_partb(event, token_data=None):
+
+    try:
+        trip_id = event.get('trip_id')
+        new_vehicle_no = event.get('vehicle_no')
+        from_loc_id = event.get('source')
+        reason_code = event.get('reason', 'Due To Transhipment')
+        remark = event.get('remark', 'Vehicle Breakdown')
+        
+        user_id = token_data.get('employee_id') if token_data else 'system'
+
+        if not trip_id or not new_vehicle_no:
+            return error_response(error="Failed", status_code=400, details="Missing tripId or vehicleNo")
+
+        with postgres_c.begin() as connection:
+            loc_sql = text(f"""
+                SELECT l.bill_city, s.description as state_name
+                FROM master.loc l
+                JOIN fms_prod.state s ON l.ship_state = s.state
+                WHERE l.loc = :loc
+            """)
+            loc_row = connection.execute(loc_sql, {"loc": str(from_loc_id)}).mappings().first()
+            
+            if not loc_row:
+                 return error_response(error="Failed", status_code=400, details=f"Invalid fromLocId: {from_loc_id}")
+            
+            from_place = loc_row['bill_city']
+            from_state = loc_row['state_name'].upper()
+
+            ewb_sql = text(f"""
+                SELECT td.ewb_no
+                FROM {SSP_SCHEMA}.transfer_doc td
+                WHERE td.doc_no = :trip_id
+                  AND td.doc_type = 'EWB'
+                  AND td.status = 'POSTED'
+            """)
+            ewb_rows = connection.execute(ewb_sql, {"trip_id": str(trip_id)}).mappings().all()
+
+        if not ewb_rows:
+            logger.info(f"No active E-Way Bills found for trip {trip_id}. Skipping Part B update.")
+            return {"statusCode": 200, "result": {"updated": False, "reason": "No EWBs found"}, "success": True}
+
+        ewaybill_list = []
+        for row in ewb_rows:
+            if not row['ewaybill_no']: 
+                continue
+                
+            ewaybill_list.append({
+                "ewaybill_no": str(row['ewaybill_no']),
+                "vehicle_no": new_vehicle_no,
+                "from_place": from_place,
+                "from_state": from_state,
+                "trans_mode": "ROAD",
+                "trans_doc_no": str(trip_id),
+                "trans_doc_date": datetime.now(IST).strftime("%d/%m/%Y"),
+                "reason": reason_code,
+                "remark": remark
+            })
+
+        if not ewaybill_list:
+             return {"statusCode": 200, "result": {"updated": False, "reason": "No valid EWB numbers"}, "success": True}
+
+        partb_payload = {
+            "action": "update_ewb_partb",
+            "user_id": user_id,
+            "module_name": "part_b",
+            "doc_type": "EWB PartB",
+            "ewb_partb_payload": {
+                "ewaybill": ewaybill_list
+            }
+        }
+
+        partb_payload = sanitize_for_json(partb_payload)
+        
+        response = lambda_client.invoke(
+            FunctionName='supertax',
+            InvocationType='RequestResponse',
+            Payload=json.dumps(partb_payload)
+        )
+        response_payload_bytes = response['Payload'].read()
+        response_data = json.loads(response_payload_bytes.decode('utf-8'))
+        
+        failed_ewbs = []
+        if isinstance(response_data, list):
+            for item in response_data:
+                if item.get('status') is False:
+                    failed_ewbs.append(item)
+        elif isinstance(response_data, dict):
+            if response_data.get('status') is False:
+                failed_ewbs.append(response_data)
+        
+        if failed_ewbs:
+            logger.error(f"Part B Update Failed for some EWBs: {failed_ewbs}")
+            return error_response(
+                error="Failed", 
+                status_code=400, 
+                details=f"E-way bill Part B update failed: {json.dumps(failed_ewbs)}"
+            )
+
+        return {
+            "statusCode": 200,
+            "msg": "Part B updated successfully",
+            "result": response_data,
+            "success": True
+        }
+
+    except Exception as e:
+        logger.error(f"Error in generate_bulk_ewaybills_partb: {str(e)}", exc_info=True)
+        return error_response(error="Failed", status_code=500, details=str(e))

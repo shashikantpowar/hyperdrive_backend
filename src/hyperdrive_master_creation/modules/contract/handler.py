@@ -1,6 +1,6 @@
 from .service import ContractService
 from app_config.session import session_scope
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
 from utils.http_response import error_response, success_response
 from sqlalchemy import text
 from app_config.secrets import secrets
@@ -131,7 +131,7 @@ def contract_create(**kwargs):
     if effective_to_date < effective_from_date:
         return success_response(status_code=400, msg="Effective To date cannot be earlier than Effective From date")
 
-    current_date = datetime.now().date()
+    current_date = datetime.now(timezone(timedelta(hours=5, minutes=30))).date()
     payload["is_active"] = effective_from_date <= current_date <= effective_to_date
 
     with session_scope() as s:
@@ -336,7 +336,7 @@ def update_contract(**kwargs):
             # )
             return error_response(status_code=409, error=msg)
 
-        current_date = datetime.now().date()
+        current_date = datetime.now(timezone(timedelta(hours=5, minutes=30))).date()
         if eff_from_date and eff_to_date:
             body["is_active"] = eff_from_date <= current_date <= eff_to_date
         else:

@@ -1,7 +1,7 @@
 
 import boto3
 import json 
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
 import pandas as pd
 from sqlalchemy import text
 import logging
@@ -56,7 +56,7 @@ class PadlockProcess():
         q = text(f"""
             SELECT trip_id, trip_reference
             FROM {HYPERDRIVE_SCHEMA}.trip
-            WHERE padlock_id = :pid AND is_active = TRUE
+            WHERE padlock_id = :pid AND is_active = TRUE and trip_status != 'Ended'
             LIMIT 1
         """)
         return self.session.execute(q, {"pid": padlock_id}).mappings().fetchone()
@@ -85,7 +85,7 @@ class PadlockProcess():
         battery = padlock_record.get("battery_perc")
         updated_at = padlock_record.get("updated_at")
         if battery is not None and updated_at:
-            current_date = datetime.now().date()
+            current_date = datetime.now(timezone(timedelta(hours=5, minutes=30))).date()
             if isinstance(updated_at, str):
                 updated_at = datetime.fromisoformat(updated_at)
             last_updated_date = updated_at.date()
@@ -101,7 +101,7 @@ class PadlockProcess():
         update_q = text(f"""
             UPDATE {HYPERDRIVE_SCHEMA}.trip 
             SET padlock_id = :f,
-            updated_by = :u, updated_at = NOW()            
+            updated_by = :u, updated_at = timezone('Asia/Kolkata', NOW())            
             WHERE trip_id = :t AND is_active = TRUE
             RETURNING trip_id, padlock_id, trip_status, updated_at::varchar;
         """)
@@ -136,7 +136,7 @@ class PadlockProcess():
         update_q = text(f"""
             UPDATE {HYPERDRIVE_SCHEMA}.trip 
             SET padlock_id = NULL,
-            updated_by = :u, updated_at = NOW()            
+            updated_by = :u, updated_at = timezone('Asia/Kolkata', NOW())            
             WHERE trip_id = :t AND is_active = TRUE
             RETURNING trip_id, padlock_id, trip_status, updated_at::varchar;
         """)
@@ -256,7 +256,7 @@ class PadlockProcess():
             update_existing_q = text(f"""
                 UPDATE {HYPERDRIVE_SCHEMA}.trip 
                 SET padlock_id = NULL,
-                updated_by = :u, updated_at = NOW()            
+                updated_by = :u, updated_at = timezone('Asia/Kolkata', NOW())            
                 WHERE trip_id = :t AND is_active = TRUE
                 RETURNING trip_id, padlock_id, trip_status, updated_at::varchar;
             """)
@@ -266,7 +266,7 @@ class PadlockProcess():
             update_new_trip_q = text(f"""
                 UPDATE {HYPERDRIVE_SCHEMA}.trip 
                 SET padlock_id = :p,
-                updated_by = :u, updated_at = NOW()            
+                updated_by = :u, updated_at = timezone('Asia/Kolkata', NOW())            
                 WHERE is_active = TRUE AND trip_brkdwn_id = :t AND is_adhoc = TRUE
                 RETURNING trip_id, padlock_id, trip_status, updated_at::varchar;
             """)
@@ -275,8 +275,8 @@ class PadlockProcess():
             
             update_new_trip_q = text(f"""
                 UPDATE {HYPERDRIVE_SCHEMA}.trip_track 
-                SET loc_arr_act = NOW(),
-                updated_by = :u, updated_at = NOW()            
+                SET loc_arr_act = timezone('Asia/Kolkata', NOW()),
+                updated_by = :u, updated_at = timezone('Asia/Kolkata', NOW())            
                 WHERE trip_id = :t AND loc_type = 'breakdown'
             """)
             self.session.execute(update_new_trip_q,{"t": trip_id,"u": str(self.user_id)})
@@ -304,7 +304,7 @@ class PadlockProcess():
         if is_last_stop:
             update_q = text(f"""
                 UPDATE {HYPERDRIVE_SCHEMA}.trip_track
-                SET loc_arr_act = NOW(),loc_dep_act = NOW(),pl_open = :s,updated_by = :u,updated_at = NOW() ,status = 'Completed'
+                SET loc_arr_act = timezone('Asia/Kolkata', NOW()),loc_dep_act = timezone('Asia/Kolkata', NOW()),pl_open = :s,updated_by = :u,updated_at = timezone('Asia/Kolkata', NOW()) ,status = 'Completed'
                 WHERE trip_id = :t AND is_active = TRUE 
                 AND loc = :l AND track_id = :tid
                 RETURNING trip_id as tripId,{trip.get("padlock_id")} as padlockId,pl_open as plOpen, loc_arr_act::varchar as locArrAct,loc_dep_act::varchar as locDepAct,updated_at::varchar as updatedAt;
@@ -312,8 +312,8 @@ class PadlockProcess():
         else:
             update_q = text(f"""
                 UPDATE {HYPERDRIVE_SCHEMA}.trip_track
-                SET loc_arr_act = NOW(), pl_open = :s,
-                updated_by = :u, updated_at = NOW()
+                SET loc_arr_act = timezone('Asia/Kolkata', NOW()), pl_open = :s,
+                updated_by = :u, updated_at = timezone('Asia/Kolkata', NOW())
                 WHERE trip_id = :t AND is_active = TRUE and track_id = :tid
                 RETURNING trip_id as tripId, {trip.get("padlock_id")} as padlockId, pl_open as plOpen, loc_arr_act::varchar as locArrAct, updated_at::varchar as updatedAt;
             """)
@@ -323,7 +323,7 @@ class PadlockProcess():
             update_padlock_sql = text(f"""
                 UPDATE {HYPERDRIVE_SCHEMA}.padlock_mast
                 SET battery_perc = :bp,
-                    updated_at = NOW()
+                    updated_at = timezone('Asia/Kolkata', NOW())
                 WHERE id = :pid
             """)
             self.session.execute(update_padlock_sql, {"bp": battery_percentage, "pid": trip.get("padlock_id")})

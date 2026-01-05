@@ -10,7 +10,7 @@ from app_config.secrets import secrets
 from utils.helper import snake_to_camel_case
 from modules.approval.service import ApprovalService
 from modules.route.service import ConsecutiveStopsError, SameRouteError
-from datetime import datetime, date
+from datetime import datetime, date, timezone, timedelta
 from sqlalchemy.exc import IntegrityError
 
 
@@ -125,7 +125,7 @@ class AdhocTripService:
              target_date_expr = "t.trip_date::date = :trip_date" 
              params = {"comp_locs": comp_list, "trip_date": trip_date_str}
         else:
-             target_date_expr = "t.trip_date::date = CURRENT_DATE + 1"
+             target_date_expr = "t.trip_date::date = (timezone('Asia/Kolkata', NOW()) + interval '1 day')::date"
              params = {"comp_locs": comp_list}
 
         specific_ids = payload.get("overlappingTripIds")
@@ -668,7 +668,9 @@ class AdhocTripService:
                  trip_source,
                  updated_by,
                  actual_cost,
-                 actual_km)
+                 actual_km,
+                 created_at,
+                 updated_at)
             VALUES
                 (:trip_reference,
                  :route_id,
@@ -681,7 +683,9 @@ class AdhocTripService:
                  'HD_Adhoc',
                  :updated_by,
                  :actual_cost,
-                 :actual_km)
+                 :actual_km,
+                 timezone('Asia/Kolkata', NOW()),
+                 timezone('Asia/Kolkata', NOW()))
             RETURNING trip_id, trip_reference, created_at
         """)
 
@@ -724,7 +728,7 @@ class AdhocTripService:
         if isinstance(created_at_db, (datetime, date)):
             created_at_iso = created_at_db.isoformat()
         else:
-            created_at_iso = str(created_at_db) if created_at_db is not None else datetime.utcnow().isoformat()
+            created_at_iso = str(created_at_db) if created_at_db is not None else datetime.now(timezone(timedelta(hours=5, minutes=30))).isoformat()
 
         # # 4) Create trip_track from stops
         # insert_track_sql = text(f"""

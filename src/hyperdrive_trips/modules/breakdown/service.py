@@ -1,6 +1,6 @@
 import boto3
 import json 
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
 import pandas as pd
 from sqlalchemy import text
 import logging
@@ -12,6 +12,7 @@ from utils.constants import TRIP_VIEW, TRIP_WRITE, SUCCESS
 from auth import require_scope, require_scope_for_any_location, is_user_authorized_for_trip
 from math import radians, sin, cos, sqrt, atan2
 from utils.funcs import snack_to_camel_case
+from eway_bill import generate_bulk_ewaybills_partb
 
 class BreakdownProcess():
     
@@ -97,7 +98,7 @@ class BreakdownProcess():
         update_q = text(f"""
             UPDATE {HYPERDRIVE_SCHEMA}.trip 
             SET breakdown_vehicle_id = :f,
-            updated_by = :u, updated_at = NOW()            
+            updated_by = :u, updated_at = timezone('Asia/Kolkata', NOW())            
             WHERE trip_id = :t AND is_active = TRUE
             RETURNING trip_id, vehicle_id, breakdown_vehicle_id, updated_at::varchar;
         """)
@@ -132,7 +133,7 @@ class BreakdownProcess():
         update_q = text(f"""
             UPDATE {HYPERDRIVE_SCHEMA}.trip
             SET breakdown_vehicle_id = NULL,
-            updated_by = :u, updated_at = NOW()      
+            updated_by = :u, updated_at = timezone('Asia/Kolkata', NOW())      
             WHERE trip_id = :t AND is_active = TRUE
         """)
         self.session.execute(update_q,{"t": trip_id, "u": str(self.user_id)})
@@ -179,7 +180,7 @@ class BreakdownProcess():
             sequence_order, loc_type, pl_open, is_doc_gen_req, nonops_reason)
             VALUES
             (:trip_id, :loc, :latitude, :longitude, :loc_arr_act, :loc_dep_act,
-            NOW(), NOW(), :updated_by, :status, :is_active,
+            timezone('Asia/Kolkata', NOW()), timezone('Asia/Kolkata', NOW()), :updated_by, :status, :is_active,
             :sequence_order, :loc_type, :pl_open, :is_doc_gen_req, :nonops_reason)
         """)
 
@@ -210,7 +211,7 @@ class BreakdownProcess():
             sequence_order, loc_type, pl_open, is_doc_gen_req, nonops_reason)
             VALUES
             (:trip_id, :loc, :latitude, :longitude, :loc_arr_act, :loc_dep_act,
-            NOW(), NOW(), :updated_by, :status, :is_active, :sequence_order,
+            timezone('Asia/Kolkata', NOW()), timezone('Asia/Kolkata', NOW()), :updated_by, :status, :is_active, :sequence_order,
             :loc_type, :pl_open, :is_doc_gen_req, :nonops_reason)
         """)
 
@@ -222,7 +223,7 @@ class BreakdownProcess():
             UPDATE {HYPERDRIVE_SCHEMA}.trip 
             SET trip_status = 'Breakdown',
                 updated_by = :u, 
-                updated_at = NOW()            
+                updated_at = timezone('Asia/Kolkata', NOW())            
             WHERE trip_id = :t
         """)
         
@@ -232,7 +233,7 @@ class BreakdownProcess():
             UPDATE {HYPERDRIVE_SCHEMA}.trip_track
             SET status = 'Breakdown',
                 updated_by = :u,
-                updated_at = NOW()
+                updated_at = timezone('Asia/Kolkata', NOW())
             WHERE trip_id = :t
               AND is_active = TRUE
               AND status IN ('Pending')
@@ -294,7 +295,7 @@ class BreakdownProcess():
                 if isinstance(last_signal_time, str):
                     last_signal_time = datetime.fromisoformat(last_signal_time)
 
-                current_date = datetime.now().date()
+                current_date = datetime.now(timezone(timedelta(hours=5, minutes=30))).date()
                 last_signal_date = last_signal_time.date()
 
                 if current_date == last_signal_date:
@@ -398,6 +399,34 @@ class BreakdownProcess():
 
         if insert_index is not None:
             filtered_rows.insert(insert_index + 1, gps_row)
+        
+        last_completed_loc_id = last_completed_row.get("loc")
+        if not last_completed_loc_id:
+             raise Exception("Active trip has no valid completed stops to determine location.")
+
+        trip_source_loc_id = next((t["loc"] for t in tracks if t["loc_type"] == "source"), None)
+
+        if not trip_source_loc_id:
+             raise Exception("Active trip has no valid source location defined.")
+
+        ewb_payload = {
+            "trip_id": trip_id,
+            "vehicle_no": fleet.vehicle_num,
+            "source": trip_source_loc_id,
+            "reason": "Vehicle Breakdown",
+            "remark": "Vehicle Breakdown"
+        }
+        
+        logger.info(f"Initiating EWB Part B update for Trip {trip_id}, Vehicle {fleet.vehicle_num}")
+        ewb_resp = generate_bulk_ewaybills_partb(ewb_payload, None)
+        
+        if isinstance(ewb_resp, dict):
+            if ewb_resp.get("statusCode", 200) != 200:
+                error_details = ewb_resp.get("body") or ewb_resp.get("error") or "Unknown EWB Error"
+                raise Exception(f"E-Way Bill Update Failed: {error_details}")
+            
+            if "error" in ewb_resp and ewb_resp.get("error") != "Success": 
+                raise Exception(f"E-Way Bill Update Failed: {ewb_resp.get('details')}")
 
         new_trip_payload = {
             "trip_reference": f"Breakdown - {trip['trip_reference']}",

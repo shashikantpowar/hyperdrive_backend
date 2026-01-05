@@ -18,7 +18,7 @@ from .service import PadlockProcess
 def assign_padlock(**kwargs):
     token_data = kwargs.get("token_data")
     payload = kwargs.get("event")
-    user_id = token_data.get("user_id")
+    user_id = token_data.get("employee_id")
     asset_id = payload.get("asset_id")
     trip_id = payload.get("trip_id")
     allowed_locations = kwargs.get("_allowed_locations")
@@ -35,7 +35,7 @@ def assign_padlock(**kwargs):
 def open_padlock(**kwargs):
     token_data = kwargs.get("token_data")
     payload = kwargs.get("event")
-    user_id = token_data.get("user_id")
+    user_id = token_data.get("employee_id")
     allowed_locations = kwargs.get("_allowed_locations")
     try:
         with DBSession() as session:
@@ -51,7 +51,7 @@ def open_padlock(**kwargs):
 def update_padlock_status(**kwargs):
     token_data = kwargs.get("token_data")
     payload = kwargs.get("event")
-    user_id = token_data.get("user_id")
+    user_id = token_data.get("employee_id")
     allowed_locations = kwargs.get("_allowed_locations")
     try:
         with DBSession() as session:
@@ -66,7 +66,7 @@ def update_padlock_status(**kwargs):
 def un_assign_padlock(**kwargs):
     token_data = kwargs.get("token_data")
     payload = kwargs.get("event")
-    user_id = token_data.get("user_id")
+    user_id = token_data.get("employee_id")
     asset_id = payload.get("asset_id")
     trip_id = payload.get("trip_id")
     allowed_locations = kwargs.get("_allowed_locations")
