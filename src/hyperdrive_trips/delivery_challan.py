@@ -1,11 +1,7 @@
 import json
 import pandas as pd
-import boto3
 import logging
-import boto3
 import json 
-import pandas as pd
-import logging
 from config import *
 from sqlalchemy import text
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -21,9 +17,6 @@ handler = logging.StreamHandler()
 formatter = logging.Formatter('%(asctime)s - %(levelname)s - %(message)s')
 handler.setFormatter(formatter)
 logger.addHandler(handler)
-
-# --- Step 1: Initialize Lambda client ---
-lambda_client = boto3.client('lambda', region_name='ap-south-1')
 
 def generate_challan(event, token_data=None):
     

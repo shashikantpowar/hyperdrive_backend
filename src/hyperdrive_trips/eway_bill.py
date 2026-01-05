@@ -1,7 +1,6 @@
 import json
 import pandas as pd
 import boto3
-import json 
 import logging
 from config import *
 from sqlalchemy import text
@@ -10,7 +9,6 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from utils.funcs import *
 from utils.http_response import *
 import io
-import json
 from collections import defaultdict
 import requests
 
@@ -21,9 +19,6 @@ handler = logging.StreamHandler()
 formatter = logging.Formatter('%(asctime)s - %(levelname)s - %(message)s')
 handler.setFormatter(formatter)
 logger.addHandler(handler)
-
-# --- Step 1: Initialize Lambda client ---
-lambda_client = boto3.client('lambda', region_name='ap-south-1')
 
 def rt_function(s,c,i,ce,ad):
     txtrt = str(s)+"+"+str(c)+"+"+str(i)+"+"+str(ce)+"+"+str(ad)
@@ -36,12 +31,12 @@ def generate_ewaybill(event, token_data=None):
     bol_no = query_params.get('bolNo')
     
     try:
-        vendor_query = f"""select sh.bol_no, sh.trip_id, s.supplier, s.sup_name, f.vehicle_num
-        from {TRAN_SCHEMA}.shipment sh
-        left join {HYPERDRIVE_SCHEMA}.trip t ON sh.trip_id = t.trip_id::TEXT
-        LEft join {HYPERDRIVE_SCHEMA}.fleet_mast f ON t.vehicle_id = f.fleet_id
-        left join master.supplier s ON f.vendor_id = s.supplier
-        where sh.bol_no = '{bol_no}'"""
+        vendor_query = f"""SELECT sh.bol_no, sh.trip_id, s.supplier, s.sup_name, f.vehicle_num
+        FROM {TRAN_SCHEMA}.shipment sh
+        LEFT JOIN {HYPERDRIVE_SCHEMA}.trip t ON sh.trip_id = t.trip_id::TEXT
+        LEFT JOIN {HYPERDRIVE_SCHEMA}.fleet_mast f ON t.vehicle_id = f.fleet_id
+        LEFT JOIN master.supplier s ON f.vendor_id = s.supplier
+        WHERE sh.bol_no = '{bol_no}'"""
 
 
         with postgres_c.begin() as connection:

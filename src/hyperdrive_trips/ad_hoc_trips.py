@@ -1,6 +1,3 @@
-import boto3
-import json 
-from datetime import datetime
 import pandas as pd
 from sqlalchemy import text, insert, MetaData
 from sqlalchemy.dialects.postgresql import insert as pg_insert
