@@ -610,7 +610,7 @@ class AdhocTripService:
         eff_from_str = payload.get("effective_from")
         eff_to_str = payload.get("effective_to")
 
-        rate = payload.get("rate",None)
+        rate = payload.get("rate",0)
 
         if not eff_from_str or not eff_to_str:
             raise ValueError("effectiveFrom and effectiveTo are required for ad-hoc trip.")
@@ -699,7 +699,7 @@ class AdhocTripService:
                         "actual_km": estimated_km,
                         "toll_cost": toll_cost,
                         "tot_trip_cost": rate + toll_cost,
-                        #update acutal time
+                        "actual_time": estimated_time,
                     },
                 )
                 .mappings()
