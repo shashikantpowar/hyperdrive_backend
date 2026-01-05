@@ -11,6 +11,7 @@ from utils.http_response import *
 from utils.constants import TRIP_VIEW, TRIP_WRITE, SUCCESS
 from auth import require_scope, require_scope_for_any_location, is_user_authorized_for_trip, require_scope_or_location
 from ast import literal_eval
+from modules.approval.service import ApprovalService
 
 # Setup logger
 logger = logging.getLogger(__name__)
@@ -1290,6 +1291,40 @@ def end_trip(payload, token_data=None, _allowed_locations=None):
                     details=f"{incomplete_count} stops are still pending and must be completed"
                 )
             # --- End of check ---
+
+            proposed_cost_image_sql = text(f"""
+            SELECT ARRAY_AGG(image) as images FROM {HYPERDRIVE_SCHEMA}.trip_images tp WHERE tp.trip_id = :trip_id and entity_type = 'proposedDistance' """)
+
+            image_result = pd.read_sql(proposed_cost_image_sql, con=connection, params={'trip_id': trip_id})
+
+            proposed_cost_images = image_result.iloc[0]['images']
+            presigned_url_arr = []
+            for image in proposed_cost_images:
+                try:
+                    presigned_url = s3_client.generate_presigned_url(
+                        "get_object",
+                        Params={"Bucket": S3_BUCKET, "Key": image},
+                        ExpiresIn=3600,
+                    )
+                    presigned_url_arr.append(presigned_url)
+                except Exception as error:
+                    print(error)
+                    presigned_url = ""
+
+            trip_details = text(f"""
+            SELECT manual_rev_km, manual_rev_km_reason, manual_rev_cost FROM {HYPERDRIVE_SCHEMA}.trip where trip_id = :trip_id """)
+
+            trip_details_result = connection.execute(trip_details, {'trip_id': trip_id}).fetchone()
+
+            approval_svc = ApprovalService(connection, user_id)
+            approval_payload = {"final_km": trip_details_result["manual_rev_km"], "manual_rev_km_reason": trip_details_result["manual_rev_km_reason"], "final_cost": trip_details_result["manual_rev_cost"], "image": presigned_url_arr}
+            approval_svc.raise_approval(
+                entity_type="trip",
+                entity_id=trip_id,
+                action_type="update",
+                payload_json=approval_payload,
+                approver_id=None
+            ) 
 
             # 1. UPDATE the trip status
             update_sql = text(f"""

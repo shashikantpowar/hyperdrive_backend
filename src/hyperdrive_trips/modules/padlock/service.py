@@ -267,7 +267,7 @@ class PadlockProcess():
                 UPDATE {HYPERDRIVE_SCHEMA}.trip 
                 SET padlock_id = :p,
                 updated_by = :u, updated_at = NOW()            
-                WHERE trip_id = :t AND is_active = TRUE AND trip_brkdwn_id = :t
+                WHERE is_active = TRUE AND trip_brkdwn_id = :t AND is_adhoc = TRUE
                 RETURNING trip_id, padlock_id, trip_status, updated_at::varchar;
             """)
             row = self.session.execute(update_new_trip_q,{"t": trip_id,"u": str(self.user_id), "p": padlock_id}).mappings().fetchone()
