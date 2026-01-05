@@ -73,17 +73,17 @@ def sanitize_for_json(obj):
         return obj.item()
     return obj
 
-def log_supertax_request(bol_no, user_id, request_payload, postgres_c):
+def log_supertax_request(service, source, user_id, request_payload, postgres_c):
     """
     Log the Supertax API request to database before making the call.
     Returns the log_id for updating later.
     """
     try:
         insert_sql = text(f"""
-            INSERT INTO {HYPERDRIVE_SCHEMA}.supertax_api_log 
-            (bol_no, user_id, request_payload, request_timestamp, processing_status)
+            INSERT INTO {HYPERDRIVE_SCHEMA}.third_party_api_log 
+            (service, source, user_id, request_payload, request_timestamp)
             VALUES 
-            (:bol_no, :user_id, :request_payload, :request_timestamp, 'PENDING')
+            (:service, :source, :user_id, :request_payload, :request_timestamp)
             RETURNING id
         """)
         
@@ -91,34 +91,32 @@ def log_supertax_request(bol_no, user_id, request_payload, postgres_c):
             result = connection.execute(
                 insert_sql,
                 {
-                    'bol_no': bol_no,
+                    'service': service,
+                    'source': source,
                     'user_id': user_id,
                     'request_payload': json.dumps(request_payload),
                     'request_timestamp': datetime.now()
                 }
             )
             log_id = result.fetchone()[0]
-            logger.info(f"Logged Supertax request for BOL {bol_no}, log_id: {log_id}")
+            logger.info(f"Logged Supertax request, log_id: {log_id}")
             return log_id
     except Exception as e:
-        logger.error(f"Failed to log Supertax request for BOL {bol_no}: {str(e)}")
+        logger.error(f"Failed to log Supertax request: {str(e)}")
         return None
 
 
-def log_supertax_response(log_id, response_payload, status_code, processing_status, error_message, response_time_ms,  postgres_c):
+def log_supertax_response(log_id, response_payload, status_code,  postgres_c):
     """
     Update the log entry with response details after API call.
     """
     try:
         update_sql = text(f"""
-            UPDATE {HYPERDRIVE_SCHEMA}.supertax_api_log
+            UPDATE {HYPERDRIVE_SCHEMA}.third_party_api_log
             SET 
                 response_payload = :response_payload,
                 response_status_code = :response_status_code,
                 response_timestamp = :response_timestamp,
-                processing_status = :processing_status,
-                error_message = :error_message,
-                response_time_ms = :response_time_ms,
                 updated_at = :updated_at
             WHERE id = :log_id
         """)
@@ -131,9 +129,6 @@ def log_supertax_response(log_id, response_payload, status_code, processing_stat
                     'response_payload': json.dumps(response_payload) if response_payload else None,
                     'response_status_code': status_code,
                     'response_timestamp': datetime.now(),
-                    'processing_status': processing_status,
-                    'error_message': error_message,
-                    'response_time_ms': response_time_ms,
                     'updated_at': datetime.now()
                 }
             )
