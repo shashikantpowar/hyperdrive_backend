@@ -241,6 +241,9 @@ def generate_ewaybill(event, token_data=None):
         payload["to_no"] = bol_no
         payload["doc_type"] = "EWB"
 
+        # Sanitize the entire payload
+        payload = sanitize_for_json(payload)
+
         res = requests.post(SUPERTAX_URL, json=payload, headers={"x-api-key": SUPERTAX_API_KEY})
         logger.info(f"invocation of Supertax initiated for eway-bill generation for BOL {bol_no}")
         return res.json()
@@ -272,15 +275,16 @@ def generate_single_ewaybill_wrapper(bol_no, token_data):
         # Check result status
         # Note: generate_ewaybill might return a proxy response dict or raw dict depending on implementation
         # We check 'statusCode' inside the result body if it's parsed, or top level
-        status_code = result.get('statusCode')
-        status = 'PENDING' if status_code == 200 else 'Failed'
+        # status_code = result.get('statusCode')
+        # status = 'PENDING' if status_code == 200 else 'Failed'
         
-        return {
-            'bolNo': bol_no,
-            'status': status,
-            'url': None
-            #'details': result
-        }
+        # return {
+        #     'bolNo': bol_no,
+        #     'status': status,
+        #     'url': None
+        #     #'details': result
+        # }
+        return result
     except Exception as e:
         logger.error(f"Thread error for BOL {bol_no}: {str(e)}")
         return {
