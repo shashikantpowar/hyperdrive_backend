@@ -48,7 +48,8 @@ HANDLER_MAP = {
     "preview_ad_hoc"                :   "modules.adhoc.handler",
     "register_device_token"         :   "modules.notifications.handler",
     "list_notifications"            :   "modules.notifications.handler",
-    "mark_notification_read"        :   "modules.notifications.handler"
+    "mark_notification_read"        :   "modules.notifications.handler",
+    "create_padlock_master"         :   "modules.padlock.handler"
 }
 
 
