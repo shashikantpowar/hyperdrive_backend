@@ -1,7 +1,6 @@
 import logging
 import json
 from sqlalchemy import text
-from datetime import datetime
 from config import *
 from utils.http_response import *
 from utils.funcs import *
@@ -165,6 +164,7 @@ def validate_locs_in_trip(event, token_data=None, _allowed_locations=None):
             LEFT JOIN {HYPERDRIVE_SCHEMA}.trip t ON tt.trip_id = t.trip_id
             WHERE tt.trip_id = :trip_id
             AND t.trip_date = (timezone('Asia/Kolkata', NOW()) + interval '1 day')::date
+            AND t.is_active is TRUE
         """)
 
         with postgres_c.begin() as connection:
@@ -328,6 +328,7 @@ def validate_locs_in_trip_wms(event):
             LEFT JOIN {HYPERDRIVE_SCHEMA}.trip t ON tt.trip_id = t.trip_id
             WHERE tt.trip_id = :trip_id
             AND t.trip_date = (timezone('Asia/Kolkata', NOW()))::date
+            AND t.is_active is TRUE
         """)
 
         with postgres_c.begin() as connection:

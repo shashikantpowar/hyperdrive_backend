@@ -27,7 +27,7 @@ def get_trips(event):
         
         params = {}
         # Initial condition: must be an active trip status
-        where_clauses = ["m.trip_status = 'Assigned'"]
+        where_clauses = ["m.trip_status = 'Created'"]
 
         # Apply optional filters
         if loc:

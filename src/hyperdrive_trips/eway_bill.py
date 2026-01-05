@@ -1,7 +1,6 @@
 import json
 import pandas as pd
 import boto3
-import json 
 import logging
 from config import *
 from sqlalchemy import text
@@ -12,7 +11,6 @@ from utils.funcs import *
 IST = timezone(timedelta(hours=5, minutes=30))
 from utils.http_response import *
 import io
-import json
 from collections import defaultdict
 import requests
 
@@ -23,9 +21,6 @@ handler = logging.StreamHandler()
 formatter = logging.Formatter('%(asctime)s - %(levelname)s - %(message)s')
 handler.setFormatter(formatter)
 logger.addHandler(handler)
-
-# --- Step 1: Initialize Lambda client ---
-lambda_client = boto3.client('lambda', region_name='ap-south-1')
 
 def rt_function(s,c,i,ce,ad):
     txtrt = str(s)+"+"+str(c)+"+"+str(i)+"+"+str(ce)+"+"+str(ad)
@@ -38,12 +33,12 @@ def generate_ewaybill(event, token_data=None):
     bol_no = query_params.get('bolNo')
     
     try:
-        vendor_query = f"""select sh.bol_no, sh.trip_id, s.supplier, s.sup_name, f.vehicle_num
-        from {TRAN_SCHEMA}.shipment sh
-        left join {HYPERDRIVE_SCHEMA}.trip t ON sh.trip_id = t.trip_id::TEXT
-        LEft join {HYPERDRIVE_SCHEMA}.fleet_mast f ON t.vehicle_id = f.fleet_id
-        left join master.supplier s ON f.vendor_id = s.supplier
-        where sh.bol_no = '{bol_no}'"""
+        vendor_query = f"""SELECT sh.bol_no, sh.trip_id, s.supplier, s.sup_name, f.vehicle_num
+        FROM {TRAN_SCHEMA}.shipment sh
+        LEFT JOIN {HYPERDRIVE_SCHEMA}.trip t ON sh.trip_id = t.trip_id::TEXT
+        LEFT JOIN {HYPERDRIVE_SCHEMA}.fleet_mast f ON t.vehicle_id = f.fleet_id
+        LEFT JOIN master.supplier s ON f.vendor_id = s.supplier
+        WHERE sh.bol_no = '{bol_no}'"""
 
 
         with postgres_c.begin() as connection:
@@ -245,10 +240,56 @@ def generate_ewaybill(event, token_data=None):
 
         # Sanitize the entire payload
         payload = sanitize_for_json(payload)
+        
+        # --- LOG REQUEST BEFORE API CALL ---
+        user_id = token_data.get('employee_id') if token_data else 'system'
+        service = 'generate_ewaybill'
+        source = 'supertax'
+        log_id = log_supertax_request(service, source, user_id, payload, postgres_c)
 
+        start_time = datetime.now()
         res = requests.post(SUPERTAX_URL, json=payload, headers={"x-api-key": SUPERTAX_API_KEY})
         logger.info(f"invocation of Supertax initiated for eway-bill generation for BOL {bol_no}")
-        return res.json()
+        
+        # Calculate response time
+        end_time = datetime.now()
+        response_time_ms = int((end_time - start_time).total_seconds() * 1000)
+        
+        # Parse response
+        try:
+            response_data = res.json()
+        except ValueError:
+            response_data = {"error": "Invalid JSON response", "text": res.text}
+        
+        # Determine processing status
+        processing_status = 'SUCCESS' if res.status_code == 200 else 'FAILED'
+        error_message = None if res.status_code == 200 else response_data.get('error', res.text)
+        
+        # --- LOG RESPONSE AFTER API CALL ---
+        if log_id:
+            log_supertax_response(
+                log_id=log_id,
+                response_payload=response_data,
+                response_time_stamp=end_time,
+                postgres_c=postgres_c
+            )
+        
+        logger.info(f"Supertax API response for BOL {bol_no}: status={res.status_code}, time={response_time_ms}ms")
+        
+        # Return based on status
+        if res.status_code == 200:
+            return {
+                'status': 'Success',
+                'bolNo': bol_no,
+                'data': response_data
+            }
+        else:
+            return {
+                'status': 'Failed',
+                'bolNo': bol_no,
+                'error': error_message,
+                'statusCode': res.status_code
+            }
 
     except Exception as e:
         logger.error(f"Error in generate_eway_bill: {str(e)}", exc_info=True)
@@ -277,16 +318,16 @@ def generate_single_ewaybill_wrapper(bol_no, token_data):
         # Check result status
         # Note: generate_ewaybill might return a proxy response dict or raw dict depending on implementation
         # We check 'statusCode' inside the result body if it's parsed, or top level
-        # status_code = result.get('statusCode')
-        # status = 'PENDING' if status_code == 200 else 'Failed'
+        status_code = result.get('statusCode')
+        status = 'PENDING' if status_code == 200 else 'Failed'
         
-        # return {
-        #     'bolNo': bol_no,
-        #     'status': status,
-        #     'url': None
-        #     #'details': result
-        # }
-        return result
+        return {
+            'bolNo': bol_no,
+            'status': status,
+            'url': None
+            #'details': result
+        }
+
     except Exception as e:
         logger.error(f"Thread error for BOL {bol_no}: {str(e)}")
         return {

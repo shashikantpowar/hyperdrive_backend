@@ -1,6 +1,20 @@
 import json
 import pandas as pd
 import numpy as np
+from config import *
+import logging
+from sqlalchemy import text
+from datetime import datetime
+
+
+# Setup logger
+logger = logging.getLogger(__name__)
+logger.setLevel(logging.INFO)
+handler = logging.StreamHandler()
+formatter = logging.Formatter('%(asctime)s - %(levelname)s - %(message)s')
+handler.setFormatter(formatter)
+logger.addHandler(handler)
+
 
 def snack_to_camel_case(text: str):
     """
@@ -58,3 +72,64 @@ def sanitize_for_json(obj):
     elif hasattr(obj, 'item'):  # Covers other numpy scalars
         return obj.item()
     return obj
+
+def log_supertax_request(service, source, user_id, request_payload, postgres_c):
+    """
+    Log the Supertax API request to database before making the call.
+    Returns the log_id for updating later.
+    """
+    try:
+        insert_sql = text(f"""
+            INSERT INTO {HYPERDRIVE_SCHEMA}.third_party_api_log 
+            (service, source, user_id, request_payload, request_timestamp)
+            VALUES 
+            (:service, :source, :user_id, :request_payload, :request_timestamp)
+            RETURNING id
+        """)
+        
+        with postgres_c.begin() as connection:
+            result = connection.execute(
+                insert_sql,
+                {
+                    'service': service,
+                    'source': source,
+                    'user_id': user_id,
+                    'request_payload': json.dumps(request_payload),
+                    'request_timestamp': datetime.now()
+                }
+            )
+            log_id = result.fetchone()[0]
+            logger.info(f"Logged Supertax request, log_id: {log_id}")
+            return log_id
+    except Exception as e:
+        logger.error(f"Failed to log Supertax request: {str(e)}")
+        return None
+
+
+def log_supertax_response(log_id, response_payload, response_time_stamp,  postgres_c):
+    """
+    Update the log entry with response details after API call.
+    """
+    try:
+        update_sql = text(f"""
+            UPDATE {HYPERDRIVE_SCHEMA}.third_party_api_log
+            SET 
+                response_payload = :response_payload,
+                response_timestamp = :response_timestamp,
+                updated_at = :updated_at
+            WHERE id = :log_id
+        """)
+        
+        with postgres_c.begin() as connection:
+            connection.execute(
+                update_sql,
+                {
+                    'log_id': log_id,
+                    'response_payload': json.dumps(response_payload) if response_payload else None,
+                    'response_timestamp': datetime.now(),
+                    'updated_at': datetime.now()
+                }
+            )
+            logger.info(f"Updated Supertax response log for log_id: {log_id}")
+    except Exception as e:
+        logger.error(f"Failed to log Supertax response for log_id {log_id}: {str(e)}")

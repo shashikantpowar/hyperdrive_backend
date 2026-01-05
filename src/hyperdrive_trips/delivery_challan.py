@@ -1,17 +1,14 @@
 import json
 import pandas as pd
-import boto3
 import logging
-import boto3
 import json 
-import pandas as pd
-import logging
 from config import *
 from sqlalchemy import text
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from utils.funcs import *
 from utils.http_response import *
 import requests
+from datetime import datetime
 
 # Setup logger
 logger = logging.getLogger(__name__)
@@ -20,9 +17,6 @@ handler = logging.StreamHandler()
 formatter = logging.Formatter('%(asctime)s - %(levelname)s - %(message)s')
 handler.setFormatter(formatter)
 logger.addHandler(handler)
-
-# --- Step 1: Initialize Lambda client ---
-lambda_client = boto3.client('lambda', region_name='ap-south-1')
 
 def generate_challan(event, token_data=None):
     
@@ -134,10 +128,57 @@ def generate_challan(event, token_data=None):
         # Sanitize the entire payload
         dc_payload = sanitize_for_json(dc_payload)
         
+        # --- LOG REQUEST BEFORE API CALL ---
+        user_id = token_data.get('employee_id') if token_data else 'system'
+        service = 'generate_delivery_challan'
+        source = 'supertax'
+        log_id = log_supertax_request(service, source, user_id, dc_payload, postgres_c)
+
+        start_time = datetime.now()
         # Invoke the Supertax Lambda ASYNCHRONOUSLY
         res = requests.post(SUPERTAX_URL, json=dc_payload, headers={"x-api-key": SUPERTAX_API_KEY})
-        logger.info(f"invocation of Supertax initiated for eway-bill generation for BOL {bol_no}")
-        return res
+        logger.info(f"invocation of Supertax initiated for delivery challan generation for BOL {bol_no}")
+
+        # Calculate response time
+        end_time = datetime.now()
+        response_time_ms = int((end_time - start_time).total_seconds() * 1000)
+        
+        # Parse response
+        try:
+            response_data = res.json()
+        except ValueError:
+            response_data = {"error": "Invalid JSON response", "text": res.text}
+        
+        # Determine processing status
+        processing_status = 'SUCCESS' if res.status_code == 200 else 'FAILED'
+        error_message = None if res.status_code == 200 else response_data.get('error', res.text)
+        
+        # --- LOG RESPONSE AFTER API CALL ---
+        if log_id:
+            log_supertax_response(
+                log_id=log_id,
+                response_payload=response_data,
+                response_time_stamp=end_time,
+                postgres_c=postgres_c
+            )
+        
+        logger.info(f"Supertax API response for BOL {bol_no}: status={res.status_code}, time={response_time_ms}ms")
+        
+        # Return based on status
+        if res.status_code == 200:
+            return {
+                'status': 'Success',
+                'bolNo': bol_no,
+                'data': response_data
+            }
+        else:
+            return {
+                'status': 'Failed',
+                'bolNo': bol_no,
+                'error': error_message,
+                'statusCode': res.status_code
+            }
+        
 
     except Exception as e:
         logger.error(f"Error in generate_challan: {str(e)}", exc_info=True)
@@ -156,17 +197,16 @@ def generate_single_dc_wrapper(bol_no, token_data):
         
         result = generate_challan(mock_event, token_data)
         
-        # status_code = result.get('statusCode')
-        # status = 'PENDING' if status_code == 200 else 'Failed'
+        status_code = result.get('statusCode')
+        status = 'PENDING' if status_code == 200 else 'Failed'
         
-        # return {
-        #     'bolNo': bol_no,
-        #     'status': status,
-        #     'url': None
-        #     #'details': result
-        # }
+        return {
+            'bolNo': bol_no,
+            'status': status,
+            'url': None
+            #'details': result
+        }
 
-        return result
     except Exception as e:
         logger.error(f"Thread error for BOL {bol_no}: {str(e)}")
         return {
