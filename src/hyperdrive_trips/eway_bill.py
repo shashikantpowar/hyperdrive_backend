@@ -12,6 +12,7 @@ from utils.http_response import *
 import io
 import json
 from collections import defaultdict
+import requests
 
 # Setup logger
 logger = logging.getLogger(__name__)
@@ -28,51 +29,6 @@ def rt_function(s,c,i,ce,ad):
     txtrt = str(s)+"+"+str(c)+"+"+str(i)+"+"+str(ce)+"+"+str(ad)
     # print(txtrt)
     return txtrt
-
-def mark_ewaybill_submitted(bol_no, trip_id=None):
-    """
-    UPSERTs the trip_documents record with eway_bill_status='submitted'.
-    """
-    upsert_query = text(f"""
-        INSERT INTO {HYPERDRIVE_SCHEMA}.trip_documents (
-            bol_no,
-            trip_id,
-            eway_bill_status,
-            created_at,
-            updated_at
-        ) VALUES (
-            :bol_no,
-            :trip_id,
-            'submitted',
-            CURRENT_TIMESTAMP,
-            CURRENT_TIMESTAMP
-        )
-        ON CONFLICT (bol_no) DO UPDATE
-        SET 
-            eway_bill_status = 'submitted',
-            trip_id = EXCLUDED.trip_id,
-            updated_at = CURRENT_TIMESTAMP
-    """)
-
-    try:
-        with postgres_c.begin() as connection:
-            connection.execute(upsert_query, {"bol_no": bol_no, "trip_id": trip_id})
-            logger.info(f"Marked ewaybill_status as 'submitted' for BOL No: {bol_no}")
-            
-        return {
-            'statusCode': 200,
-            'msg': 'PENDING',
-            'result': {
-                "bolNo": bol_no,
-                "status": "submitted",
-                "message": "ewaybill generation initiated successfully."
-            }
-        }
-
-    except Exception as e:
-        logger.error(f"Failed to update status for BOL No {bol_no}: {str(e)}", exc_info=True)
-        return error_response(error="Database UPSERT failed", status_code=500, details=str(e))
-
 
 def generate_ewaybill(event, token_data=None):
     
@@ -281,18 +237,16 @@ def generate_ewaybill(event, token_data=None):
         payload["ewb_payload"] = ewb_payload
         payload["user_id"] = token_data.get('employee_id') if token_data else 'system'
         payload["action"] = "generate_ewb"
-        payload["module_name"] = "hyperdrive_uat"
+        payload["module_name"] = SUPERTAX_URL_ENV
         payload["to_no"] = bol_no
+        payload["doc_type"] = "EWB"
 
-        # Invoke the Supertax Lambda ASYNCHRONOUSLY
-        lambda_client.invoke(
-            FunctionName=f'{SUPERTAX_LAMBDA}',
-            InvocationType='Event',
-            Payload=json.dumps(payload)
-        )
+        # Sanitize the entire payload
+        payload = sanitize_for_json(payload)
 
-        logger.info(f"Async invocation of Supertax initiated for eway-bill generation for BOL {bol_no}")
-        return mark_ewaybill_submitted(bol_no, trip_id)
+        res = requests.post(SUPERTAX_URL, json=payload, headers={"x-api-key": SUPERTAX_API_KEY})
+        logger.info(f"invocation of Supertax initiated for eway-bill generation for BOL {bol_no}")
+        return res.json()
 
     except Exception as e:
         logger.error(f"Error in generate_eway_bill: {str(e)}", exc_info=True)
@@ -321,15 +275,16 @@ def generate_single_ewaybill_wrapper(bol_no, token_data):
         # Check result status
         # Note: generate_ewaybill might return a proxy response dict or raw dict depending on implementation
         # We check 'statusCode' inside the result body if it's parsed, or top level
-        status_code = result.get('statusCode')
-        status = 'PENDING' if status_code == 200 else 'Failed'
+        # status_code = result.get('statusCode')
+        # status = 'PENDING' if status_code == 200 else 'Failed'
         
-        return {
-            'bolNo': bol_no,
-            'status': status,
-            'url': None
-            #'details': result
-        }
+        # return {
+        #     'bolNo': bol_no,
+        #     'status': status,
+        #     'url': None
+        #     #'details': result
+        # }
+        return result
     except Exception as e:
         logger.error(f"Thread error for BOL {bol_no}: {str(e)}")
         return {

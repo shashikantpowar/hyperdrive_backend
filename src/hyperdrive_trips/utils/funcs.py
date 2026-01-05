@@ -1,4 +1,6 @@
 import json
+import pandas as pd
+import numpy as np
 
 def snack_to_camel_case(text: str):
     """
@@ -34,3 +36,25 @@ def camel_to_snake_case(text: str):
         ]
     ).replace("/", "")
 
+
+def sanitize_for_json(obj):
+    """Convert numpy/pandas types to JSON-serializable types"""
+    if isinstance(obj, dict):
+        return {key: sanitize_for_json(value) for key, value in obj.items()}
+    elif isinstance(obj, list):
+        return [sanitize_for_json(item) for item in obj]
+    elif isinstance(obj, tuple):
+        return tuple(sanitize_for_json(item) for item in obj)
+    elif isinstance(obj, (np.integer, np.int64, np.int32, np.int16, np.int8)):
+        return int(obj)
+    elif isinstance(obj, (np.floating, np.float64, np.float32, np.float16)):
+        return float(obj)
+    elif isinstance(obj, (np.bool_, np.bool)):
+        return bool(obj)
+    elif isinstance(obj, np.ndarray):
+        return obj.tolist()
+    elif pd.isna(obj):
+        return None
+    elif hasattr(obj, 'item'):  # Covers other numpy scalars
+        return obj.item()
+    return obj
