@@ -565,34 +565,34 @@ def propose_updated_distance(event, token_data=None, _is_global=False, _allowed_
                 approval_status = 'Pending'
                 response_status = 'Pending Approval' # Changed for consistent response
 
-                proposed_cost_image_sql = text(f"""
-                SELECT ARRAY_AGG(image) as images FROM {HYPERDRIVE_SCHEMA}.trip_images tp WHERE tp.trip_id = :trip_id and entity_type = 'proposedDistance' """)
+                # proposed_cost_image_sql = text(f"""
+                # SELECT ARRAY_AGG(image) as images FROM {HYPERDRIVE_SCHEMA}.trip_images tp WHERE tp.trip_id = :trip_id and entity_type = 'proposedDistance' """)
 
-                image_result = pd.read_sql(proposed_cost_image_sql, con=connection, params={'trip_id': trip_id})
+                # image_result = pd.read_sql(proposed_cost_image_sql, con=connection, params={'trip_id': trip_id})
 
-                proposed_cost_images = image_result.iloc[0]['images']
-                presigned_url_arr = []
-                for image in proposed_cost_images:
-                    try:
-                        presigned_url = s3_client.generate_presigned_url(
-                            "get_object",
-                            Params={"Bucket": S3_BUCKET, "Key": image},
-                            ExpiresIn=3600,  # 1 hour
-                        )
-                        presigned_url_arr.append(presigned_url)
-                    except Exception as error:
-                        print(error)
-                        presigned_url = ""
+                # proposed_cost_images = image_result.iloc[0]['images']
+                # presigned_url_arr = []
+                # for image in proposed_cost_images:
+                #     try:
+                #         presigned_url = s3_client.generate_presigned_url(
+                #             "get_object",
+                #             Params={"Bucket": S3_BUCKET, "Key": image},
+                #             ExpiresIn=3600,  # 1 hour
+                #         )
+                #         presigned_url_arr.append(presigned_url)
+                #     except Exception as error:
+                #         print(error)
+                #         presigned_url = ""
 
-                approval_svc = ApprovalService(connection, user_id)
-                approval_payload = {"final_km": updated_km, "manual_rev_km_reason": reason, "final_cost":proposed_total_cost, "image": presigned_url_arr}
-                approval_svc.raise_approval(
-                    entity_type="trip",
-                    entity_id=trip_id,
-                    action_type="update",
-                    payload_json=approval_payload,
-                    approver_id=None
-                ) 
+                # approval_svc = ApprovalService(connection, user_id)
+                # approval_payload = {"final_km": updated_km, "manual_rev_km_reason": reason, "final_cost":proposed_total_cost, "image": presigned_url_arr}
+                # approval_svc.raise_approval(
+                #     entity_type="trip",
+                #     entity_id=trip_id,
+                #     action_type="update",
+                #     payload_json=approval_payload,
+                #     approver_id=None
+                # ) 
             # 4. FIX: Use a single, clean UPDATE query
             update_sql = text(f"""
             UPDATE {HYPERDRIVE_SCHEMA}.trip
@@ -601,7 +601,6 @@ def propose_updated_distance(event, token_data=None, _is_global=False, _allowed_
                 manual_rev_km_approval = :approval_status,
                 manual_rev_cost = :cost,
                 updated_by = :user_id,
-                trip_status = 'Ended',
                 tot_trip_cost = CASE WHEN :approval_status = 'Approved' THEN :cost ELSE tot_trip_cost END
             WHERE trip_id = :trip_id
             """)
