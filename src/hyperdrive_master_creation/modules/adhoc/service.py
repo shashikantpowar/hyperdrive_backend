@@ -697,6 +697,9 @@ class AdhocTripService:
                         "trip_start_time": trip_time_str,
                         "actual_cost": rate,
                         "actual_km": estimated_km,
+                        "toll_cost": toll_cost,
+                        "tot_trip_cost": rate + toll_cost,
+                        #update acutal time
                     },
                 )
                 .mappings()

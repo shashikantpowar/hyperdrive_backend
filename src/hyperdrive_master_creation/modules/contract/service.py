@@ -159,8 +159,9 @@ class ContractService:
             params["search"] = f"%{search}%" 
 
         if freight_type:
-            where.append("freight_method = :freight_type")
-            params["freight_type"] = freight_type
+            where.append("freight_method in :freight_type")
+            freight_method = freight_type.split(",")
+            params["freight_type"] = tuple(freight_method)
 
         if dc_city:
             where.append("dc_city = :dc_city")
