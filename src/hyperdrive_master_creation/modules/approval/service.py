@@ -340,7 +340,7 @@ class ApprovalService:
                        diff_json        = :diff,
                        approver_id      = :approver,
                        requester_id     = :requester,
-                       updated_at       = NOW()
+                       updated_at       = timezone('Asia/Kolkata', NOW())
                  WHERE id = :id
                 RETURNING approval_group_id
             """)
@@ -397,7 +397,7 @@ class ApprovalService:
                 :et, :eid, :act,
                 :payload, :current_data, :diff,
                 :approver, :requester, 'pending',
-                :gid, NOW(), NOW()
+                :gid, timezone('Asia/Kolkata', NOW()), timezone('Asia/Kolkata', NOW())
             )
             RETURNING id
         """)
@@ -559,7 +559,7 @@ class ApprovalService:
         print("🐍 File: approval/service.py | Line: 346 | apply_diff ~ set_expr",set_expr)
         update_sql = text(f"""
             UPDATE {secrets.SCHEMA}.{table_name}
-            SET {set_expr}, updated_at = NOW()
+            SET {set_expr}, updated_at = timezone('Asia/Kolkata', NOW())
             WHERE {entity_type}_id = :eid
         """)
         params = {**{k: v["new"] for k, v in diff.items()}, "eid": approval_row["entity_id"]}
@@ -616,7 +616,7 @@ class ApprovalService:
                 UPDATE {secrets.SCHEMA}.rate_mast
                 SET effective_from = :ef,
                     effective_to   = :et,
-                    updated_at = NOW()
+                    updated_at = timezone('Asia/Kolkata', NOW())
                 WHERE rate_id = :rid
             """)
             self.c.execute(upd, {"ef": adj_from, "et": adj_to, "rid": rid})
@@ -704,7 +704,7 @@ class ApprovalService:
                 UPDATE {secrets.SCHEMA}.trip
                 SET trip_status = 'Cancelled',
                     is_active = FALSE,
-                    updated_at = NOW()
+                    updated_at = timezone('Asia/Kolkata', NOW())
                 WHERE trip_id = ANY(:trip_ids)
             """)
 
@@ -716,7 +716,7 @@ class ApprovalService:
                 UPDATE {secrets.SCHEMA}.approval_queue
                 SET status = 'rejected',
                     remarks = 'Auto-rejected: trip cancelled due to adhoc approval',
-                    updated_at = NOW()
+                    updated_at = timezone('Asia/Kolkata', NOW())
                 WHERE entity_type = 'trip'
                 AND entity_id = ANY(:trip_ids)
                 AND status = 'pending'
@@ -757,7 +757,7 @@ class ApprovalService:
                         UPDATE {secrets.SCHEMA}.trip
                         SET nonops_rev_km = :km, 
                             nonops_rev_time = :tm,
-                            updated_at = NOW()
+                            updated_at = timezone('Asia/Kolkata', NOW())
                         WHERE trip_id = :tid
                     """), {"km": total_km, "tm": total_min, "tid": tid})
                 print(f"📏 Recalculated metrics for trips: {active_trip_ids}")
@@ -829,7 +829,7 @@ class ApprovalService:
                             UPDATE {secrets.SCHEMA}.{table_name}
                             SET {approval_status_col} = 'Approved',
                                 approver_id = :approver_id,
-                                updated_at = NOW()
+                                updated_at = timezone('Asia/Kolkata', NOW())
                             WHERE {entity_type}_id = :eid
                         """)
                         self.c.execute(
@@ -858,7 +858,7 @@ class ApprovalService:
                     SET status = 'approved',
                         remarks = :remarks,
                         approver_id = :approver_id,
-                        updated_at = NOW()
+                        updated_at = timezone('Asia/Kolkata', NOW())
                     WHERE id = :id
                 """)
                 self.c.execute(
@@ -868,11 +868,13 @@ class ApprovalService:
 
                 if entity_type == "trip" and action_type == "update":
                     update_trip_sql = text(f"""
-                        UPDATE {secrets.SCHEMA}.trip
+                        UPDATE {secrets.SCHEMA}.trip t
                         SET approver_id = :approver_id,
                             manual_rev_km_approval = :a,
-                            manual_rev_km_approved_at = NOW()
-                        WHERE {entity_type}_id = :eid
+                            manual_rev_km_approved_at = timezone('Asia/Kolkata', NOW()),
+                            tot_trip_cost = COALESCE(t.manual_rev_cost, 0) + COALESCE(rm.toll_cost, 0)
+                        FROM {secrets.SCHEMA}.route_mast rm
+                        WHERE t.trip_id = :eid AND t.route_id = rm.route_id
                     """)
                     self.c.execute(
                         update_trip_sql,
@@ -920,7 +922,7 @@ class ApprovalService:
                 UPDATE {secrets.SCHEMA}.approval_queue
                 SET status = 'rejected',
                     remarks = :remarks,
-                    updated_at = NOW(),
+                    updated_at = timezone('Asia/Kolkata', NOW()),
                     approver_id = :approver_id
                 WHERE id = :id
             """)
@@ -931,11 +933,13 @@ class ApprovalService:
 
             if entity_type == "trip" and action_type == "update":
                 update_trip_sql = text(f"""
-                    UPDATE {secrets.SCHEMA}.trip
+                    UPDATE {secrets.SCHEMA}.trip t
                     SET approver_id = :approver_id,
                         manual_rev_km_approval = :a,
-                        manual_rev_km_approved_at = NOW()
-                    WHERE {entity_type}_id = :eid
+                        manual_rev_km_approved_at = timezone('Asia/Kolkata', NOW()),
+                        tot_trip_cost = COALESCE(t.nonops_rev_cost, t.actual_cost, 0) + COALESCE(rm.toll_cost, 0)
+                    FROM {secrets.SCHEMA}.route_mast rm
+                    WHERE t.trip_id = :eid AND t.route_id = rm.route_id
                 """)
                 self.c.execute(
                     update_trip_sql,

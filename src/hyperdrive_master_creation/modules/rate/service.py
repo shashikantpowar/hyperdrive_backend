@@ -12,7 +12,7 @@ from utils.helper import (
 )
 from app_config.secrets import secrets
 import json
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
 from modules.approval.service import ApprovalService
 class RateNotFound(Exception):
     pass
@@ -118,7 +118,7 @@ class RateService:
         if duplicate:
             payload["is_active"] = False
         else:
-            current_date = datetime.now().date()
+            current_date = datetime.now(timezone(timedelta(hours=5, minutes=30))).date()
             payload["is_active"] = eff_from <= current_date <= eff_to
 
         source_bucket = secrets.HYPERDRIVE_BUCKET
@@ -156,9 +156,9 @@ class RateService:
 
         sql = text(f"""
             INSERT INTO {secrets.SCHEMA}.rate_mast (
-                {col_list}
+                {col_list}, created_at, updated_at
             ) VALUES (
-                {val_list}
+                {val_list}, timezone('Asia/Kolkata', NOW()), timezone('Asia/Kolkata', NOW())
             )
             RETURNING rate_id, contract_id, pri_fleet_id, is_active,
                     effective_from::varchar, effective_to::varchar, created_at::varchar
@@ -282,7 +282,7 @@ class RateService:
     #     update_cols = [f"{k} = :{k}" for k in payload.keys() if k not in ["rate_id", "s3_file_name"]]
     #     sql = text(f"""
     #         UPDATE {secrets.SCHEMA}.rate_mast
-    #         SET {', '.join(update_cols)}, updated_at = NOW()
+    #         SET {', '.join(update_cols)}, updated_at = timezone('Asia/Kolkata', NOW())
     #         WHERE rate_id = :rate_id
     #         RETURNING rate_id, contract_id, pri_fleet_id, is_active,
     #                 effective_from::varchar, effective_to::varchar, updated_at::varchar
@@ -408,7 +408,7 @@ class RateService:
             "rate_id": rate_id,
         }).mappings().first()
 
-        current_date = datetime.now().date()
+        current_date = datetime.now(timezone(timedelta(hours=5, minutes=30))).date()
         payload["is_active"] = not duplicate and (eff_from <= current_date <= eff_to)
 
         diff_dict = compute_diff_dict(existing_dict, payload)
@@ -422,7 +422,7 @@ class RateService:
         if set_cols:
             upd_sql = text(f"""
                 UPDATE {secrets.SCHEMA}.rate_mast
-                SET {set_cols}, updated_at = NOW(), updated_by = :updated_by
+                SET {set_cols}, updated_at = timezone('Asia/Kolkata', NOW()), updated_by = :updated_by
                 WHERE rate_id = :rid
             """)
             params = {**payload, "updated_by": payload["updated_by"], "rid": rate_id}

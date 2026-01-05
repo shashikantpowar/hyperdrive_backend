@@ -7,7 +7,7 @@ import boto3
 import requests
 from sqlalchemy.exc import IntegrityError
 from modules.approval.service import ApprovalService
-from datetime import datetime, date
+from datetime import datetime, date, timezone, timedelta
 
 
 class FleetNotFound(Exception):
@@ -431,7 +431,7 @@ class FleetService:
                     UPDATE {secrets.SCHEMA}.fleet_mast
                     SET is_active = :is_active,
                         updated_by = :updated_by,
-                        updated_at = NOW()
+                        updated_at = timezone('Asia/Kolkata', NOW())
                     WHERE fleet_id = :fleet_id
                 """)
                 self.c.execute(
@@ -535,7 +535,7 @@ class FleetService:
                     AND fm.approval_status in ('Approved','approved')
             """)
             query_params["trip_id_param"] = tid_param
-            query_params["valid_upto"] = datetime.now().strftime("%Y-%m-%d")
+            query_params["valid_upto"] = datetime.now(timezone(timedelta(hours=5, minutes=30))).strftime("%Y-%m-%d")
         # always left-join vehicle_attributes for enrichment
         join_attrs_sql = f"""
             LEFT JOIN {secrets.SCHEMA}.vehicle_attributes va

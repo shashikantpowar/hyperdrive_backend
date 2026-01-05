@@ -157,8 +157,9 @@ def pre_signed_url_post(event: dict, token_data=None, _is_global=False, _allowed
         )
 
     # --- Build S3 key ---
+    import uuid
     ymd_path = trip_date.strftime("%Y/%m/%d")
-    final_key = f"{S3_FOLDER}/trips/{ymd_path}/{photo_type}/{trip_id}.jpg"
+    final_key = f"{S3_FOLDER}/trips/{ymd_path}/{photo_type}/{trip_id}_{uuid.uuid4()}.jpg"
 
     # --- Generate presigned POST ---
     try:

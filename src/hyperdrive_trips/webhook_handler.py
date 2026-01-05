@@ -88,7 +88,7 @@ def handle_trip_status_webhook(event, token_data=None):
                 SET 
                     trip_status = :status,
                     updated_by = :source,
-                    updated_at = CURRENT_TIMESTAMP
+                    updated_at = timezone('Asia/Kolkata', NOW())
                 WHERE 
                     trip_id = :trip_id
             """)
@@ -163,7 +163,7 @@ def validate_locs_in_trip(event, token_data=None, _allowed_locations=None):
             FROM {HYPERDRIVE_SCHEMA}.trip_track tt
             LEFT JOIN {HYPERDRIVE_SCHEMA}.trip t ON tt.trip_id = t.trip_id
             WHERE tt.trip_id = :trip_id
-            AND t.trip_date = CURRENT_DATE + 1
+            AND t.trip_date = (timezone('Asia/Kolkata', NOW()) + interval '1 day')::date
             AND t.is_active is TRUE
         """)
 
@@ -321,13 +321,13 @@ def validate_locs_in_trip_wms(event):
             return error_response("Failed", 400, "locCodes list cannot be empty")
 
         # 1. Fetch ALL actual stops for this trip from trip_track
-        # Note: Filtering by CURRENT_DATE as per your original snippet requirement
+        # Note: Filtering by (timezone('Asia/Kolkata', NOW()))::date as per your original snippet requirement
         sql = text(f"""
             SELECT tt.loc 
             FROM {HYPERDRIVE_SCHEMA}.trip_track tt
             LEFT JOIN {HYPERDRIVE_SCHEMA}.trip t ON tt.trip_id = t.trip_id
             WHERE tt.trip_id = :trip_id
-            AND t.trip_date = CURRENT_DATE
+            AND t.trip_date = (timezone('Asia/Kolkata', NOW()))::date
             AND t.is_active is TRUE
         """)
 

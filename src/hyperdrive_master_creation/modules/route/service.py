@@ -5,7 +5,7 @@ from typing import Any, Dict, List, Optional
 from sqlalchemy import text
 from sqlalchemy.engine import Row, Connection
 from sqlalchemy.exc import IntegrityError
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
 from app_config.secrets import secrets
 from utils.helper import snake_to_camel_case, camel_to_snake_case, compute_diff_dict
 import boto3
@@ -98,11 +98,11 @@ class RouteService:
             INSERT INTO {secrets.SCHEMA}.route_mast
                 (route_name, est_km, toll_cost, frequency,
                 effective_from, effective_to,
-                is_active, created_by,  updated_by, source_loc, sink_dest, est_time)
+                is_active, created_by,  updated_by, source_loc, sink_dest, est_time, created_at, updated_at)
             VALUES
                 (:route_name, :est_km, :toll_cost, :frequency,
                 :effective_from, :effective_to,
-                TRUE, :created_by, :updated_by, :source_loc, :sink_dest, :est_time)
+                TRUE, :created_by, :updated_by, :source_loc, :sink_dest, :est_time, timezone('Asia/Kolkata', NOW()), timezone('Asia/Kolkata', NOW()))
             RETURNING route_id, route_name, est_km::float, toll_cost::float,
                     frequency, effective_from::varchar, effective_to::varchar,
                     is_active, source_loc, sink_dest, est_time,
@@ -480,7 +480,7 @@ class RouteService:
         if set_cols:
             upd_sql = text(f"""
                 UPDATE {secrets.SCHEMA}.route_mast
-                SET {set_cols}, updated_at = NOW(), updated_by = :updated_by
+                SET {set_cols}, updated_at = timezone('Asia/Kolkata', NOW()), updated_by = :updated_by
                 WHERE route_id = :rid
             """)
             params = {**payload, "updated_by": payload["updated_by"], "rid": route_id}

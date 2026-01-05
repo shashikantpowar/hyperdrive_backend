@@ -196,8 +196,8 @@ class ChatDispatcher:
         conn.execute(text(f"""
             UPDATE {secrets.SCHEMA}.notification_delivery
             SET status = 'sent',
-                sent_at = NOW(),
-                last_attempt_at = NOW(),
+                sent_at = timezone('Asia/Kolkata', NOW()),
+                last_attempt_at = timezone('Asia/Kolkata', NOW()),
                 attempt_count = attempt_count + 1
             WHERE notification_id = :nid
               AND channel = 'chat'
@@ -208,7 +208,7 @@ class ChatDispatcher:
             UPDATE {secrets.SCHEMA}.notification_delivery
             SET status = 'failed',
                 error_message = :err,
-                last_attempt_at = NOW(),
+                last_attempt_at = timezone('Asia/Kolkata', NOW()),
                 attempt_count = attempt_count + 1
             WHERE notification_id = :nid
               AND channel = 'chat'

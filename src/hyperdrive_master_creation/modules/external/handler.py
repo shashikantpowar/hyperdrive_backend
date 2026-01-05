@@ -73,12 +73,12 @@ def upload_documents(**kwargs):
         if doc_id:    
             upsert_q = text(f"""
                 INSERT INTO {secrets.SCHEMA}.trip_documents (bol_no,eway_bill_path,updated_at)
-                VALUES (:bol_no,:eway_bill_path,CURRENT_TIMESTAMP
+                VALUES (:bol_no,:eway_bill_path,timezone('Asia/Kolkata', NOW())
                 )
                 ON CONFLICT (bol_no)
                 DO UPDATE SET
                     eway_bill_path = EXCLUDED.eway_bill_path,
-                    updated_at = CURRENT_TIMESTAMP;
+                    updated_at = timezone('Asia/Kolkata', NOW());
             """)
         # upd_q = text(f"""
         #     UPDATE {secrets.SCHEMA}.trip_documents

@@ -40,11 +40,11 @@ class ContractService:
             INSERT INTO {secrets.SCHEMA}.contract_mast
                 (vendor_id, contract_name, freight_method, contract_details,
                 effective_from, effective_to,
-                is_active, updated_by, created_by, dc_city)
+                is_active, updated_by, created_by, dc_city, created_at, updated_at)
             VALUES
                 (:vendor_id, :contract_name, :freight_method, :contract_details,
                 :effective_from, :effective_to,
-                :is_active, :updated_by, :created_by, :dc_city)
+                :is_active, :updated_by, :created_by, :dc_city, timezone('Asia/Kolkata', NOW()), timezone('Asia/Kolkata', NOW()))
             RETURNING contract_id, contract_name, vendor_id, freight_method, contract_details,
                     approval_date::varchar, effective_from::varchar, effective_to::varchar,
                     is_active, dc_city, created_at::varchar, updated_at::varchar, created_by
@@ -275,7 +275,7 @@ class ContractService:
         if set_cols:
             upd_sql = text(f"""
                 UPDATE {secrets.SCHEMA}.contract_mast
-                SET {set_cols}, updated_at = NOW(), updated_by = :updated_by
+                SET {set_cols}, updated_at = timezone('Asia/Kolkata', NOW()), updated_by = :updated_by
                 WHERE contract_id = :cid
             """)
             params = {**body, "updated_by": body["updated_by"], "cid": contract_id}
@@ -332,7 +332,7 @@ class ContractService:
     #     if not set_parts and not body.get("s3_file_name"):
     #         return self.get(contract_id)
 
-    #     set_parts.append("updated_at = NOW()")
+    #     set_parts.append("updated_at = timezone('Asia/Kolkata', NOW())")
     #     set_parts.append("updated_by = :updated_by")
     #     set_sql = ", ".join(set_parts)
 
@@ -385,7 +385,7 @@ class ContractService:
     #             if payload_res.get("statusCode") == 200 and doc_id:
     #                 upd_q = text(f"""
     #                     UPDATE {secrets.SCHEMA}.contract_mast
-    #                     SET doc_id = :doc_id, updated_at = NOW(), updated_by = :updated_by
+    #                     SET doc_id = :doc_id, updated_at = timezone('Asia/Kolkata', NOW()), updated_by = :updated_by
     #                     WHERE contract_id = :contract_id
     #                 """)
     #                 self.c.execute(upd_q, {

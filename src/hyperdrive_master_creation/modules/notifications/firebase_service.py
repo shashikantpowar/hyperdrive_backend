@@ -136,9 +136,9 @@ class FirebaseService:
         try:
             sql = text(f"""
                 INSERT INTO {secrets.SCHEMA}.user_fcm_tokens (user_id, fcm_token, device_type, updated_at)
-                VALUES (:uid, :token, :dtype, NOW())
+                VALUES (:uid, :token, :dtype, timezone('Asia/Kolkata', NOW()))
                 ON CONFLICT (user_id, fcm_token) 
-                DO UPDATE SET updated_at = NOW(), device_type = EXCLUDED.device_type
+                DO UPDATE SET updated_at = timezone('Asia/Kolkata', NOW()), device_type = EXCLUDED.device_type
             """)
             conn.execute(sql, {"uid": str(user_id), "token": token, "dtype": device_type})
             logger.info(f"Registered FCM token for user {user_id}")

@@ -91,7 +91,7 @@ def update_trip_stop_sequence(event, token_data=None, _is_global=False, _allowed
                 UPDATE {HYPERDRIVE_SCHEMA}.trip_track
                 SET 
                     sequence_order = :new_seq,
-                    updated_at = CURRENT_TIMESTAMP,
+                    updated_at = timezone('Asia/Kolkata', NOW()),
                     updated_by = :user_id
                 WHERE 
                     trip_id = :trip_id 
@@ -261,8 +261,8 @@ def update_trip_status(event, token_data, _is_global=False, _allowed_locations=N
                 SET 
                     trip_status = :status,
                     updated_by = :user_id,
-                    updated_at = CURRENT_TIMESTAMP,
-                    trip_start_time = CURRENT_TIMESTAMP
+                    updated_at = timezone('Asia/Kolkata', NOW()),
+                    trip_start_time = timezone('Asia/Kolkata', NOW())
                 WHERE trip_id = :trip_id
             """)
 
@@ -279,11 +279,11 @@ def update_trip_status(event, token_data, _is_global=False, _allowed_locations=N
                 update_tt_sql = text(f"""
                     UPDATE {HYPERDRIVE_SCHEMA}.trip_track
                     SET
-                        loc_arr_act = CURRENT_TIMESTAMP,
-                        loc_dep_act = CURRENT_TIMESTAMP,
+                        loc_arr_act = timezone('Asia/Kolkata', NOW()),
+                        loc_dep_act = timezone('Asia/Kolkata', NOW()),
                         status = 'Completed',
                         updated_by = :user_id,
-                        updated_at = CURRENT_TIMESTAMP
+                        updated_at = timezone('Asia/Kolkata', NOW())
                     WHERE trip_id = :trip_id
                     AND loc_type = 'source'
                 """)
@@ -456,8 +456,8 @@ def update_trip_track(event, token_data=None, _is_global=False, _allowed_locatio
             update_sql = text(f"""
                 UPDATE {HYPERDRIVE_SCHEMA}.trip_track
                 SET
-                    loc_arr_act = CASE WHEN :status = 'arrived' AND loc_arr_act IS NULL THEN CURRENT_TIMESTAMP ELSE loc_arr_act END,
-                    loc_dep_act = CASE WHEN :status = 'dispatched' AND loc_dep_act IS NULL THEN CURRENT_TIMESTAMP ELSE loc_dep_act END,
+                    loc_arr_act = CASE WHEN :status = 'arrived' AND loc_arr_act IS NULL THEN timezone('Asia/Kolkata', NOW()) ELSE loc_arr_act END,
+                    loc_dep_act = CASE WHEN :status = 'dispatched' AND loc_dep_act IS NULL THEN timezone('Asia/Kolkata', NOW()) ELSE loc_dep_act END,
                     status = CASE
                         WHEN :status = 'arrived' THEN 'Arrived'
                         WHEN :status = 'dispatched' THEN 'Completed'
@@ -936,7 +936,7 @@ def mark_non_ops_route(event, token_data=None, _is_global=False, _allowed_locati
                 UPDATE {HYPERDRIVE_SCHEMA}.trip
                 SET nonops_rev_km = :total_km,
                     nonops_rev_time = :total_min,
-                    updated_at = CURRENT_TIMESTAMP
+                    updated_at = timezone('Asia/Kolkata', NOW())
                 WHERE trip_id = :trip_id
             """)
             connection.execute(update_trip_sql, {

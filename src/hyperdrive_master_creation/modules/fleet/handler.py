@@ -204,7 +204,7 @@ def surepass_verification(rc_number: str):
             ON CONFLICT (vehicle_number)
             DO UPDATE SET
                 vehicle_details = EXCLUDED.vehicle_details,
-                updated_at = NOW()
+                updated_at = timezone('Asia/Kolkata', NOW())
             RETURNING id;
         """)
         s.execute(upsert_sql, {
@@ -233,7 +233,7 @@ def refresh_vehicle_status(**kwargs):
     if not vehicle_number:
         return error_response(status_code=400, error="Missing 'vehicle_num' in payload")
 
-    today = datetime.now().date()
+    today = datetime.now(timezone(timedelta(hours=5, minutes=30))).date()
     vehicle_data = None
     is_active = True
     reasons = []
@@ -251,7 +251,7 @@ def refresh_vehicle_status(**kwargs):
             vehicle_data = surepass_verification(vehicle_number)
         else:
             updated_at = existing["updated_at"]
-            age_days = (datetime.now(timezone.utc) - updated_at).days
+            age_days = (datetime.now(timezone(timedelta(hours=5, minutes=30))) - updated_at).days
             print(f"📅 Record age: {age_days} days")
 
             if age_days > 1:
@@ -305,7 +305,7 @@ def refresh_vehicle_status(**kwargs):
         upd = text(f"""
             UPDATE {secrets.SCHEMA}.fleet_mast
             SET is_active = :is_active,
-                updated_at = NOW()
+                updated_at = timezone('Asia/Kolkata', NOW())
             WHERE vehicle_num = :vehicle_num
         """)
         s.execute(upd, {
@@ -338,7 +338,7 @@ def upsert_vehicle_details(rc_number: str, vehicle_data: dict):
             ON CONFLICT (vehicle_number)
             DO UPDATE SET
                 vehicle_details = EXCLUDED.vehicle_details,
-                updated_at = NOW()
+                updated_at = timezone('Asia/Kolkata', NOW())
         """), {
             "rc": rc_number,
             "data": json.dumps(vehicle_data)
@@ -655,7 +655,7 @@ def verify_gps_device_status(**kwargs):
                 if isinstance(last_signal_time, str):
                     last_signal_time = datetime.fromisoformat(last_signal_time)
 
-                current_date = datetime.now().date()
+                current_date = datetime.now(timezone(timedelta(hours=5, minutes=30))).date()
                 last_signal_date = last_signal_time.date()
 
                 status = "active" if current_date == last_signal_date else "inactive"
@@ -682,7 +682,7 @@ def verify_gps_device_status(**kwargs):
                 "vehicleNum": vehicle_num,
                 "gpsProvider": gps_provider,
                 "status": "active",
-                "lastSignalTime": datetime.now().isoformat()
+                "lastSignalTime": datetime.now(timezone(timedelta(hours=5, minutes=30))).isoformat()
             }
         )        
 
@@ -754,7 +754,7 @@ def verify_gps_device_status(**kwargs):
 #                     except Exception:
 #                         last_signal_time = datetime.strptime(last_signal_time.split(".")[0], "%Y-%m-%d %H:%M:%S")
 
-#                 status = "active" if (datetime.now() - last_signal_time).days < 1 else "inactive"
+#                 status = "active" if (datetime.now(timezone(timedelta(hours=5, minutes=30))) - last_signal_time).days < 1 else "inactive"
 #                 return success_response(
 #                     status_code=200,
 #                     msg=f"GPS device in {gps_provider} is {status}.",

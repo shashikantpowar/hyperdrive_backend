@@ -1291,47 +1291,68 @@ def end_trip(payload, token_data=None, _allowed_locations=None):
                 )
             # --- End of check ---
 
+            trip_details = text(f"""
+            SELECT 
+                manual_rev_km::float as manual_rev_km, 
+                manual_rev_km_reason, 
+                manual_rev_cost::float as manual_rev_cost,
+                manual_rev_km_approval 
+            FROM {HYPERDRIVE_SCHEMA}.trip 
+            WHERE trip_id = :trip_id 
+            """)
+
+            # Execute and use mappings() to get column names
+            trip_res = connection.execute(trip_details, {'trip_id': trip_id}).mappings().fetchone()
+            logger.info(f"EndTrip TripDetails: {trip_res}")
+
             proposed_cost_image_sql = text(f"""
             SELECT ARRAY_AGG(image) as images FROM {HYPERDRIVE_SCHEMA}.trip_images tp WHERE tp.trip_id = :trip_id and entity_type = 'proposedDistance' """)
 
             image_result = pd.read_sql(proposed_cost_image_sql, con=connection, params={'trip_id': trip_id})
 
-            proposed_cost_images = image_result.iloc[0]['images']
+            proposed_cost_images = image_result.iloc[0]['images'] if not image_result.empty else []
             image_array = []
-            for image in proposed_cost_images:
-                image_array.append(image)
-                # try:
-                #     presigned_url = s3_client.generate_presigned_url(
-                #         "get_object",
-                #         Params={"Bucket": S3_BUCKET, "Key": image},
-                #         ExpiresIn=3600,
-                #     )
+            
+            if proposed_cost_images:
+                image_array = [img for img in proposed_cost_images if img]
+
+            # Check if approval should be raised
+            # Logic: If manual revision values exist AND approval status is Pending
+            if trip_res:
+                m_km = trip_res.get('manual_rev_km')
+                m_cost = trip_res.get('manual_rev_cost')
+                app_status = trip_res.get('manual_rev_km_approval')
                 
-                # except Exception as error:
-                #     print(error)
-                #     presigned_url = ""
-
-            trip_details = text(f"""
-            SELECT manual_rev_km, manual_rev_km_reason, manual_rev_cost FROM {HYPERDRIVE_SCHEMA}.trip where trip_id = :trip_id """)
-
-            trip_details_result = connection.execute(trip_details, {'trip_id': trip_id}).fetchone()
-
-            approval_svc = ApprovalService(connection, user_id)
-            approval_payload = {"final_km": trip_details_result["manual_rev_km"], "manual_rev_km_reason": trip_details_result["manual_rev_km_reason"], "final_cost": trip_details_result["manual_rev_cost"], "image": presigned_url_arr}
-            approval_svc.raise_approval(
-                entity_type="trip",
-                entity_id=trip_id,
-                action_type="update",
-                payload_json=approval_payload,
-                approver_id=None
-            ) 
+                if app_status.lower() == 'pending':
+                    logger.info(f"Raising approval for Trip {trip_id} (Status: {app_status})")
+                    
+                    approval_svc = ApprovalService(connection, user_id)
+                    approval_payload = {
+                        "final_km": m_km, 
+                        "manual_rev_km_reason": trip_res.get('manual_rev_km_reason'), 
+                        "final_cost": m_cost, 
+                        "image": image_array
+                    }
+                    
+                    try:
+                        approval_svc.raise_approval(
+                            entity_type="trip",
+                            entity_id=trip_id,
+                            action_type="update",
+                            payload_json=approval_payload,
+                            approver_id=None
+                        )
+                    except Exception as ex:
+                        logger.error(f"Failed to raise approval for trip {trip_id}: {ex}")
+                        return error_response("Failed", 500, f"Error raising approval: {str(ex)}") 
 
             # 1. UPDATE the trip status
             update_sql = text(f"""
             UPDATE {HYPERDRIVE_SCHEMA}.trip
             SET trip_status = :status,
             updated_by = :user_id,
-            delay_reason = :delay_reason
+            delay_reason = :delay_reason,
+            trip_end_time = timezone('Asia/Kolkata', NOW())
             WHERE trip_id = :trip_id
             AND is_active IS TRUE
             """)
@@ -1387,6 +1408,7 @@ def end_trip(payload, token_data=None, _allowed_locations=None):
         result = {"tripId": trip_id,"tripStatus": status}
 
         return success_response(msg="Success", result=result)
+
         # return {
         #     "statusCode": 200,
         #     "msg": "Success",
@@ -1396,7 +1418,6 @@ def end_trip(payload, token_data=None, _allowed_locations=None):
         #         # "tripCostDetails": cost_result
         #     }
         # }
-
     except Exception as e:
         logger.error(f"Error ending trip: {str(e)}")
         return error_response("Failed", 500, details=f"An unexpected error occurred: {str(e)}")
