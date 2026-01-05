@@ -96,7 +96,7 @@ class HyperdriveUatStack(Stack):
                 "TRAN_SCHEMA": "tran_dev",
                 "WMS_SCHEMA": "wmsplus_dev",
                 "SSP_SCHEMA": "ssp_dev",
-                "SUPERTAX_URL": "https://dto63rh5ue.execute-api.ap-south-1.amazonaws.com/ssp_dev/ssp_supertax_uat",
+                "SUPERTAX_URL": "https://dev.internal.api.more.in/ssp/ssp_supertax_uat",
                 "SUPERTAX_CALL_ENV": "hyperdrive_uat"
             }
         )
