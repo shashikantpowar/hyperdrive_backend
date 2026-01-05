@@ -130,11 +130,14 @@ def generate_challan(event, token_data=None):
                 "t_gstin": to_loc_df["t_gstin"].iloc[0],
             }
         }
+
+        # Sanitize the entire payload
+        dc_payload = sanitize_for_json(dc_payload)
         
         # Invoke the Supertax Lambda ASYNCHRONOUSLY
         res = requests.post(SUPERTAX_URL, json=dc_payload, headers={"x-api-key": SUPERTAX_API_KEY})
         logger.info(f"invocation of Supertax initiated for eway-bill generation for BOL {bol_no}")
-        return res.json()
+        return res
 
     except Exception as e:
         logger.error(f"Error in generate_challan: {str(e)}", exc_info=True)
@@ -153,15 +156,17 @@ def generate_single_dc_wrapper(bol_no, token_data):
         
         result = generate_challan(mock_event, token_data)
         
-        status_code = result.get('statusCode')
-        status = 'PENDING' if status_code == 200 else 'Failed'
+        # status_code = result.get('statusCode')
+        # status = 'PENDING' if status_code == 200 else 'Failed'
         
-        return {
-            'bolNo': bol_no,
-            'status': status,
-            'url': None
-            #'details': result
-        }
+        # return {
+        #     'bolNo': bol_no,
+        #     'status': status,
+        #     'url': None
+        #     #'details': result
+        # }
+
+        return result
     except Exception as e:
         logger.error(f"Thread error for BOL {bol_no}: {str(e)}")
         return {

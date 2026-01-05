@@ -4,7 +4,6 @@ import boto3
 import logging
 import boto3
 import json 
-import pandas as pd
 import logging
 from config import *
 from sqlalchemy import text
@@ -12,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from utils.funcs import *
 from utils.http_response import *
 import requests
+import numpy as np
 
 # Setup logger
 logger = logging.getLogger(__name__)
@@ -273,9 +273,15 @@ def generate_tax_invoice(event, token_data=None):
         }
         }
 
+        # Sanitize the entire payload
+        invoice_payload = sanitize_for_json(invoice_payload)
+
+        print("before supertax api call")
         res = requests.post(SUPERTAX_URL, json=invoice_payload, headers={"x-api-key": SUPERTAX_API_KEY})
         logger.info(f"invocation of Supertax initiated for eway-bill generation for BOL {bol_no}")
-        return res.json()
+        print("response****")
+        print(res.json())
+        return res
 
     except Exception as e:
         logger.exception("Error generating tax invoice")
@@ -304,15 +310,16 @@ def generate_single_tax_invoice_wrapper(bol_no, token_data):
         # Check result status
         # Note: generate_tax_invoice might return a proxy response dict or raw dict depending on implementation
         # We check 'statusCode' inside the result body if it's parsed, or top level
-        status_code = result.get('statusCode')
-        status = 'PENDING' if status_code == 200 else 'Failed'
+        # status_code = result.get('status')
+        # status = 'PENDING' if status_code == 200 else 'Failed'
         
-        return {
-            'bolNo': bol_no,
-            'status': status,
-            'url': None
-            #'details': result
-        }
+        # return {
+        #     'bolNo': bol_no,
+        #     'status': status,
+        #     'url': None
+        #     #'details': result
+        # }
+        return result
     except Exception as e:
         logger.error(f"Thread error for BOL {bol_no}: {str(e)}")
         return {
