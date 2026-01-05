@@ -279,12 +279,14 @@ def generate_tax_invoice(event, token_data=None):
         
         # --- LOG REQUEST BEFORE API CALL ---
         user_id = token_data.get('employee_id') if token_data else 'system'
-        log_id = log_supertax_request(bol_no, user_id, invoice_payload, postgres_c)
+        service = 'generate_tax'
+        source = 'supertax'
+        log_id = log_supertax_request(service, source, user_id, invoice_payload, postgres_c)
 
         print("before supertax api call")
         start_time = datetime.now()
         res = requests.post(SUPERTAX_URL, json=invoice_payload, headers={"x-api-key": SUPERTAX_API_KEY})
-        logger.info(f"invocation of Supertax initiated for eway-bill generation for BOL {bol_no}")
+        logger.info(f"invocation of Supertax initiated for tax_invoice generation for BOL {bol_no}")
         print("response****")
         # Calculate response time
         end_time = datetime.now()
@@ -304,11 +306,9 @@ def generate_tax_invoice(event, token_data=None):
         if log_id:
             log_supertax_response(
                 log_id=log_id,
+                response_status_code=res.status_code,
                 response_payload=response_data,
-                status_code=res.status_code,
-                processing_status=processing_status,
-                error_message=error_message,
-                response_time_ms=response_time_ms
+                response_time_stamp=end_time
             )
         
         logger.info(f"Supertax API response for BOL {bol_no}: status={res.status_code}, time={response_time_ms}ms")
