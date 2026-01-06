@@ -3,7 +3,7 @@ from app_config.session import session_scope
 from utils.http_response import success_response, error_response
 import traceback
 
-def create_padlock_master(**kwargs):
+def create_padlock(**kwargs):
     payload = kwargs.get("payload")
     token_data = kwargs.get("token_data")
     user_id = token_data.get("employee_id") if token_data else None
