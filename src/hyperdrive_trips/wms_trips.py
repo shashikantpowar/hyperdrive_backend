@@ -27,7 +27,7 @@ def get_trips(event):
         
         params = {}
         # Initial condition: must be an active trip status
-        where_clauses = ["m.trip_status = 'Created'"]
+        where_clauses = ["m.trip_status = 'Assigned'"]
 
         # Apply optional filters
         if loc:
@@ -70,6 +70,7 @@ def get_trips(event):
                 FROM {HYPERDRIVE_SCHEMA}.trip_track subtt
                 INNER JOIN master.loc ml ON subtt.loc = ml.loc
                 WHERE subtt.trip_id = t.trip_id
+                AND subtt.is_active = TRUE
             )::TEXT AS stops_details, 
             ARRAY_AGG(tt.loc ORDER BY tt.sequence_order) AS stops_codes
         FROM
@@ -81,6 +82,7 @@ def get_trips(event):
         LEFT JOIN master.ad ad ON (t.trip_locked_by = ad.employeeid)
         LEFT JOIN {HYPERDRIVE_SCHEMA}.trip_track tt ON (t.trip_id = tt.trip_id)
         WHERE t.trip_date = (SELECT MAX(trip_date) FROM {HYPERDRIVE_SCHEMA}.trip) -- Update: Fetch trips only from current date
+        AND tt.is_active = TRUE
         GROUP BY
             t.trip_id,
             t.trip_reference,
