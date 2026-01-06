@@ -74,6 +74,7 @@ class HyperdriveUatStack(Stack):
 
             file_system = efs.FileSystem.from_file_system_attributes(self, "ImportedEfs",
                 file_system_id=efs_id,
+                security_group=None
             )
             
             access_point = efs.AccessPoint.from_access_point_attributes(self, "ImportedAp",
