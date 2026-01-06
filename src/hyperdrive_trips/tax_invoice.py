@@ -278,7 +278,6 @@ def generate_tax_invoice(event, token_data=None, auth=None):
 
         print("before supertax api call")
         start_time = datetime.now()
-        auth = event.get("headers").get("Authorization")
         res = requests.post(SUPERTAX_URL, json=invoice_payload, headers={"Authorization": auth})
         logger.info(f"invocation of Supertax initiated for tax_invoice generation for BOL {bol_no}")
         print("response****")
