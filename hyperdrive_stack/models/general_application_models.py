@@ -89,12 +89,8 @@ def general_application_models(scope: Construct, rest_api: apigw.RestApi) -> dic
                     description="Asset ID"
                 ),
                 "lockId": apigw.JsonSchema(
-                    type=apigw.JsonSchemaType.STRING,
+                    type=apigw.JsonSchemaType.INTEGER,
                     description="Lock ID"
-                ),
-                "deviceId": apigw.JsonSchema(
-                    type=apigw.JsonSchemaType.STRING,
-                    description="Device ID"
                 )
             }
         )
