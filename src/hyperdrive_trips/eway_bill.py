@@ -249,7 +249,7 @@ def generate_ewaybill(event, token_data=None, auth=None):
         log_id = log_supertax_request(service, source, user_id, payload, postgres_c)
 
         start_time = datetime.now()
-        res = requests.post(SUPERTAX_URL, json=payload, headers={"Authorization": auth})
+        res = requests.post(SUPERTAX_URL, json=payload, headers={"x-api-key": SUPERTAX_API_KEY})
         logger.info(f"invocation of Supertax initiated for eway-bill generation for BOL {bol_no}")
         
         # Calculate response time
