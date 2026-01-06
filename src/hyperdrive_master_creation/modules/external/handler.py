@@ -69,33 +69,6 @@ def upload_documents(**kwargs):
         except Exception as error:
             doc_id = None
             return error_response(error=f"Invalid Docuverse response structure: {str(error)}")
-
-        if doc_id:    
-            upsert_q = text(f"""
-                INSERT INTO {secrets.SCHEMA}.trip_documents (bol_no,eway_bill_path,updated_at)
-                VALUES (:bol_no,:eway_bill_path,timezone('Asia/Kolkata', NOW())
-                )
-                ON CONFLICT (bol_no)
-                DO UPDATE SET
-                    eway_bill_path = EXCLUDED.eway_bill_path,
-                    updated_at = timezone('Asia/Kolkata', NOW());
-            """)
-        # upd_q = text(f"""
-        #     UPDATE {secrets.SCHEMA}.trip_documents
-        #     SET eway_bill_path = :d,
-        #         updated_at = NOW()
-        #     WHERE bol_no = :b and trip_id = :t
-        # """)
-
-        try:
-            with session_scope() as s:
-                s.execute(upsert_q,{"bol_no": bol_no,"eway_bill_path": doc_id})
-                s.commit()
-                # result = s.execute(upd_q, {"b": bol_no, "d": doc_id, "t": trip_id})
-                # if result.rowcount == 0:
-                #     return error_response(error=f"No trip_documents record found for bol_no {bol_no}")
-        except Exception as error:
-            return error_response(error=f"DB update failed: {str(error)}")
         
         result = {"bolNo": bol_no,"documentLink": f"{secrets.DOCUVERSE_DASHBOARD_URL}&docId={doc_id}", "status": "success"}
 
