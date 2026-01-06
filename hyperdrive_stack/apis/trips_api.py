@@ -273,17 +273,6 @@ class TripsApi(Construct):
             request_models={"application/json": end_trip_model},
             method_responses=method_response
         )
-
-        doc_gen_status_resource = trips_resource.add_resource("docGenStatus")
-        doc_gen_status_resource.add_method(
-            "GET",
-            trips_lambda_integration,
-            request_validator=request_validator,
-            request_parameters={
-                "method.request.querystring.tripId": True
-            },
-            method_responses=method_response
-        )
         
         is_doc_gen_required_resource = trips_resource.add_resource("isDocGenRequired")
         is_doc_gen_required_resource.add_method(
@@ -394,17 +383,6 @@ class TripsApi(Construct):
         status_webhook_resource = webhook_resource.add_resource("status")
         webhook_model = models["trip_status_webhook"]
         status_webhook_resource.add_method(
-            "POST",
-            trips_lambda_integration,
-            request_validator=request_validator,
-            api_key_required=True,
-            request_models={"application/json": webhook_model},
-            method_responses=method_response
-        )
-
-        doc_gen_webhook_resource = webhook_resource.add_resource("docGenStatus")
-        webhook_model = models["doc_gen_status_webhook_model"]
-        doc_gen_webhook_resource.add_method(
             "POST",
             trips_lambda_integration,
             request_validator=request_validator,

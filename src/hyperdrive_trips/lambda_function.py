@@ -301,15 +301,6 @@ def main(event, context=None):
             payload = {camel_to_snake_case(k): v for k, v in json_body.items()}            
             response = get_trips.end_trip(payload, token_data=token_data)
             return to_proxy_response(response)
-
-
-        if raw_path == '/v1/trips/docGenStatus':
-            query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
-            params = {
-            "tripId": int(query_params.get("tripId"))
-            }
-            validate(event=params, schema=schemas.DOC_GEN_STATUS)
-            return get_trips.doc_gen_status(event, token_data=token_data)
         
         if raw_path == '/v1/trips/isDocGenRequired':
             return get_trips.is_doc_gen_required(event, token_data=token_data)
@@ -477,11 +468,6 @@ def main(event, context=None):
             payload = get_payload(event)
             validate(event=payload, schema=schemas.TRIP_STATUS_WEBHOOK)
             return webhook_handler.handle_trip_status_webhook(event, token_data=token_data)
-        
-        if raw_path == '/v1/trips/webhook/docGenStatus':
-            payload = get_payload(event)
-            validate(event=payload, schema=schemas.DOC_GEN_STATUS_WEBHOOK)
-            return webhook_handler.handle_doc_gen_status_webhook(event, token_data=token_data)
 
         if raw_path == '/v1/trips/assignPadlock':
             body = event.get("body")
