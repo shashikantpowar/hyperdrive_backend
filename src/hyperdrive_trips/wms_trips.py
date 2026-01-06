@@ -171,7 +171,7 @@ def wms_trip_validate(event):
         with postgres_c.begin() as connection:
             result = connection.execute(sql, params).fetchone()
 
-        trip_exists = result['trip_count'] > 0
+        trip_exists = result[0] > 0  # Changed from result['trip_count']
 
         logger.info(f"WMS trip validation result for trip_id {trip_id}: {trip_exists}")
 
@@ -182,7 +182,7 @@ def wms_trip_validate(event):
                 "tripId": trip_id,
                 "isActive": trip_exists
             }
-            }
+        }
         return to_proxy_response(res)
 
     except Exception as e:
