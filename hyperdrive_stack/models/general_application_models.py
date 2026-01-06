@@ -82,7 +82,7 @@ def general_application_models(scope: Construct, rest_api: apigw.RestApi) -> dic
         schema=apigw.JsonSchema(
             title="CreatePadlockMaster",
             type=apigw.JsonSchemaType.OBJECT,
-            required=["assetId", "lockId", "deviceId"],
+            required=["assetId", "lockId"],
             properties={
                 "assetId": apigw.JsonSchema(
                     type=apigw.JsonSchemaType.STRING,
