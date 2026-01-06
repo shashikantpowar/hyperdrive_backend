@@ -29,7 +29,7 @@ def generate_challan(event, token_data=None, auth=None):
             # 1. SECURE QUERY: Item and Shipment Details
             rms_sql = text(f"""
                 SELECT 
-                    s.item, i.item_desc, i.hsn, i.uom, ROUND(s.unit_cost,2) AS rate, 
+                    s.item, s.expected_qty as qty, i.item_desc, i.hsn, i.uom, ROUND(s.unit_cost,2) AS rate, 
                     ROUND(s.unit_cost * s.expected_qty,2) AS taxable_val, 
                     ROUND(COALESCE(gst.igst, 0),2) AS igst_pr, 
                     ROUND(COALESCE(gst.igst, 0) * s.unit_cost * s.expected_qty / 100,2) AS igst_amt,
@@ -93,7 +93,7 @@ def generate_challan(event, token_data=None, auth=None):
         # Prepare PDF payload dictionary (using safe .iloc[0] access after checking for empty df earlier)
         dc_payload = {
             "action": "generate_challan",
-            "user_id": token_data.get('employee_id'),
+            "user_id": token_data.get('domain_id'),
             "module_name": SUPERTAX_URL_ENV,
             "doc_type": "DCN",
             "pdf_data": {
@@ -130,7 +130,7 @@ def generate_challan(event, token_data=None, auth=None):
         dc_payload = sanitize_for_json(dc_payload)
         
         # --- LOG REQUEST BEFORE API CALL ---
-        user_id = token_data.get('employee_id') if token_data else 'system'
+        user_id = token_data.get('domain_id') if token_data else 'system'
         service = 'generate_delivery_challan'
         source = 'supertax'
         log_id = log_supertax_request(service, source, user_id, dc_payload, postgres_c)
@@ -246,7 +246,7 @@ def generate_bulk_dcs(event, token_data=None):
             )
 
         # Use employee_id from token_data
-        user_id = token_data.get('employee_id') if token_data else 'unknown'
+        user_id = token_data.get('domain_id') if token_data else 'unknown'
 
         # 2. Get Distinct BOLs for the Trip
         bol_sql = text(f"""

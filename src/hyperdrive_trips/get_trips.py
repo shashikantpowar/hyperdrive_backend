@@ -506,11 +506,11 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
                         'docuverseId', td.docuverse_id,
                         'url', td.docuverse_url,
                         'status', CASE
-					                WHEN td.status = 'PENDING' THEN 'Pending'
-					                WHEN td.status = 'FAILED'    THEN 'Failed'
-					                WHEN (td.status = 'POSTED' AND td.pdf_status = 'SUCCESS')  THEN 'Success'
-					                ELSE 'CHECK'
-					             END
+                                    WHEN td.status = 'PENDING' THEN 'Pending'
+                                    WHEN td.status = 'FAILED' THEN 'Failed'
+                                    WHEN td.status = 'POSTED' THEN 'Success'
+                                    ELSE 'CHECK'
+                                 END
                     )) as eway_bills
                     FROM {TRAN_SCHEMA}.shipment sh
                     LEFT JOIN {SSP_SCHEMA}.transfer_doc td ON sh.bol_no = td.request_id
@@ -527,11 +527,11 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
                         'docuverseId', td.docuverse_id,
                         'url', td.docuverse_url,
                         'status', CASE
-					                WHEN td.status = 'PENDING' THEN 'Pending'
-					                WHEN td.status = 'FAILED'    THEN 'Failed'
-					                WHEN (td.status = 'POSTED' AND td.pdf_status = 'SUCCESS')  THEN 'Success'
-					                ELSE 'CHECK'
-					             END
+                                    WHEN td.pdf_status = 'PENDING' THEN 'Pending'
+                                    WHEN td.pdf_status = 'FAILED' THEN 'Failed'
+                                    WHEN td.pdf_status = 'SUCCESS' THEN 'Success'
+                                    ELSE 'CHECK'
+                                 END
                     )) as tax_invoices
                     FROM {TRAN_SCHEMA}.shipment sh
                     LEFT JOIN {SSP_SCHEMA}.transfer_doc td ON sh.bol_no = td.request_id
@@ -548,11 +548,11 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
                         'docuverseId', td.docuverse_id,
                         'url', td.docuverse_url,
                         'status', CASE
-					                WHEN td.status = 'PENDING' THEN 'Pending'
-					                WHEN td.status = 'FAILED'    THEN 'Failed'
-					                WHEN (td.status = 'POSTED' AND td.pdf_status = 'SUCCESS')  THEN 'Success'
-					                ELSE 'CHECK'
-					             END
+                                    WHEN td.pdf_status = 'PENDING' THEN 'Pending'
+                                    WHEN td.pdf_status = 'FAILED' THEN 'Failed'
+                                    WHEN td.pdf_status = 'SUCCESS' THEN 'Success'
+                                    ELSE 'CHECK'
+                                 END
                     )) as del_challans
                     FROM {TRAN_SCHEMA}.shipment sh
                     LEFT JOIN {SSP_SCHEMA}.transfer_doc td ON sh.bol_no = td.request_id
@@ -1083,11 +1083,11 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
                         'docuverseId', td.docuverse_id,
                         'url', td.docuverse_url,
                         'status', CASE
-					                WHEN td.status = 'PENDING' THEN 'Pending'
-					                WHEN td.status = 'FAILED'    THEN 'Failed'
-					                WHEN (td.status = 'POSTED' AND td.pdf_status = 'SUCCESS')  THEN 'Success'
-					                ELSE 'CHECK'
-					             END
+                                    WHEN td.status = 'PENDING' THEN 'Pending'
+                                    WHEN td.status = 'FAILED' THEN 'Failed'
+                                    WHEN td.status = 'POSTED' THEN 'Success'
+                                    ELSE 'CHECK'
+                                 END
                     )) as eway_bills
                     FROM {TRAN_SCHEMA}.shipment sh
                     LEFT JOIN {SSP_SCHEMA}.transfer_doc td ON sh.bol_no = td.request_id
@@ -1104,11 +1104,11 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
                         'docuverseId', td.docuverse_id,
                         'url', td.docuverse_url,
                         'status', CASE
-					                WHEN td.status = 'PENDING' THEN 'Pending'
-					                WHEN td.status = 'FAILED'    THEN 'Failed'
-					                WHEN (td.status = 'POSTED' AND td.pdf_status = 'SUCCESS')  THEN 'Success'
-					                ELSE 'CHECK'
-					             END
+                                    WHEN td.pdf_status = 'PENDING' THEN 'Pending'
+                                    WHEN td.pdf_status = 'FAILED' THEN 'Failed'
+                                    WHEN td.pdf_status = 'SUCCESS' THEN 'Success'
+                                    ELSE 'CHECK'
+                                 END
                     )) as tax_invoices
                     FROM {TRAN_SCHEMA}.shipment sh
                     LEFT JOIN {SSP_SCHEMA}.transfer_doc td ON sh.bol_no = td.request_id
@@ -1125,11 +1125,11 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
                         'docuverseId', td.docuverse_id,
                         'url', td.docuverse_url,
                         'status', CASE
-					                WHEN td.status = 'PENDING' THEN 'Pending'
-					                WHEN td.status = 'FAILED'    THEN 'Failed'
-					                WHEN (td.status = 'POSTED' AND td.pdf_status = 'SUCCESS')  THEN 'Success'
-					                ELSE 'CHECK'
-					             END
+                                    WHEN td.pdf_status = 'PENDING' THEN 'Pending'
+                                    WHEN td.pdf_status = 'FAILED' THEN 'Failed'
+                                    WHEN td.pdf_status = 'SUCCESS' THEN 'Success'
+                                    ELSE 'CHECK'
+                                 END
                     )) as del_challans
                     FROM {TRAN_SCHEMA}.shipment sh
                     LEFT JOIN {SSP_SCHEMA}.transfer_doc td ON sh.bol_no = td.request_id

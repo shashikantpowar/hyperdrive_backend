@@ -247,7 +247,7 @@ def generate_tax_invoice(event, token_data=None, auth=None):
 
         invoice_payload = {
         "action": "generate_tax_invoice",
-        "user_id": token_data.get('employee_id') if token_data else 'system',
+        "user_id": token_data.get('domain_id') if token_data else 'system',
         "module_name": SUPERTAX_URL_ENV,
         "doc_type": "INV",
         "pdf_data": pdf_data,
@@ -271,7 +271,7 @@ def generate_tax_invoice(event, token_data=None, auth=None):
         invoice_payload = sanitize_for_json(invoice_payload)
         
         # --- LOG REQUEST BEFORE API CALL ---
-        user_id = token_data.get('employee_id') if token_data else 'system'
+        user_id = token_data.get('domain_id') if token_data else 'system'
         service = 'generate_tax'
         source = 'supertax'
         log_id = log_supertax_request(service, source, user_id, invoice_payload, postgres_c)
@@ -397,7 +397,7 @@ def generate_bulk_tax_invoices(event, token_data=None):
             )
 
         # Use employee_id from token_data
-        user_id = token_data.get('employee_id') if token_data else 'unknown'
+        user_id = token_data.get('domain_id') if token_data else 'unknown'
 
         # 2. Get Distinct BOLs for the Trip
         bol_sql = text(f"""
