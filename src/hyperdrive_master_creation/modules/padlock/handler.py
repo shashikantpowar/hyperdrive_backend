@@ -18,4 +18,6 @@ def create_padlock(**kwargs):
     except Exception as e:
         print(f"Error in create_padlock_master: {e}")
         traceback.print_exc()
+        if hasattr(e, 'status_code') and hasattr(e, 'message'):
+           return error_response(status_code=e.status_code, error=e.message)
         return error_response(status_code=500, error=f"Error in create_padlock_master: {e}")
