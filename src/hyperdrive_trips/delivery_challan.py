@@ -137,7 +137,7 @@ def generate_challan(event, token_data=None, auth=None):
 
         start_time = datetime.now()
         # Invoke the Supertax Lambda ASYNCHRONOUSLY
-        res = requests.post(SUPERTAX_URL, json=dc_payload, headers={"Authorization": auth})
+        res = requests.post(SUPERTAX_URL, json=dc_payload, headers={"x-api-key": SUPERTAX_API_KEY})
         logger.info(f"invocation of Supertax initiated for delivery challan generation for BOL {bol_no}")
 
         # Calculate response time
