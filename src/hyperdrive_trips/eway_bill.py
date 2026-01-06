@@ -233,7 +233,7 @@ def generate_ewaybill(event, token_data=None, auth=None):
         
         payload = {}
         payload["ewb_payload"] = ewb_payload
-        payload["user_id"] = token_data.get('employee_id') if token_data else 'system'
+        payload["user_id"] = token_data.get('domain_id') if token_data else 'system'
         payload["action"] = "generate_ewb"
         payload["module_name"] = SUPERTAX_URL_ENV
         payload["request_id"] = bol_no
@@ -243,7 +243,7 @@ def generate_ewaybill(event, token_data=None, auth=None):
         payload = sanitize_for_json(payload)
         
         # --- LOG REQUEST BEFORE API CALL ---
-        user_id = token_data.get('employee_id') if token_data else 'system'
+        user_id = token_data.get('domain_id') if token_data else 'system'
         service = 'generate_ewaybill'
         source = 'supertax'
         log_id = log_supertax_request(service, source, user_id, payload, postgres_c)
@@ -368,7 +368,7 @@ def generate_bulk_ewaybills(event, token_data=None):
             )
 
         # Use employee_id from token_data
-        user_id = token_data.get('employee_id') if token_data else 'unknown'
+        user_id = token_data.get('domain_id') if token_data else 'unknown'
 
         # 2. Get Distinct BOLs for the Trip
         bol_sql = text(f"""
@@ -909,7 +909,7 @@ def generate_bulk_ewaybills_partb(event, token_data=None, auth_token=None):
     reason_code = event.get('reason', 'Due To Transhipment')
     remark = event.get('remark', 'Vehicle Breakdown')
     
-    user_id = token_data.get('employee_id') if token_data else 'system'
+    user_id = token_data.get('domain_id') if token_data else 'system'
 
     if not trip_id or not new_vehicle_no:
         raise ValueError("Missing tripId or vehicleNo")
