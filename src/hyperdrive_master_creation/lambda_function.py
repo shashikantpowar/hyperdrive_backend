@@ -49,7 +49,7 @@ HANDLER_MAP = {
     "register_device_token"         :   "modules.notifications.handler",
     "list_notifications"            :   "modules.notifications.handler",
     "mark_notification_read"        :   "modules.notifications.handler",
-    "create_padlock_master"         :   "modules.padlock.handler"
+    "create_padlock"                :   "modules.padlock.handler"
 }
 
 

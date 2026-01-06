@@ -368,7 +368,7 @@ class GeneralApplicationApi(Construct):
             method_responses=method_response
         )
 
-        create_padlock_master = version.add_resource("createPadlockMaster")
+        create_padlock_master = version.add_resource("createPadlock")
         create_padlock_master.add_method(
             "POST",
             master_lambda_integration,

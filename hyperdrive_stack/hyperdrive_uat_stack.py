@@ -4,6 +4,7 @@ from aws_cdk import (
     Stack,
     aws_ec2 as ec2,
     aws_lambda as _lambda,
+    aws_efs as efs,
     aws_iam as iam,
     aws_apigateway as apigw,
     CfnOutput
@@ -24,6 +25,9 @@ class HyperdriveUatStack(Stack):
         more_sso_layer_arn = self.node.try_get_context("more_sso_layer_arn")
         aws_lambda_powertools_layer_arn = self.node.try_get_context("aws_lambda_powertools_layer_arn")
         hyperdrive_layer_arn = self.node.try_get_context("hyperdrive_layer_arn")
+        
+        efs_id = self.node.try_get_context("efs_id")
+        efs_ap_id = self.node.try_get_context("efs_ap_id")
 
         vpc = ec2.Vpc.from_vpc_attributes(self, "MRL-Analytics-Prod-VPC", vpc_id=vpc_id, availability_zones=cdk.Fn.get_azs(),
                                           private_subnet_ids=["subnet-0aaa819c4ade8271f", "subnet-0385a23b0e90ecdb3"])
@@ -65,6 +69,21 @@ class HyperdriveUatStack(Stack):
         cdk.Tags.of(hyperdrive_master_creation_uat_lambda).add("Owner", "Anurag/Vikas/Rahul")
         cdk.Tags.of(hyperdrive_master_creation_uat_lambda).add("Project", "Hyperdrive")
 
+        # --- EFS Configuration (Imported) ---
+        if efs_id and efs_ap_id:
+
+            file_system = efs.FileSystem.from_file_system_attributes(self, "ImportedEfs",
+                file_system_id=efs_id,
+            )
+            
+            access_point = efs.AccessPoint.from_access_point_attributes(self, "ImportedAp",
+                access_point_id=efs_ap_id,
+                file_system=file_system
+            )
+        else:
+            file_system = None
+            access_point = None
+
         hyperdrive_trips_uat_lambda = _lambda.Function(
             self,
             "hyperdrive_trips_uat",
@@ -80,6 +99,7 @@ class HyperdriveUatStack(Stack):
             layers=[hyperdrive_layer],
             role=hyperdrive_uat_lambda_role,
             security_groups=[security_grp],
+            filesystem=_lambda.FileSystem.from_efs_access_point(access_point, "/mnt/hyperdrive") if access_point else None,
             environment={
                 "SECRET_NAME": "hyperdrive_uat",
                 "HYPERDRIVE_SCHEMA": "hyperdrive_dev",
