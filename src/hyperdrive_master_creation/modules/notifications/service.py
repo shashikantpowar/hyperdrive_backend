@@ -80,17 +80,17 @@ class NotificationService:
         unread_only: bool = False
     ) -> Tuple[Dict[str, Any], str, int]:
 
-        where = ["user_id = :uid"]
+        where = ["an.user_id = :uid"]
         params = {"uid": self.user_id, "limit": limit, "offset": offset}
 
         if unread_only:
-            where.append("is_read = FALSE")
+            where.append("an.is_read = FALSE")
 
         where_sql = " AND ".join(where)
 
         count_q = text(f"""
             SELECT COUNT(*)
-            FROM {secrets.SCHEMA}.app_notification
+            FROM {secrets.SCHEMA}.app_notification an
             WHERE {where_sql}
         """)
 
