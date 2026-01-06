@@ -651,3 +651,14 @@ DOC_GEN_STATUS_WEBHOOK = {
   },
   "required": ["tripId", "bolNo", "documentType"]
 } 
+
+WMS_TRIP_VALIDATE={
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "tripId": {
+      "type": "number"
+    }
+  },
+  "required": ["tripId"]
+}

@@ -265,6 +265,14 @@ def main(event, context=None):
             }
             validate(event=params, schema=schemas.WMS_TRIPS)
             return wms_trips.get_trips(event)
+        
+        if raw_path == '/v1/trips/wms_trip_validate':
+            query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
+            params = {
+            "tripId": query_params.get("tripId")
+            }
+            validate(event=params, schema=schemas.WMS_TRIP_VALIDATE)
+            return wms_trips.wms_trip_validate(event)
 
         if raw_path == '/v1/trips/checkLocShipment':
             query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
