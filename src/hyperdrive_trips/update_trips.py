@@ -733,7 +733,7 @@ def mark_non_ops_trip(event, token_data=None, _is_global=False, _allowed_locatio
                         trip_status = :new_status,
                         is_nonops = FALSE,
                         updated_by = :user_id,
-                        updated_at = NOW()
+                        updated_at = timezone('Asia/Kolkata', NOW())
                     WHERE trip_id = :trip_id
                 """.format(schema=HYPERDRIVE_SCHEMA))
                 
@@ -754,7 +754,7 @@ def mark_non_ops_trip(event, token_data=None, _is_global=False, _allowed_locatio
                         trip_status = 'NonOps',
                         is_nonops = TRUE,
                         updated_by = :user_id,
-                        updated_at = NOW()
+                        updated_at = timezone('Asia/Kolkata', NOW())
                     WHERE trip_id = :trip_id
                 """.format(schema=HYPERDRIVE_SCHEMA))
                 
@@ -886,7 +886,7 @@ def mark_non_ops_route(event, token_data=None, _is_global=False, _allowed_locati
                     nonops_reason = :reason,
                     nonops_details = :details,
                     updated_by = :user_id,
-                    updated_at = NOW()
+                    updated_at = timezone('Asia/Kolkata', NOW())
                 WHERE trip_id = :trip_id 
                   AND loc = :stop_code 
                   AND sequence_order = :sequence_order
@@ -1140,7 +1140,7 @@ def assign_vehicle(event, token_data=None, _is_global=False, _allowed_locations=
                     rate_id = :rate_id,
                     contract_id = :contract_id,
                     updated_by = :user_id,
-                    updated_at = NOW()
+                    updated_at = timezone('Asia/Kolkata', NOW())
                 WHERE trip_id = :trip_id
                   AND is_active IS TRUE
             """.format(schema=HYPERDRIVE_SCHEMA))
