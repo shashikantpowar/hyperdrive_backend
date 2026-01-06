@@ -18,10 +18,11 @@ formatter = logging.Formatter('%(asctime)s - %(levelname)s - %(message)s')
 handler.setFormatter(formatter)
 logger.addHandler(handler)
 
-def generate_challan(event, token_data=None):
+def generate_challan(event, token_data=None, auth=None):
     
     query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
     bol_no = query_params.get('bolNo')
+    auth = auth
     
     try:
         with postgres_c.begin() as connection:
@@ -136,7 +137,7 @@ def generate_challan(event, token_data=None):
 
         start_time = datetime.now()
         # Invoke the Supertax Lambda ASYNCHRONOUSLY
-        res = requests.post(SUPERTAX_URL, json=dc_payload, headers={"x-api-key": SUPERTAX_API_KEY})
+        res = requests.post(SUPERTAX_URL, json=dc_payload, headers={"Authorization": auth})
         logger.info(f"invocation of Supertax initiated for delivery challan generation for BOL {bol_no}")
 
         # Calculate response time
@@ -184,7 +185,7 @@ def generate_challan(event, token_data=None):
         logger.error(f"Error in generate_challan: {str(e)}", exc_info=True)
         return error_response(error="Failed", status_code=500, details=str(e))
     
-def generate_single_dc_wrapper(bol_no, token_data):
+def generate_single_dc_wrapper(event, bol_no, token_data):
     """
     Helper function to adapt the existing logic for threading.
     """
@@ -194,8 +195,8 @@ def generate_single_dc_wrapper(bol_no, token_data):
             'queryStringParameters': {'bolNo': str(bol_no)},
             'params': {'querystring': {'bolNo': str(bol_no)}} 
         }
-        
-        result = generate_challan(mock_event, token_data)
+        auth = event.get("headers").get("Authorization")
+        result = generate_challan(mock_event, token_data, auth)
         
         status_code = result.get('statusCode')
         status = 'PENDING' if status_code == 200 else 'Failed'
@@ -275,7 +276,7 @@ def generate_bulk_dcs(event, token_data=None):
         with ThreadPoolExecutor(max_workers=10) as executor:
             # Submit all tasks
             future_to_bol = {
-                executor.submit(generate_single_dc_wrapper, bol, token_data): bol 
+                executor.submit(generate_single_dc_wrapper, event, bol, token_data): bol 
                 for bol in bol_list
             }
             

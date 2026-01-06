@@ -27,10 +27,11 @@ def rt_function(s,c,i,ce,ad):
     # print(txtrt)
     return txtrt
 
-def generate_ewaybill(event, token_data=None):
+def generate_ewaybill(event, token_data=None, auth=None):
     
     query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
     bol_no = query_params.get('bolNo')
+    auth = auth
     
     try:
         vendor_query = f"""SELECT sh.bol_no, sh.trip_id, s.supplier, s.sup_name, f.vehicle_num
@@ -248,7 +249,7 @@ def generate_ewaybill(event, token_data=None):
         log_id = log_supertax_request(service, source, user_id, payload, postgres_c)
 
         start_time = datetime.now()
-        res = requests.post(SUPERTAX_URL, json=payload, headers={"x-api-key": SUPERTAX_API_KEY})
+        res = requests.post(SUPERTAX_URL, json=payload, headers={"Authorization": auth})
         logger.info(f"invocation of Supertax initiated for eway-bill generation for BOL {bol_no}")
         
         # Calculate response time
@@ -295,7 +296,7 @@ def generate_ewaybill(event, token_data=None):
         logger.error(f"Error in generate_eway_bill: {str(e)}", exc_info=True)
         return error_response(error="Failed", status_code=500, details=str(e))
 
-def generate_single_ewaybill_wrapper(bol_no, token_data):
+def generate_single_ewaybill_wrapper(event, bol_no, token_data):
     """
     Helper function to adapt the existing logic for threading.
     It creates a mock event and passes the user_id in claims.
@@ -310,11 +311,12 @@ def generate_single_ewaybill_wrapper(bol_no, token_data):
         
         # Construct mock claims
         #mock_claims = {'employee_id': user_id}
+        auth = event.get("headers").get("Authorization")
         
         # Call the existing function
         # IMPORTANT: generate_ewaybill must be able to handle the 'claims' argument
-        result = generate_ewaybill(mock_event, token_data)
-        
+        result = generate_ewaybill(mock_event, token_data, auth)
+
         # Check result status
         # Note: generate_ewaybill might return a proxy response dict or raw dict depending on implementation
         # We check 'statusCode' inside the result body if it's parsed, or top level
