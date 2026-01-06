@@ -235,7 +235,7 @@ def generate_ewaybill(event, token_data=None):
         payload["user_id"] = token_data.get('employee_id') if token_data else 'system'
         payload["action"] = "generate_ewb"
         payload["module_name"] = SUPERTAX_URL_ENV
-        payload["to_no"] = bol_no
+        payload["request_id"] = bol_no
         payload["doc_type"] = "EWB"
 
         # Sanitize the entire payload

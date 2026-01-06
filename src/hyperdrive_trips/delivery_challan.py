@@ -100,7 +100,7 @@ def generate_challan(event, token_data=None):
                 "total_invoice_val": total_invoice_val,
                 "invoice_date": invoice_date,
                 "tax_invoice_no": bol_no,
-                "to_no": to_no,
+                "request_id": bol_no,
                 
                 "floc_state": from_loc_df["floc_state"].iloc[0],
                 "floc_code": from_loc_df["floc_code"].iloc[0],
