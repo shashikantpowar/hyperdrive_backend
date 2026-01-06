@@ -1,5 +1,5 @@
 import json 
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 import pandas as pd
 from sqlalchemy import text
 import logging
@@ -1211,7 +1211,8 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
                         distance_km, duration_min = _get_or_fetch_distance(session, from_loc, to_loc)
                     total_km  += distance_km
                     total_min += duration_min + 30 
-                now = datetime.now(timezone.utc)
+                IST = timezone(timedelta(hours=5, minutes=30))
+                now = datetime.now(IST)
                 minutes_since_departure = (now - departure_dt).total_seconds() / 60.0
                 behind_schedule = minutes_since_departure > total_min
 
