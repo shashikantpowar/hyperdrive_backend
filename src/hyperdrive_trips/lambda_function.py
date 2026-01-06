@@ -521,7 +521,8 @@ def main(event, context=None):
             body = event.get("body")
             json_body = json.loads(body) if body else {}
             payload = {camel_to_snake_case(k): v for k, v in json_body.items()}            
-            response = create_brkdown_trip(event=payload, token_data=token_data)
+            auth_token = event.get("headers", {}).get("Authorization")
+            response = create_brkdown_trip(event=payload, token_data=token_data, auth_token=auth_token)
             return to_proxy_response(response)
 
         else:
@@ -538,7 +539,3 @@ def main(event, context=None):
     except Exception as e:
         logger.exception("Unhandled exception")
         return error_response(status_code=400, details=str(e), error="Failed")
-    
-
-# a = eway_bill.generate_manual_ewaybill({"queryStringParameters":{'bolNo': 2001279249}})
-# print(a)

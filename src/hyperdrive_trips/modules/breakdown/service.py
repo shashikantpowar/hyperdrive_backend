@@ -16,10 +16,11 @@ from eway_bill import generate_bulk_ewaybills_partb
 
 class BreakdownProcess():
     
-    def __init__(self, session, user_id, allowed_locations=None):
+    def __init__(self, session, user_id, allowed_locations=None, auth_token=None):
         self.session = session
         self.user_id = user_id
         self.allowed_locations = allowed_locations or []
+        self.auth_token = auth_token
     
     def _get_trip(self, trip_id):
         q = text(f"""
@@ -418,15 +419,10 @@ class BreakdownProcess():
         }
         
         logger.info(f"Initiating EWB Part B update for Trip {trip_id}, Vehicle {fleet.vehicle_num}")
-        ewb_resp = generate_bulk_ewaybills_partb(ewb_payload, None)
+        ewb_resp = generate_bulk_ewaybills_partb(ewb_payload, token_data=None, auth_token=self.auth_token)
         
-        if isinstance(ewb_resp, dict):
-            if ewb_resp.get("statusCode", 200) != 200:
-                error_details = ewb_resp.get("body") or ewb_resp.get("error") or "Unknown EWB Error"
-                raise Exception(f"E-Way Bill Update Failed: {error_details}")
-            
-            if "error" in ewb_resp and ewb_resp.get("error") != "Success": 
-                raise Exception(f"E-Way Bill Update Failed: {ewb_resp.get('details')}")
+        # Exception will be raised by generate_bulk_ewaybills_partb if anything fails
+        logger.info(f"EWB Part B update success: {ewb_resp}")
 
         new_trip_payload = {
             "trip_reference": f"Breakdown - {trip['trip_reference']}",
