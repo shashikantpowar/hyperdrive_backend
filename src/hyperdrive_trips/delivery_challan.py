@@ -116,6 +116,7 @@ def generate_challan(event, token_data=None, auth=None):
 
                 "shift_to_loc": to_loc_df["tloc_code"].iloc[0],
                 "tloc_code": to_loc_df["tloc_code"].iloc[0],
+                "tloc_name": to_loc_df["tloc_name"].iloc[0],
                 "tcontact_name": to_loc_df["tcontact_name"].iloc[0],
                 "to_addr1": to_loc_df["to_addr1"].iloc[0],
                 "to_addr2": to_loc_df["to_addr2"].iloc[0],
