@@ -98,17 +98,21 @@ class NotificationService:
 
         q = text(f"""
             SELECT
-                id,
+                an.id,
                 entity_type,
                 entity_id,
                 action_type,
-                title,
+                an.title,
                 message,
                 redirect_url,
                 payload_json,
                 is_read,
-                created_at::varchar
-            FROM {secrets.SCHEMA}.app_notification
+                an.created_at::varchar,
+                an.user_id,
+                mu.profile_uri
+            FROM {secrets.SCHEMA}.app_notification an
+            LEFT JOIN master_dev.ad ad ON ad.employeeid = an.user_id::varchar
+            LEFT JOIN master_dev.user mu ON mu.identifier = ad.samaccountname
             WHERE {where_sql}
             ORDER BY created_at DESC
             LIMIT :limit OFFSET :offset
