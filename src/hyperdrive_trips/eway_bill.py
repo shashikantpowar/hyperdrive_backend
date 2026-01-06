@@ -399,7 +399,7 @@ def generate_bulk_ewaybills(event, token_data=None):
         with ThreadPoolExecutor(max_workers=10) as executor:
             # Submit all tasks
             future_to_bol = {
-                executor.submit(generate_single_ewaybill_wrapper, bol, token_data): bol 
+                executor.submit(generate_single_ewaybill_wrapper, event, bol, token_data): bol 
                 for bol in bol_list
             }
             
