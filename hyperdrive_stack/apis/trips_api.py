@@ -227,6 +227,18 @@ class TripsApi(Construct):
             method_responses=method_response
         )
 
+        wms_trips_check_resource = trips_resource.add_resource("wms_trip_validate")
+        wms_trips_check_resource.add_method(
+            "GET",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            api_key_required=True,
+            request_parameters={
+                "method.request.querystring.tripId": False
+            },
+            method_responses=method_response
+        )
+
         check_loc_shipment_resource = trips_resource.add_resource("checkLocShipment")
         check_loc_shipment_resource.add_method(
             "GET",

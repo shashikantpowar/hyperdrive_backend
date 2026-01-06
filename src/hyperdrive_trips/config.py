@@ -84,5 +84,6 @@ WMS_PATHS = {
     '/v1/trips/wms_trips',
     '/v1/trips/webhook/status',
     '/v1/trips/locInTripValidation',
-    '/v1/trips/webhook/docGenStatus'
+    '/v1/trips/webhook/docGenStatus',
+    '/v1/trips/wms_trip_validate'
 }

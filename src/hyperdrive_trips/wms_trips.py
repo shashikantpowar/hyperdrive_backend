@@ -146,3 +146,45 @@ def get_trips(event):
     except Exception as e:
         logger.error(f"Error retrieving trips: {str(e)}")
         return error_response(error="Failed", status_code=500, details=f"An unexpected error occurred: {str(e)}")
+    
+def wms_trip_validate(event):
+    """
+    Validates if a trip exists and is active based on trip ID.
+    """
+    try:
+        query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
+
+        trip_id = query_params.get("tripId")
+        if not trip_id:
+            return error_response(error="Failed", details="tripId parameter is required", status_code=400)
+
+        sql = text(f"""
+        SELECT COUNT(*) AS trip_count
+        FROM {HYPERDRIVE_SCHEMA}.trip
+        WHERE trip_id = :trip_id AND is_active IS TRUE
+        """)
+
+        params = {'trip_id': trip_id}
+
+        logger.info(f"Validating WMS trip with trip_id: {trip_id}")
+
+        with postgres_c.begin() as connection:
+            result = connection.execute(sql, params).fetchone()
+
+        trip_exists = result['trip_count'] > 0
+
+        logger.info(f"WMS trip validation result for trip_id {trip_id}: {trip_exists}")
+
+        res = {
+            "statusCode": 200,
+            "msg": "Success",
+            "result": {
+                "tripId": trip_id,
+                "isActive": trip_exists
+            }
+            }
+        return to_proxy_response(res)
+
+    except Exception as e:
+        logger.error(f"Error validating WMS trip: {str(e)}")
+        return error_response(error="Failed", status_code=500, details=f"An unexpected error occurred: {str(e)}")
