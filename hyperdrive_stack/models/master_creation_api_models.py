@@ -526,6 +526,10 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
                     type=apigw.JsonSchemaType.NUMBER,
                     description="Rate"
                 ),
+                "isFr": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.BOOLEAN,
+                    description="isFr"
+                ),                
             }
         )
     )
