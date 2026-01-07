@@ -487,7 +487,7 @@ class ApprovalService:
                             fcm_service.send_to_tokens, 
                             job["tokens"], 
                             title, 
-                            final_message, 
+                            message, 
                             {
                                 "redirect_url": redirect_url or "",
                                 "entity_type": str(et),
@@ -904,7 +904,7 @@ class ApprovalService:
                     action_type="approved",
                     title=f"{entity_type.title()} Approved",
                     message=f"{entity_type.title()} {row['entity_id']} has been approved",
-                    redirect_url=redirect
+                    redirect_url=redirect,
                     send_chat=True,
                 )                
                 return {
@@ -965,7 +965,7 @@ class ApprovalService:
                 action_type="rejected",
                 title=f"{entity_type.title()} Rejected",
                 message=f"{entity_type.title()} {row['entity_id']} was rejected",
-                redirect_url=redirect
+                redirect_url=redirect,
                 send_chat=True,
             )            
             return {
