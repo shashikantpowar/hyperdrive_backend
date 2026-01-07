@@ -675,7 +675,10 @@ class AdhocTripService:
                  actual_km,
                  created_at,
                  updated_at,
-                 is_adhoc_fr)
+                 is_adhoc_fr,
+                 toll_cost,
+                 tot_trip_cost,
+                 actual_time)
             VALUES
                 (:trip_reference,
                  :route_id,
@@ -691,7 +694,10 @@ class AdhocTripService:
                  :actual_km,
                  timezone('Asia/Kolkata', NOW()),
                  timezone('Asia/Kolkata', NOW()),
-                 :is_adhoc_fr)
+                 :is_adhoc_fr,
+                 :toll_cost,
+                 :tot_trip_cost,
+                 :actual_time)
             RETURNING trip_id, trip_reference, created_at
         """)
 
