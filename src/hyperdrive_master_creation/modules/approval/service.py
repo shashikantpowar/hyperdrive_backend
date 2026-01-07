@@ -415,14 +415,18 @@ class ApprovalService:
         })
         self.c.commit()
         print(f"✅ Raised new approval for {et} {entity_id}, group {group_id}")
-        approver_id_lst = [421523,381260,433129]
+        name = self.fetch_name(et, entity_id)
+        if et.title() in ('Contract','Rate'):
+            approver_id_lst = [400983,381260,433129,421523]
+        if et.title() in ('Fleet','Route','Trip','Ended-Trips'):
+            approver_id_lst = [401868,381260,433129,421523]
         if approver_id_lst:
-            name = self.fetch_name(et, entity_id)
+            # name = self.fetch_name(et, entity_id)
             print("🐍 File: approval/service.py | Line: 372 | raise_approval ~ approver_id",approver_id_lst)
             title = f"{et.title()} Approval Requested"
             message = f"{et.title()} {name} requires your approval"
             et_map = {"contract": "contracts","fleet": "vehicles","rate": "rates","route": "routes","trip": "adhoc","ended-trips": "ended-trips"}
-            redirect_url = f"https://fleet.dev.more.in/approvals/{et_map.get(et)}"
+            redirect_url = f"{secrets.BASE_URL}approvals/{et_map.get(et)}"
             final_message  =f"{message}\n" + f"Link: {redirect_url}"
             print("🐍 File: approval/service.py | Line: 375 | raise_approval ~ message",message)
 
@@ -894,7 +898,7 @@ class ApprovalService:
                     "trip": "trips"
                 }
                 et_map = {"contract": "contracts","fleet": "vehicles","rate": "rates","route": "routes","trip": "adhoc","ended-trips": "ended-trips"}
-                redirect = f"https://fleet.dev.more.in/{et_map.get(entity_type)}"
+                redirect = f"{secrets.BASE_URL}{et_map.get(entity_type)}"
 
                 self._notify(
                     target_user_id=row["requester_id"],
@@ -955,7 +959,7 @@ class ApprovalService:
 
             self.c.commit()
             et_map = {"contract": "contracts","fleet": "vehicles","rate": "rates","route": "routes","trip": "adhoc","ended-trips": "ended-trips"}
-            redirect = f"https://fleet.dev.more.in/approvals/{et_map.get(entity_type)}"
+            redirect = f"{secrets.BASE_URL}approvals/{et_map.get(entity_type)}"
 
             self._notify(
                 target_user_id=row["requester_id"],

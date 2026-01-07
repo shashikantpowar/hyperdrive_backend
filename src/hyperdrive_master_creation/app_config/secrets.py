@@ -32,6 +32,7 @@ class Settings():
     AWS_REGION = os.environ.get("REGION", "ap-south-1")
     LOG_LEVEL = int(os.environ.get("LOG_LEVEL", "20"))
     ENV = os.environ.get("ENV", "local")
+    BASE_URL = os.environ.get("BASE_URL", "https://fleet.dev.more.in/")
 
     logger = logging.getLogger(__name__)
     logger.setLevel(LOG_LEVEL)
@@ -81,5 +82,6 @@ class Settings():
     IDFY_API_KEY = credentials["IDFY_API_KEY"] 
     IDFY_ACCOUNT_ID = credentials["IDFY_ACCOUNT_ID"]
     FIREBASE_SERVICE_ACCOUNT = credentials.get("FIREBASE_SERVICE_ACCOUNT")
+    
 
 secrets = Settings()
