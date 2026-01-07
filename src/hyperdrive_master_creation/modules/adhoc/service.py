@@ -400,7 +400,9 @@ class AdhocTripService:
                  updated_by,
                  source_loc,
                  sink_dest,
-                 est_time)
+                 est_time,
+                 approval_status,
+                 is_adhoc)
             VALUES
                 (:route_name,
                  :est_km,
@@ -413,7 +415,9 @@ class AdhocTripService:
                  :updated_by,
                  :source_loc,
                  :sink_dest,
-                 :est_time)
+                 :est_time,
+                 'Approved',
+                 TRUE)
             RETURNING route_id
         """)
 
@@ -606,7 +610,7 @@ class AdhocTripService:
 
         raw_stops = payload.get("stops") or []
         stops = self._normalize_adhoc_stops(raw_stops)  # [{loc, sequence_order}, ...]
-
+        is_fr = payload.get("is_fr",False)
         eff_from_str = payload.get("effective_from")
         eff_to_str = payload.get("effective_to")
 
@@ -650,7 +654,7 @@ class AdhocTripService:
             estimated_km=estimated_km,
             toll_cost=toll_cost,
             estimated_time=estimated_time,
-            explicit_route_name=route_name_override,
+            explicit_route_name=route_name_override
         )
 
         trip_reference = trip_name 
@@ -670,7 +674,8 @@ class AdhocTripService:
                  actual_cost,
                  actual_km,
                  created_at,
-                 updated_at)
+                 updated_at,
+                 is_adhoc_fr)
             VALUES
                 (:trip_reference,
                  :route_id,
@@ -685,7 +690,8 @@ class AdhocTripService:
                  :actual_cost,
                  :actual_km,
                  timezone('Asia/Kolkata', NOW()),
-                 timezone('Asia/Kolkata', NOW()))
+                 timezone('Asia/Kolkata', NOW()),
+                 :is_adhoc_fr)
             RETURNING trip_id, trip_reference, created_at
         """)
 
@@ -704,6 +710,7 @@ class AdhocTripService:
                         "toll_cost": toll_cost,
                         "tot_trip_cost": rate + toll_cost,
                         "actual_time": estimated_time,
+                        "is_adhoc_fr": is_fr
                     },
                 )
                 .mappings()
