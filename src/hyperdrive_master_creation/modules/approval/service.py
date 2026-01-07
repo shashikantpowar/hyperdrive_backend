@@ -417,9 +417,15 @@ class ApprovalService:
         print(f"✅ Raised new approval for {et} {entity_id}, group {group_id}")
         name = self.fetch_name(et, entity_id)
         if et.title() in ('Contract','Rate'):
-            approver_id_lst = [400983,381260,433129,421523]
+            if secrets.ENV != "PROD":
+                approver_id_lst = [381260,433129,421523]
+            else:
+                approver_id_lst = [400983,381260,433129,421523]
         if et.title() in ('Fleet','Route','Trip','Ended-Trips'):
-            approver_id_lst = [401868,381260,433129,421523]
+            if secrets.ENV != "PROD":
+                approver_id_lst = [381260,433129,421523]
+            else:
+                approver_id_lst = [401868,381260,433129,421523]
         if approver_id_lst:
             # name = self.fetch_name(et, entity_id)
             print("🐍 File: approval/service.py | Line: 372 | raise_approval ~ approver_id",approver_id_lst)
