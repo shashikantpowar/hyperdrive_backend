@@ -60,7 +60,8 @@ class HyperdriveUatStack(Stack):
                 "ENV": "Uat",
                 "JWT_SECRET_KEY": "hyperdrive",
                 "VERIFY_GPS_DEVICE_STATUS": "TRUE",
-                "HYPERDRIVE_BUCKET": "more-hyperdrive"
+                "HYPERDRIVE_BUCKET": "more-hyperdrive",
+                "BASE_URL": "https://fleet.dev.more.in/"
             }
         )
         
