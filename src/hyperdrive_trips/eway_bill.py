@@ -902,19 +902,33 @@ def generate_manual_ewaybill(payload):
 #         return to_proxy_response(res)
 
 
-def generate_bulk_ewaybills_partb(event, token_data=None, auth_token=None):
+def generate_bulk_ewaybills_partb(event, token_data=None):
     trip_id = event.get('trip_id')
     new_vehicle_no = event.get('vehicle_no')
     from_loc_id = event.get('source')
     reason_code = event.get('reason', 'Due To Transhipment')
     remark = event.get('remark', 'Vehicle Breakdown')
-    
     user_id = token_data.get('domain_id') if token_data else 'system'
 
     if not trip_id or not new_vehicle_no:
         raise ValueError("Missing tripId or vehicleNo")
 
     with postgres_c.begin() as connection:
+        # Fetch BOL numbers for logging
+        bol_sql = text(f"""
+            SELECT DISTINCT bol_no
+            FROM {TRAN_SCHEMA}.shipment
+            WHERE trip_id = :trip_id
+            AND from_loc = :from_loc
+            AND bol_no IS NOT NULL
+        """)
+        bol_rows = connection.execute(bol_sql, {'trip_id': str(trip_id), 'from_loc': str(from_loc_id)}).mappings().all()
+        bol_list = [r['bol_no'] for r in bol_rows]
+        bol_no = bol_list[0] if bol_list else "UNKNOWN"
+
+        if not bol_list:
+             raise ValueError(f"No valid BOLs found for trip {trip_id} from location {from_loc_id}")
+
         loc_sql = text(f"""
             SELECT l.bill_city, s.description as state_name
             FROM master.loc l
@@ -932,35 +946,35 @@ def generate_bulk_ewaybills_partb(event, token_data=None, auth_token=None):
         ewb_sql = text(f"""
             SELECT td.ewb_no
             FROM {SSP_SCHEMA}.transfer_doc td
-            WHERE td.doc_no = :trip_id
+            WHERE td.request_id IN :bol_list
               AND td.doc_type = 'EWB'
               AND td.status = 'POSTED'
         """)
-        ewb_rows = connection.execute(ewb_sql, {"trip_id": str(trip_id)}).mappings().all()
+        ewb_rows = connection.execute(ewb_sql, {"bol_list": tuple(bol_list)}).mappings().all()
 
     if not ewb_rows:
         logger.info(f"No active E-Way Bills found for trip {trip_id}. Skipping Part B update.")
-        return {"statusCode": 200, "result": {"updated": False, "reason": "No EWBs found"}, "success": True}
+        raise Exception(f"No active E-Way Bills found for trip {trip_id}")
 
     ewaybill_list = []
     for row in ewb_rows:
-        if not row['ewaybill_no']: 
+        if not row['ewb_no']: 
             continue
             
         ewaybill_list.append({
-            "ewaybill_no": str(row['ewaybill_no']),
+            "ewaybill_no": str(row['ewb_no']),
             "vehicle_no": new_vehicle_no,
             "from_place": from_place,
             "from_state": from_state,
             "trans_mode": "ROAD",
-            "trans_doc_no": str(trip_id),
+            "trans_doc_no": str(row['ewb_no']),
             "trans_doc_date": datetime.now(IST).strftime("%d/%m/%Y"),
             "reason": reason_code,
             "remark": remark
         })
 
     if not ewaybill_list:
-         return {"statusCode": 200, "result": {"updated": False, "reason": "No valid EWB numbers"}, "success": True}
+         raise Exception("No valid EWB numbers found")
 
     partb_payload = {
         "action": "update_ewb_partb",
@@ -976,40 +990,71 @@ def generate_bulk_ewaybills_partb(event, token_data=None, auth_token=None):
     
     headers = {
         "Content-Type": "application/json",
-        # "x-api-key": SUPERTAX_API_KEY
+        "x-api-key": SUPERTAX_API_KEY
     }
-    if auth_token:
-        headers["Authorization"] = auth_token
 
+    # --- LOG REQUEST BEFORE API CALL ---
+    service = 'generate_ewaybill'
+    source = 'supertax'
+    log_id = log_supertax_request(service, source, user_id, partb_payload, postgres_c)
+
+    start_time = datetime.now()
+    logger.info(f"Invoking Supertax Part B Update: {SUPERTAX_URL} for BOL {bol_no}")
+    print(partb_payload, "PAYLOADD")
     try:
-        logger.info(f"Invoking Supertax Part B Update: {SUPERTAX_URL}")
-        response = requests.post(
-            "https://dev.internal.api.more.in/ssp/ssp_supertax_uat",
-            json=partb_payload,
-            headers=headers
-        )
-        response.raise_for_status()
-        response_data = response.json()
+        res = requests.post(SUPERTAX_URL, json=partb_payload, headers=headers)
+        res.raise_for_status()
+        response_data = res.json()
     except requests.exceptions.RequestException as req_err:
          logger.error(f"Supertax Request Failed: {str(req_err)}")
          err_details = str(req_err)
          if req_err.response is not None:
              err_details = req_err.response.text
+             try:
+                response_data = req_err.response.json()
+             except:
+                response_data = {"error": err_details}
+         else:
+             response_data = {"error": err_details}
+             
+         # Log the failed response
+         end_time = datetime.now()
+         if log_id:
+            log_supertax_response(
+                log_id=log_id,
+                response_payload=response_data,
+                response_time_stamp=end_time,
+                postgres_c=postgres_c
+            )
          raise Exception(f"Supertax API Error: {err_details}")
 
+    end_time = datetime.now()
+    response_time_ms = int((end_time - start_time).total_seconds() * 1000)
     
+    # --- LOG RESPONSE AFTER API CALL ---
+    if log_id:
+        log_supertax_response(
+            log_id=log_id,
+            response_payload=response_data,
+            response_time_stamp=end_time,
+            postgres_c=postgres_c
+        )
+    print(response_data, "RESPONSEE")
+    
+    logger.info(f"Supertax API response for BOL {bol_no}: status={res.status_code}, time={response_time_ms}ms")
+
     failed_ewbs = []
     if isinstance(response_data, list):
         for item in response_data:
-            if item.get('status') is False:
+            if item.get('status') is False or item.get('status') == 'error':
                 failed_ewbs.append(item)
     elif isinstance(response_data, dict):
-        if response_data.get('status') is False:
+        if response_data.get('status') is False or response_data.get('status') == 'error':
             failed_ewbs.append(response_data)
     
     if failed_ewbs:
         logger.error(f"Part B Update Failed for some EWBs: {failed_ewbs}")
-        raise Exception(f"E-way bill Part B update failed: {json.dumps(failed_ewbs)}")
+        raise Exception(f"E-way bill Part B update failed")
 
     return {
         "statusCode": 200,

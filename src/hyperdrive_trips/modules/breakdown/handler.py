@@ -46,11 +46,9 @@ def create_brkdown_trip(**kwargs):
     vehicle_id = payload.get("vehicle_id")
     covered_kms = payload.get("covered_kms")
     allowed_locations = kwargs.get("_allowed_locations")
-    auth_token = kwargs.get("auth_token")
-
     try:
         with DBSession() as session:
-            bdp = BreakdownProcess(session, user_id, allowed_locations, auth_token)
+            bdp = BreakdownProcess(session, user_id, allowed_locations, token_data)
             result = bdp.create_breakdown_trip(trip_id, vehicle_id, covered_kms)
         return success_response(msg="Updated successfully",result=result)
     except Exception as error:
