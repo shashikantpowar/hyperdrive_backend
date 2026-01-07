@@ -14,23 +14,33 @@ class PadlockService:
         
         check_sql = text(f"""
             SELECT id FROM {secrets.SCHEMA}.padlock_mast 
-            WHERE lock_id = :lock_id 
+            WHERE lock_id = :lock_id  and asset_id = :asset_id
         """)
         
-        existing = self.c.execute(check_sql, {"lock_id": lock_id}).mappings().fetchone()
+        existing = self.c.execute(check_sql, {"lock_id": lock_id, "asset_id": asset_id}).mappings().fetchone()
 
         if existing:
             update_sql = text(f"""
                 UPDATE {secrets.SCHEMA}.padlock_mast 
-                SET asset_id = :asset_id,
+                SET asset_id = NULL,
                     updated_at = timezone('Asia/Kolkata', NOW())
                 WHERE id = :id
                 RETURNING id
             """)
             self.c.execute(update_sql, {
-                "asset_id": asset_id,
                 "id": existing["id"]
             })
             return {"id": existing["id"], "action": "updated"}
         else:
-            raise ApiError(404, f"Padlock with lock_id '{lock_id}' not found.")
+            update_sql = text(f"""
+                UPDATE {secrets.SCHEMA}.padlock_mast 
+                SET asset_id = :asset_id,
+                    updated_at = timezone('Asia/Kolkata', NOW())
+                WHERE lock_id = :lock_id
+                RETURNING id
+            """)
+            self.c.execute(update_sql, {
+                "asset_id": asset_id,
+                "lock_id": lock_id
+            })
+            return {"id": existing["id"], "action": "updated"}

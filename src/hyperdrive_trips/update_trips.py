@@ -362,6 +362,7 @@ def update_trip_track(event, token_data=None, _is_global=False, _allowed_locatio
         user_id = token_data.get('employee_id') if token_data else 'unknown'
         photo_type = payload.get("photoType")
         s3_key = payload.get("s3Key")
+        locked_padlock_s3_download_url = None
 
 
         with postgres_c.begin() as connection:
@@ -395,6 +396,17 @@ def update_trip_track(event, token_data=None, _is_global=False, _allowed_locatio
                 extracted_text, err_res = validate_padlock_image(s3_key, trip_id)
                 if err_res:
                     return err_res
+                if s3_key:
+                    try:
+                        presigned_url = s3_client.generate_presigned_url(
+                            'get_object',
+                            Params={'Bucket': S3_BUCKET, 'Key': s3_key},
+                            ExpiresIn=3600
+                        )
+                        locked_padlock_s3_download_url = presigned_url
+                    except Exception as e:
+                        locked_padlock_s3_download_url = None
+
                 insert_sql = text(f"""
                     INSERT INTO {HYPERDRIVE_SCHEMA}.trip_images (image, entity_type, trip_id)
                     VALUES (:s3_key,:photo_type,:trip_id)
@@ -478,7 +490,7 @@ def update_trip_track(event, token_data=None, _is_global=False, _allowed_locatio
             res =  {
                 "statusCode": 200,
                 "msg": "Success",
-                "result": {"tripId": trip_id, "trackId": track_id, "status": status, "tripImageId": trip_image_id}
+                "result": {"tripId": trip_id, "trackId": track_id, "status": status, "tripImageId": trip_image_id, "lockedPadlockS3DownloadUrl": locked_padlock_s3_download_url }
             }
             return to_proxy_response(res)
 
