@@ -16,11 +16,11 @@ from eway_bill import generate_bulk_ewaybills_partb
 
 class BreakdownProcess():
     
-    def __init__(self, session, user_id, allowed_locations=None, auth_token=None):
+    def __init__(self, session, user_id, allowed_locations=None, token_data=None):
         self.session = session
         self.user_id = user_id
         self.allowed_locations = allowed_locations or []
-        self.auth_token = auth_token
+        self.token_data = token_data
     
     def _get_trip(self, trip_id):
         q = text(f"""
@@ -287,10 +287,12 @@ class BreakdownProcess():
                 row = s.execute(q, {"vehicle_num": vehicle_num}).mappings().first()
 
                 if not row or not row.get(datetime_col):
-                    return error_response(
-                        status_code=400,
-                        error=f"No GPS data found for vehicle '{vehicle_num}' in {gps_provider}.",
-                    )
+                    print(f"No GPS data found for vehicle '{vehicle_num}' in {gps_provider}.")
+                    return lat, lng
+                    # return error_response(
+                    #     status_code=400,
+                    #     error=f"No GPS data found for vehicle '{vehicle_num}' in {gps_provider}.",
+                    # )
 
                 last_signal_time = row[datetime_col]
                 if isinstance(last_signal_time, str):
@@ -419,11 +421,10 @@ class BreakdownProcess():
         }
         
         logger.info(f"Initiating EWB Part B update for Trip {trip_id}, Vehicle {fleet.vehicle_num}")
-        ewb_resp = generate_bulk_ewaybills_partb(ewb_payload, token_data=None, auth_token=self.auth_token)
+        ewb_resp = generate_bulk_ewaybills_partb(ewb_payload, self.token_data)
         
         # Exception will be raised by generate_bulk_ewaybills_partb if anything fails
         logger.info(f"EWB Part B update success: {ewb_resp}")
-
         new_trip_payload = {
             "trip_reference": f"Breakdown - {trip['trip_reference']}",
             "route_id": trip["route_id"],
