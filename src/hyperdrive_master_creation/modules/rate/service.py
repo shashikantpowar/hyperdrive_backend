@@ -88,7 +88,8 @@ class RateService:
             "eff_from": eff_from,
             "eff_to": eff_to,
             "cap_min": cap_min,
-            "cap_max": cap_max
+            "cap_max": cap_max,
+            "trip_rate_route_id": trip_rate_route_id
         }).mappings().first()
         if overlap:
             return {"error": "Overlapping active rate already exists"}, 409

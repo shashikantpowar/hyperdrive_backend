@@ -611,7 +611,7 @@ def verify_gps_device_status(**kwargs):
 
     if secrets.VERIFY_GPS_DEVICE_STATUS.upper() == "TRUE":
         provider_table_map = {
-            "wheelseye": {"table": "gps_wheels_eye", "datetime_col": "created_date", "vehicle_num":"vehicle_num"},
+            "wheelseye": {"table": "gps_wheels_eye", "datetime_col": "created_date", "vehicle_num":"vehicle_number"},
             "alphatech": {"table": "gps_alphatech", "datetime_col": "datetime","vehicle_num":"vehicle_no"},
             "compasstransight": {"table": "gps_transight", "datetime_col": "time","vehicle_num":"vehicle"},
             "fleetx": {"table": "gps_fleetx", "datetime_col": "last_updated_at","vehicle_num":"vehicle_number"},

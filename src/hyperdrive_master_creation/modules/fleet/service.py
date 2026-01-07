@@ -235,7 +235,8 @@ class FleetService:
 
         if gross <= 0 or unladen <= 0 or payload_wt <= 0:
             raise PayloadDifference
-
+        gross = gross / 1000
+        unladen = unladen / 1000
         diff = gross - unladen
         print("🐍 File: fleet/service.py | Line: 210 | create ~ diff",diff)
         if diff <= 0:
