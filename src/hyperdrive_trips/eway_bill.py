@@ -262,10 +262,6 @@ def generate_ewaybill(event, token_data=None, auth=None):
         except ValueError:
             response_data = {"error": "Invalid JSON response", "text": res.text}
         
-        # Determine processing status
-        processing_status = 'SUCCESS' if res.status_code == 200 else 'FAILED'
-        error_message = None if res.status_code == 200 else response_data.get('error', res.text)
-        
         # --- LOG RESPONSE AFTER API CALL ---
         if log_id:
             log_supertax_response(
@@ -278,7 +274,7 @@ def generate_ewaybill(event, token_data=None, auth=None):
         logger.info(f"Supertax API response for BOL {bol_no}: status={res.status_code}, time={response_time_ms}ms")
         
         # Return based on status
-        if res.status_code == 200:
+        if response_data.get('status') == 'POSTED' or response_data.get('status') == 'PENDING' or response_data.get('status') == 'SUCCESS':
             return {
                 'status': 'Success',
                 'bolNo': bol_no,
@@ -317,11 +313,7 @@ def generate_single_ewaybill_wrapper(event, bol_no, token_data):
         # IMPORTANT: generate_ewaybill must be able to handle the 'claims' argument
         result = generate_ewaybill(mock_event, token_data, auth)
 
-        # Check result status
-        # Note: generate_ewaybill might return a proxy response dict or raw dict depending on implementation
-        # We check 'statusCode' inside the result body if it's parsed, or top level
-        status_code = result.get('statusCode')
-        status = 'PENDING' if status_code == 200 else 'Failed'
+        status = 'PENDING' if result.get('status') == 'Success' else 'Failed'
         
         return {
             'bolNo': bol_no,
