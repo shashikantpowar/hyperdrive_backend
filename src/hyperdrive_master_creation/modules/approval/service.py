@@ -893,6 +893,9 @@ class ApprovalService:
                     "fleet": "fleet",
                     "trip": "trips"
                 }
+                et_map = {"contract": "contracts","fleet": "vehicles","rate": "rates","route": "routes","trip": "adhoc","ended-trips": "ended-trips"}
+                redirect = f"https://fleet.dev.more.in/{et_map.get(entity_type)}"
+
                 self._notify(
                     target_user_id=row["requester_id"],
                     actor_user_id=approver_id,
@@ -901,7 +904,7 @@ class ApprovalService:
                     action_type="approved",
                     title=f"{entity_type.title()} Approved",
                     message=f"{entity_type.title()} {row['entity_id']} has been approved",
-                    redirect_url=f"{entity_url.get(entity_type)}/{row['entity_id']}",
+                    redirect_url=redirect
                     send_chat=True,
                 )                
                 return {
@@ -951,6 +954,9 @@ class ApprovalService:
                 )
 
             self.c.commit()
+            et_map = {"contract": "contracts","fleet": "vehicles","rate": "rates","route": "routes","trip": "adhoc","ended-trips": "ended-trips"}
+            redirect = f"https://fleet.dev.more.in/approvals/{et_map.get(entity_type)}"
+
             self._notify(
                 target_user_id=row["requester_id"],
                 actor_user_id=approver_id,
@@ -959,7 +965,7 @@ class ApprovalService:
                 action_type="rejected",
                 title=f"{entity_type.title()} Rejected",
                 message=f"{entity_type.title()} {row['entity_id']} was rejected",
-                redirect_url=f"/approvals/{entity_type}/{row['entity_id']}",
+                redirect_url=redirect
                 send_chat=True,
             )            
             return {
