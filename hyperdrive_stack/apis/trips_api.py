@@ -64,68 +64,68 @@ class TripsApi(Construct):
             method_responses=method_response
         )
 
-        # vehicle_list_resource = trips_resource.add_resource("vehicleList")
-        # vehicle_list_resource.add_method(
-        #     "GET",
-        #     trips_lambda_integration,
-        #     request_parameters={
-        #         "method.request.querystring.contractId": True
-        #     },
-        #     method_responses=method_response
-        # )
+        vehicle_list_resource = trips_resource.add_resource("vehicleList")
+        vehicle_list_resource.add_method(
+            "GET",
+            trips_lambda_integration,
+            request_parameters={
+                "method.request.querystring.contractId": True
+            },
+            method_responses=method_response
+        )
 
-        # trip_route_resource = trips_resource.add_resource("tripRoute")
-        # trip_route_resource.add_method(
-        #     "GET",
-        #     trips_lambda_integration,
-        #     request_validator=request_validator,
-        #     request_parameters={
-        #         "method.request.querystring.trip_id": True
-        #     },
-        #     method_responses=method_response
-        # )
+        trip_route_resource = trips_resource.add_resource("tripRoute")
+        trip_route_resource.add_method(
+            "GET",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            request_parameters={
+                "method.request.querystring.trip_id": True
+            },
+            method_responses=method_response
+        )
 
-        # vehicle_details_resource = trips_resource.add_resource("vehicleDetails")
-        # vehicle_details_resource.add_method(
-        #     "GET",
-        #     trips_lambda_integration,
-        #     request_validator=request_validator,
-        #     request_parameters={
-        #         "method.request.querystring.fleetId": True
-        #     },
-        #     method_responses=method_response
-        # )
+        vehicle_details_resource = trips_resource.add_resource("vehicleDetails")
+        vehicle_details_resource.add_method(
+            "GET",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            request_parameters={
+                "method.request.querystring.fleetId": True
+            },
+            method_responses=method_response
+        )
 
-        # mark_non_ops_resource = trips_resource.add_resource("markNonOps")
-        # mark_non_ops_model = models["mark_non_ops"]
-        # mark_non_ops_resource.add_method(
-        #     "POST",
-        #     trips_lambda_integration,
-        #     request_validator=request_validator,
-        #     request_models={"application/json": mark_non_ops_model},
-        #     method_responses=method_response
-        # )
+        mark_non_ops_resource = trips_resource.add_resource("markNonOps")
+        mark_non_ops_model = models["mark_non_ops"]
+        mark_non_ops_resource.add_method(
+            "POST",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            request_models={"application/json": mark_non_ops_model},
+            method_responses=method_response
+        )
 
-        # assign_vehicle_resource = trips_resource.add_resource("assignVehicle")
-        # assign_vehicle_model = models["assign_vehicle"]
-        # assign_vehicle_resource.add_method(
-        #     "POST",
-        #     trips_lambda_integration,
-        #     request_validator=request_validator,
-        #     request_models={"application/json": assign_vehicle_model},
-        #     method_responses=method_response
-        # )
+        assign_vehicle_resource = trips_resource.add_resource("assignVehicle")
+        assign_vehicle_model = models["assign_vehicle"]
+        assign_vehicle_resource.add_method(
+            "POST",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            request_models={"application/json": assign_vehicle_model},
+            method_responses=method_response
+        )
 
-        # route_details_resource = trips_resource.add_resource("routeDetails")
-        # route_details_resource.add_method(
-        #     "GET",
-        #     trips_lambda_integration,
-        #     request_validator=request_validator,
-        #     request_parameters={
-        #         "method.request.querystring.routeId": True
-        #     },
-        #     method_responses=method_response
-        # )
+        route_details_resource = trips_resource.add_resource("routeDetails")
+        route_details_resource.add_method(
+            "GET",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            request_parameters={
+                "method.request.querystring.routeId": True
+            },
+            method_responses=method_response
+        )
 
         # rate_details_resource = trips_resource.add_resource("rateDetails")
         # rate_details_resource.add_method(
