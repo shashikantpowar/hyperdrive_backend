@@ -22,7 +22,7 @@ ALL_ENTITY_SCOPES = [
     VEHICLE_APPROVE, VEHICLE_VIEW, VEHICLE_WRITE, 
 ]
 
-def query_suppliers(session, *, active_contracts=False, vendor_id=None, limit=10, offset=0, search=""):
+def query_suppliers(session, *, active_contracts=False, vendor_id=None, limit=100, offset=0, search=""):
     """
     Pure data function — no HTTP formatting.
     Returns (rows, total) for suppliers that are FMS vendors.
@@ -47,7 +47,7 @@ def query_suppliers(session, *, active_contracts=False, vendor_id=None, limit=10
         FROM {secrets.MASTER_SCHEMA}.supplier s
         {join_contract_sql}
         WHERE {where_sql}
-        ORDER BY supplier
+        ORDER BY sup_name
         LIMIT :limit OFFSET :offset
     """)
 
@@ -388,9 +388,6 @@ def dc_city_list(**kwargs):
 def pre_signed_post(**kwargs):
     payload = kwargs.get("payload")
     key = payload.get("key")
-    # content_type = payload.get("content_type")
-    # lambda_ = boto3.client("lambda")
-    # fn_arn = "docuverse_uat_v2" 
 
     payload = kwargs["payload"]
     s3_key = key

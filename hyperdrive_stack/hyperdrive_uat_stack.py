@@ -62,6 +62,9 @@ class HyperdriveUatStack(Stack):
                 "VERIFY_GPS_DEVICE_STATUS": "TRUE",
                 "HYPERDRIVE_BUCKET": "more-hyperdrive",
                 "BASE_URL": "https://fleet.dev.more.in/"
+                "SSO_AUDIENCE": "fleet_uat",
+                "HYPERDRIVE_FOLDER": "hyperdrive_uat",
+                "DOCUVERSE_API_URL" : "https://dev.internal.api.more.in/doc/"
             }
         )
         

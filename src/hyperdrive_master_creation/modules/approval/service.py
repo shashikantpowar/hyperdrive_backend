@@ -931,6 +931,26 @@ class ApprovalService:
                 return {"error": f"Error while applying approval: {str(e)}"}, 500
 
         elif status.lower() == "rejected":
+            if row["action_type"].lower() == "create":
+                entity_type = row["entity_type"]
+                entity_id = row["entity_id"]
+                table_map = {
+                    "contract": "contract_mast",
+                    "rate": "rate_mast",
+                    "route": "route_mast",
+                    "fleet": "fleet_mast"
+                }
+                table_name = table_map.get(entity_type)
+                if table_name:
+                    upd_status = text(f"""
+                        UPDATE {secrets.SCHEMA}.{table_name}
+                        SET approval_status = 'rejected',
+                            approver_id = :approver_id,
+                            updated_at = NOW()
+                        WHERE {entity_type}_id = :eid
+                    """)
+                    self.c.execute(upd_status, {"eid": entity_id, "approver_id": approver_id})                
+
             upd = text(f"""
                 UPDATE {secrets.SCHEMA}.approval_queue
                 SET status = 'rejected',
@@ -1638,7 +1658,6 @@ class ApprovalService:
                 record["rate_id"] = eid
                 cid = updated.get("contract_id") or original.get("contract_id")
                 route_id = updated.get("trip_rate_route_id") or original.get("trip_rate_route_id")
-
                 if cid:
                     record["contract_id"] = cid
                     if "contract_name" not in updated and "contract_name" not in original:
@@ -1678,7 +1697,6 @@ class ApprovalService:
                 if fm:
                     record["freight_method"] = fm
                     updated["freight_method"] = fm
-
                 if not record.get("freight_method"):
                     cname_row = self.c.execute(
                         text(f"""
@@ -1696,7 +1714,6 @@ class ApprovalService:
 
                 if route_id:
                     updated["route_name"] = self._get_route_name(route_id)
-
                 vendor_id_for_name = (
                     updated.get("vendor_id")
                     or original.get("vendor_id")

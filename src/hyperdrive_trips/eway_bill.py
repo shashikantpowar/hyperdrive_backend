@@ -972,7 +972,7 @@ def generate_bulk_ewaybills_partb(event, token_data=None):
         payload = {
             "action": "update_ewb_partb",
             "user_id": user_id,
-            "module_name": "fleet_uat",
+            "module_name": "fleet",
             "doc_type": "EWB PartB",
             "request_id": bol_no,
             "ewb_partb_payload": {

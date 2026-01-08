@@ -40,7 +40,7 @@ ENV = os.environ.get("MORE_SSO_AUDIENCE","local")
 SUPERTAX_URL = os.environ.get("SUPERTAX_URL","https://dto63rh5ue.execute-api.ap-south-1.amazonaws.com/ssp_dev/ssp_supertax_uat")
 SUPERTAX_URL_ENV = os.environ.get("SUPERTAX_CALL_ENV","hyperdrive_uat")
 
-    # Secret variables.
+# Secret variables.
 if ENV != "local":
     session = boto3.session.Session()
 else:
@@ -54,6 +54,7 @@ DB_PASS=hyperdrive_secret_json["DB_PASS"]
 DB_NAME=hyperdrive_secret_json["DB_NAME"]
 DB_HOST=hyperdrive_secret_json["DB_HOST"]
 DB_PORT=hyperdrive_secret_json["DB_PORT"]
+MORE_SSO_PUBLIC_KEY_URI = hyperdrive_secret_json["SSO_PUBLIC_KEY_URI"]
 
 JWT_SECRET_KEY = hyperdrive_secret_json["JWT_SECRET_KEY"]
 MORE_SSO_PUBLIC_KEY_URI = hyperdrive_secret_json["SSO_PUBLIC_KEY_URI"]

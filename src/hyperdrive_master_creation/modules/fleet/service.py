@@ -313,19 +313,19 @@ class FleetService:
                 gps_provider, gps_device_number, is_gps_enabled, rc_doc_id,
                 vehicle_category_description, permit_number, permit_valid_upto,
                 pucc_upto, insurance_upto, maker_description, maker_model, vehicle_category,
-                manufac_year, updated_by, created_by)
+                manufac_year, updated_by, created_by, is_active)
             VALUES
                 (:vehicle_num, :vendor_id, :vehicle_type, :payload_wt, :payload_vol,
                 :length_ft, :width_ft, :height_ft, :volume_cft, :km_type,
                 :gps_provider, :gps_device_number, :is_gps_enabled, :rc_doc_id,
                 :vehicle_category_description, :permit_number, :permit_valid_upto,
                 :pucc_upto, :insurance_upto, :maker_description, :maker_model, :vehicle_category,
-                :manufac_year, :updated_by, :created_by)
+                :manufac_year, :updated_by, :created_by, :is_active)
             RETURNING fleet_id, vehicle_num, vendor_id, vehicle_type, payload_wt::float, payload_vol::float,
                     vehicle_category_description, maker_description, maker_model,
                     permit_number, permit_valid_upto::varchar, pucc_upto::varchar,
                     insurance_upto::varchar, vehicle_category, is_gps_enabled,
-                    rc_doc_id, created_at::varchar, manufac_year, updated_at::varchar, created_by
+                    rc_doc_id, created_at::varchar, manufac_year, updated_at::varchar, created_by, is_active
         """)
 
         params = {
@@ -353,7 +353,8 @@ class FleetService:
             "vehicle_category": payload.get("vehicle_category"),
             "updated_by": payload["updated_by"],
             "manufac_year": payload.get("manufac_year"),
-            "created_by": payload.get("created_by")
+            "created_by": payload.get("created_by"),
+            "is_active": payload.get("is_active", False)
         }
 
         try:
@@ -419,16 +420,18 @@ class FleetService:
         """)
         fail_flags = self.c.execute(check_query, {"fleet_id": fleet_id}).mappings().first()
 
-        if fail_flags:
-            if fail_flags["insurance_fail"]:
-                return {"error": "Insurance expired or missing"}, 400
-            if fail_flags["permit_fail"]:
-                return {"error": "Permit expired or missing"}, 400
-            if fail_flags["pucc_fail"]:
-                return {"error": "PUCC expired or missing"}, 400
 
         if "is_active" in payload:
             new_active = payload.get("is_active")
+            if new_active == True:
+                if fail_flags:
+                    if fail_flags["insurance_fail"]:
+                        return {"error": "Insurance expired or missing"}, 400
+                    if fail_flags["permit_fail"]:
+                        return {"error": "Permit expired or missing"}, 400
+                    if fail_flags["pucc_fail"]:
+                        return {"error": "PUCC expired or missing"}, 400            
+            
             if new_active is not None and (bool(new_active) != bool(current_dict.get("is_active"))):
                 upd = text(f"""
                     UPDATE {secrets.SCHEMA}.fleet_mast

@@ -91,8 +91,16 @@ class RouteService:
             # if new_stores.issubset(existing_stores) or new_stores == existing_stores:
             #     raise RouteAlreadyExist
             
-        source_loc = list(ordered_locs)[0]
-        sink_dest = list(ordered_locs)[-1]
+        # source_loc = list(ordered_locs)[0]
+        # sink_dest = list(ordered_locs)[-1]
+
+        if len(ordered_locs) > 2:
+            source_loc = list(ordered_locs)[0]
+            sink_dest = list(ordered_locs)[-1]
+        else:
+            source_loc = list(ordered_locs)[0]
+            sink_dest = list(ordered_locs)[1]
+
 
         sql = text(f"""
             INSERT INTO {secrets.SCHEMA}.route_mast
@@ -364,7 +372,7 @@ class RouteService:
             ORDER BY {outer_order}
             LIMIT :limit OFFSET :offset
         """)
-
+        print(q, "QUERY")
         c = text(f"""
             {route_filter_cte}
             SELECT COUNT(DISTINCT rm.route_id) AS c
