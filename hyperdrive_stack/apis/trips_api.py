@@ -286,47 +286,47 @@ class TripsApi(Construct):
             method_responses=method_response
         )
 
-        # fms_vendor_resource = trips_resource.add_resource("fmsVendorList")
-        # fms_vendor_resource.add_method(
-        #     "GET",
-        #     trips_lambda_integration,
-        #     request_validator=request_validator,
-        #     method_responses=method_response
-        # )
+        fms_vendor_resource = trips_resource.add_resource("fmsVendorList")
+        fms_vendor_resource.add_method(
+            "GET",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            method_responses=method_response
+        )
 
-        # contracts_resource = trips_resource.add_resource("contracts")
-        # contracts_resource.add_method(
-        #     "GET",
-        #     trips_lambda_integration,
-        #     request_validator=request_validator,
-        #     request_parameters={
-        #         "method.request.querystring.vendorId": True
-        #     },
-        #     method_responses=method_response
-        # )
+        contracts_resource = trips_resource.add_resource("contracts")
+        contracts_resource.add_method(
+            "GET",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            request_parameters={
+                "method.request.querystring.vendorId": True
+            },
+            method_responses=method_response
+        )
 
-        # delete_trip_image_resource = trips_resource.add_resource("deleteTripImage")
-        # delete_trip_image_resource.add_method(
-        #     "DELETE",
-        #     trips_lambda_integration,
-        #     request_validator=request_validator,
-        #     request_parameters={
-        #         "method.request.querystring.tripId": True,
-        #         "method.request.querystring.photoType": True
-        #     },
-        #     method_responses=method_response
-        # )
+        delete_trip_image_resource = trips_resource.add_resource("deleteTripImage")
+        delete_trip_image_resource.add_method(
+            "DELETE",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            request_parameters={
+                "method.request.querystring.tripId": True,
+                "method.request.querystring.photoType": True
+            },
+            method_responses=method_response
+        )
 
 
-        # update_trip_breakdown_vehicle_resource = trips_resource.add_resource("updateTripBreakdownVehicle")
-        # update_trip_breakdown_vehicle_model = models["update_trip_breakdown_vehicle_model"]
-        # update_trip_breakdown_vehicle_resource.add_method(
-        #     "POST",
-        #     trips_lambda_integration,
-        #     request_validator=request_validator,
-        #     request_models={"application/json": update_trip_breakdown_vehicle_model},
-        #     method_responses=method_response
-        # )
+        update_trip_breakdown_vehicle_resource = trips_resource.add_resource("updateTripBreakdownVehicle")
+        update_trip_breakdown_vehicle_model = models["update_trip_breakdown_vehicle_model"]
+        update_trip_breakdown_vehicle_resource.add_method(
+            "POST",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            request_models={"application/json": update_trip_breakdown_vehicle_model},
+            method_responses=method_response
+        )
         
         # update_seq_resource = trips_resource.add_resource("updateSequence")
         # update_sequence_model = models["update_sequence"]
