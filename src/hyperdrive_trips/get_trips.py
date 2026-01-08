@@ -1598,4 +1598,4 @@ def contracts(event, token_data=None, _is_global=False, _allowed_locations=None)
 
     except Exception as e:
         logger.error(f"Error retrieving contracts: {str(e)}", exc_info=True)
-        return error_response("Failed", 500, details=str(e))
+        return error_response("Failed ", 500, details=str(e))
