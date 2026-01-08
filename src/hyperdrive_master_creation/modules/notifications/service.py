@@ -111,8 +111,8 @@ class NotificationService:
                 an.user_id,
                 mu.profile_uri
             FROM {secrets.SCHEMA}.app_notification an
-            LEFT JOIN master_dev.ad ad ON ad.employeeid = an.user_id::varchar
-            LEFT JOIN master_dev.user mu ON mu.identifier = ad.samaccountname
+            LEFT JOIN master.ad ad ON ad.employeeid = an.user_id::varchar
+            LEFT JOIN master.user mu ON mu.identifier = ad.samaccountname
             WHERE {where_sql}
             ORDER BY created_at DESC
             LIMIT :limit OFFSET :offset
