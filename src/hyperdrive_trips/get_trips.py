@@ -447,7 +447,7 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
                 postload.image AS postload_s3_file_path,
                 padlock.image AS padlock_veh_img,
                 proposed_distance.image as proposed_distance_img,
-                coalesce(cm.freight_method, CASE WHEN t.is_adhoc_fr IS TRUE THEN 'FR' ELSE NULL END),
+                coalesce(cm.freight_method, CASE WHEN t.is_adhoc_fr IS TRUE THEN 'FR' ELSE NULL END) as freight_method,
                 rm.route_id,
                 rm.route_name,
                 sloc.loc AS source_loc_code,
