@@ -328,45 +328,45 @@ class TripsApi(Construct):
             method_responses=method_response
         )
         
-        # update_seq_resource = trips_resource.add_resource("updateSequence")
-        # update_sequence_model = models["update_sequence"]
-        # update_seq_resource.add_method(
-        #     "POST",
-        #     trips_lambda_integration,
-        #     request_validator=request_validator,
-        #     request_models={"application/json": update_sequence_model},
-        #     method_responses=method_response
-        # )
+        update_seq_resource = trips_resource.add_resource("updateSequence")
+        update_sequence_model = models["update_sequence"]
+        update_seq_resource.add_method(
+            "POST",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            request_models={"application/json": update_sequence_model},
+            method_responses=method_response
+        )
 
-        # assign_padlock_resource = trips_resource.add_resource("assignPadlock")
-        # assign_padlock_model = models["assign_padlock_model"]
-        # assign_padlock_resource.add_method(
-        #     "POST",
-        #     trips_lambda_integration,
-        #     request_validator=request_validator,
-        #     request_models={"application/json": assign_padlock_model},
-        #     method_responses=method_response
-        # )  
+        assign_padlock_resource = trips_resource.add_resource("assignPadlock")
+        assign_padlock_model = models["assign_padlock_model"]
+        assign_padlock_resource.add_method(
+            "POST",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            request_models={"application/json": assign_padlock_model},
+            method_responses=method_response
+        )  
 
-        # unassign_padlock_resource = trips_resource.add_resource("unassignPadlock")
-        # unassign_padlock_model = models["unassign_padlock_model"]
-        # unassign_padlock_resource.add_method(
-        #     "POST",
-        #     trips_lambda_integration,
-        #     request_validator=request_validator,
-        #     request_models={"application/json": unassign_padlock_model},
-        #     method_responses=method_response
-        # )
+        unassign_padlock_resource = trips_resource.add_resource("unassignPadlock")
+        unassign_padlock_model = models["unassign_padlock_model"]
+        unassign_padlock_resource.add_method(
+            "POST",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            request_models={"application/json": unassign_padlock_model},
+            method_responses=method_response
+        )
 
-        # open_padlock_resource = trips_resource.add_resource("openPadlock")
-        # open_padlock_model = models["open_padlock_model"]
-        # open_padlock_resource.add_method(
-        #     "POST",
-        #     trips_lambda_integration,
-        #     request_validator=request_validator,
-        #     request_models={"application/json": open_padlock_model},
-        #     method_responses=method_response
-        # )                
+        open_padlock_resource = trips_resource.add_resource("openPadlock")
+        open_padlock_model = models["open_padlock_model"]
+        open_padlock_resource.add_method(
+            "POST",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            request_models={"application/json": open_padlock_model},
+            method_responses=method_response
+        )                
 
         # update_padlock_status_resource = trips_resource.add_resource("updatePadlockStatus")
         # update_padlock_status_model = models["update_padlock_status_model"]
