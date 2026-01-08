@@ -247,12 +247,12 @@ class HyperdriveProdStack(Stack):
             master_lambda=hyperdrive_master_creation_lambda
         )    
 
-        # TripsApiExtended(self, "TripsApiExtended",
-        #     rest_api=hyperdrive_uat_api,
-        #     api_v1_resource=api_v1_resource,
-        #     request_validator=api_request_validator,
-        #     master_lambda=hyperdrive_master_creation_uat_lambda
-        # )            
+        TripsApiExtended(self, "TripsApiExtended",
+            rest_api=hyperdrive_uat_api,
+            api_v1_resource=api_v1_resource,
+            request_validator=api_request_validator,
+            master_lambda=hyperdrive_master_creation_uat_lambda
+        )            
 
         CfnOutput(self, "ApiGatewayEndpoint", description="API Gateway Endpoint for Hyperdrive PROD Lambda", value=hyperdrive_prod_api.url)
         
