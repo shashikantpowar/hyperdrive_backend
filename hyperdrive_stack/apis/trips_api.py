@@ -251,40 +251,40 @@ class TripsApi(Construct):
             method_responses=method_response
         )
 
-        # check_geo_fencing_resource = trips_resource.add_resource("checkGeoFencing")
-        # check_geo_fencing_resource.add_method(
-        #     "GET",
-        #     trips_lambda_integration,
-        #     request_validator=request_validator,
-        #     request_parameters={
-        #         "method.request.querystring.locCode": True,
-        #         "method.request.querystring.userLatitude": True,
-        #         "method.request.querystring.userLongitude": True
-        #     },
-        #     method_responses=method_response
-        # )
+        check_geo_fencing_resource = trips_resource.add_resource("checkGeoFencing")
+        check_geo_fencing_resource.add_method(
+            "GET",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            request_parameters={
+                "method.request.querystring.locCode": True,
+                "method.request.querystring.userLatitude": True,
+                "method.request.querystring.userLongitude": True
+            },
+            method_responses=method_response
+        )
 
-        # end_trip_resource = trips_resource.add_resource("endTrip")
-        # end_trip_model = models["end_trip"]
-        # end_trip_resource.add_method(
-        #     "POST",
-        #     trips_lambda_integration,
-        #     request_validator=request_validator,
-        #     request_models={"application/json": end_trip_model},
-        #     method_responses=method_response
-        # )
+        end_trip_resource = trips_resource.add_resource("endTrip")
+        end_trip_model = models["end_trip"]
+        end_trip_resource.add_method(
+            "POST",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            request_models={"application/json": end_trip_model},
+            method_responses=method_response
+        )
         
-        # is_doc_gen_required_resource = trips_resource.add_resource("isDocGenRequired")
-        # is_doc_gen_required_resource.add_method(
-        #     "GET",
-        #     trips_lambda_integration,
-        #     request_validator=request_validator,
-        #     request_parameters={
-        #         "method.request.querystring.tripId": True,
-        #         "method.request.querystring.locCode": True
-        #     },
-        #     method_responses=method_response
-        # )
+        is_doc_gen_required_resource = trips_resource.add_resource("isDocGenRequired")
+        is_doc_gen_required_resource.add_method(
+            "GET",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            request_parameters={
+                "method.request.querystring.tripId": True,
+                "method.request.querystring.locCode": True
+            },
+            method_responses=method_response
+        )
 
         # fms_vendor_resource = trips_resource.add_resource("fmsVendorList")
         # fms_vendor_resource.add_method(
