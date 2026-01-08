@@ -1,4 +1,6 @@
 import json
+import boto3
+from botocore.config import Config
 from datetime import datetime
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
@@ -55,6 +57,32 @@ class ApprovalService:
     def __init__(self, conn, owner_user_id: int):
         self.c = conn
         self.owner_user_id = owner_user_id
+        self.s3 = boto3.client("s3", region_name="ap-south-1", config=Config(signature_version="s3v4"))
+
+    def _get_presigned_url(self, key: str) -> str | None:
+        if not key:
+            return None
+        try:
+            return self.s3.generate_presigned_url(
+                "get_object",
+                Params={"Bucket": secrets.HYPERDRIVE_BUCKET, "Key": key},
+                ExpiresIn=3600,
+            )
+        except Exception as e:
+            print(f"Error generating presigned URL for {key}: {e}")
+            return None
+
+    def _process_images(self, data: Dict[str, Any]):
+        """Convert S3 keys in 'image' field to presigned URLs."""
+        if "image" in data:
+            val = data["image"]
+            if isinstance(val, str) and val.strip():
+                data["image"] = self._get_presigned_url(val)
+            elif isinstance(val, list):
+                data["image"] = [
+                    (self._get_presigned_url(item) if (isinstance(item, str) and item.strip()) else item)
+                    for item in val
+                ]
 
     def _notify(
         self,
@@ -1764,6 +1792,11 @@ class ApprovalService:
 
             record["original"] = self._prune_nones(original)
             record["updated"] = self._prune_nones(updated)
+
+            if et == "trip":
+                self._process_images(record["original"])
+                self._process_images(record["updated"])
+
             record = self._prune_nones(record)
             approvals.append(record)
 
