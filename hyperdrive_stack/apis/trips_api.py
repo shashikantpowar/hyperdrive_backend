@@ -205,51 +205,51 @@ class TripsApi(Construct):
             method_responses=method_response
         )
         
-        # bulk_doc_gen_resource = doc_generation_resource.add_resource("bulk")
-        # doc_gen_model = models["doc_gen_model"]
-        # bulk_doc_gen_resource.add_method(
-        #     "POST",
-        #     trips_lambda_integration,
-        #     request_validator=request_validator,
-        #     request_models={"application/json": doc_gen_model},
-        #     method_responses=method_response
-        # )
+        bulk_doc_gen_resource = doc_generation_resource.add_resource("bulk")
+        doc_gen_model = models["doc_gen_model"]
+        bulk_doc_gen_resource.add_method(
+            "POST",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            request_models={"application/json": doc_gen_model},
+            method_responses=method_response
+        )
 
-        # wms_trips_resource = trips_resource.add_resource("wms_trips")
-        # wms_trips_resource.add_method(
-        #     "GET",
-        #     trips_lambda_integration,
-        #     request_validator=request_validator,
-        #     api_key_required=True,
-        #     request_parameters={
-        #         "method.request.querystring.loc": False
-        #     },
-        #     method_responses=method_response
-        # )
+        wms_trips_resource = trips_resource.add_resource("wms_trips")
+        wms_trips_resource.add_method(
+            "GET",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            api_key_required=True,
+            request_parameters={
+                "method.request.querystring.loc": False
+            },
+            method_responses=method_response
+        )
 
-        # wms_trips_check_resource = trips_resource.add_resource("wms_trip_validate")
-        # wms_trips_check_resource.add_method(
-        #     "GET",
-        #     trips_lambda_integration,
-        #     request_validator=request_validator,
-        #     api_key_required=True,
-        #     request_parameters={
-        #         "method.request.querystring.tripId": False
-        #     },
-        #     method_responses=method_response
-        # )
+        wms_trips_check_resource = trips_resource.add_resource("wms_trip_validate")
+        wms_trips_check_resource.add_method(
+            "GET",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            api_key_required=True,
+            request_parameters={
+                "method.request.querystring.tripId": False
+            },
+            method_responses=method_response
+        )
 
-        # check_loc_shipment_resource = trips_resource.add_resource("checkLocShipment")
-        # check_loc_shipment_resource.add_method(
-        #     "GET",
-        #     trips_lambda_integration,
-        #     request_validator=request_validator,
-        #     request_parameters={
-        #         "method.request.querystring.locCode": True,
-        #         "method.request.querystring.tripId": True
-        #     },
-        #     method_responses=method_response
-        # )
+        check_loc_shipment_resource = trips_resource.add_resource("checkLocShipment")
+        check_loc_shipment_resource.add_method(
+            "GET",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            request_parameters={
+                "method.request.querystring.locCode": True,
+                "method.request.querystring.tripId": True
+            },
+            method_responses=method_response
+        )
 
         # check_geo_fencing_resource = trips_resource.add_resource("checkGeoFencing")
         # check_geo_fencing_resource.add_method(
