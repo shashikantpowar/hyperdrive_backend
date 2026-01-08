@@ -111,15 +111,14 @@ class HyperdriveProdStack(Stack):
                 "JWT_SECRET_KEY": "hyperdrive",
                 "S3_BUCKET": "more-hyperdrive",
                 "S3_FOLDER": "hyperdrive",
-                "APP_NAME": "hyperdrive_trips_uat",
-                "WMS_SCHEMA": "wmsplus_dev",
+                "APP_NAME": "hyperdrive_trips_prod",
                 "MORE_SSO_AUDIENCE": "fleet",
                 "ENV": "PROD",
                 "SUPERTAX_LAMBDA": "supertax_prod",
                 "TRAN_SCHEMA": "tran",
                 "WMS_SCHEMA": "wms",
                 "SSP_SCHEMA": "ssp_prod",
-                "SUPERTAX_URL": "https://prod.internal.api.more.in/ssp/ssp_supertax_uat",
+                "SUPERTAX_URL": "https://prod.internal.api.more.in/ssp/ssp_supertax_prod",
                 "SUPERTAX_CALL_ENV": "fleet_prod"
             }
         )
