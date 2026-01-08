@@ -219,12 +219,12 @@ class HyperdriveProdStack(Stack):
             trips_lambda=hyperdrive_trips_lambda
         )
 
-        AdhocTripsApi(self, "AdhocTripsApi",
-            rest_api=hyperdrive_prod_api,
-            api_v1_resource=api_v1_resource,
-            request_validator=api_request_validator,
-            trips_lambda=hyperdrive_trips_lambda
-        )
+        # AdhocTripsApi(self, "AdhocTripsApi",
+        #     rest_api=hyperdrive_prod_api,
+        #     api_v1_resource=api_v1_resource,
+        #     request_validator=api_request_validator,
+        #     trips_lambda=hyperdrive_trips_lambda
+        # )
 
         S3MappingApi(self, "S3MappingApi",
             rest_api=hyperdrive_prod_api,
