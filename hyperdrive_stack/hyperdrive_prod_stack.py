@@ -118,7 +118,7 @@ class HyperdriveProdStack(Stack):
                 "TRAN_SCHEMA": "tran",
                 "WMS_SCHEMA": "wms",
                 "SSP_SCHEMA": "ssp_prod",
-                "SUPERTAX_URL": "https://prod.internal.api.more.in/ssp/ssp_supertax_prod",
+                "SUPERTAX_URL": "https://internal.api.more.in/ssp/ssp_supertax_prod",
                 "SUPERTAX_CALL_ENV": "fleet_prod"
             }
         )
