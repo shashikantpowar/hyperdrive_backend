@@ -204,13 +204,13 @@ class HyperdriveProdStack(Stack):
             master_lambda=hyperdrive_master_creation_lambda
         )
 
-        # TripsApi(self, "TripsApi",
-        #     rest_api=hyperdrive_prod_api,
-        #     api_v1_resource=api_v1_resource,
-        #     request_validator=api_request_validator,
-        #     trips_lambda=hyperdrive_trips_lambda,
-        #     required_api_key=wms_api_key
-        # )
+        TripsApi(self, "TripsApi",
+            rest_api=hyperdrive_prod_api,
+            api_v1_resource=api_v1_resource,
+            request_validator=api_request_validator,
+            trips_lambda=hyperdrive_trips_lambda,
+            required_api_key=wms_api_key
+        )
 
         LocationsApi(self, "LocationsApi",
             rest_api=hyperdrive_prod_api,
