@@ -35,7 +35,7 @@ import webhook_handler
 
 init_sso_config(
  public_key_uri=MORE_SSO_PUBLIC_KEY_URI,
- audience="fleet"
+ audience=MORE_SSO_AUDIENCE
 )
 
 
