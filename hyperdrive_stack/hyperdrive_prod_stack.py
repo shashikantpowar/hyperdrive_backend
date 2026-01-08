@@ -63,7 +63,7 @@ class HyperdriveProdStack(Stack):
                 "HYPERDRIVE_BUCKET": "more-hyperdrive",
                 "SSO_AUDIENCE": "fleet",
                 "HYPERDRIVE_FOLDER": "hyperdrive_prod",
-                "BASE_URL": "https://fleet.more.in/"
+                "BASE_URL": "https://fleet.more.in/",
                 "DOCUVERSE_API_URL" : "https://internal.api.more.in/doc/"
             }
         )
