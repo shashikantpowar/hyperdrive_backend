@@ -10,7 +10,7 @@ from aws_cdk import (
     CfnOutput
 )
 
-from .apis import MasterCreationApi, TripsApi, LocationsApi, S3MappingApi, ApprovalApi, GeneralApplicationApi
+from .apis import MasterCreationApi, TripsApi, LocationsApi, S3MappingApi, ApprovalApi, GeneralApplicationApi, TripsApiExtended
 from .models import master_creation_api_models, trips_api_models, locations_api_models, s3_mapping_models, ad_hoc_trips_api_models
 from constructs import Construct
 
@@ -204,13 +204,13 @@ class HyperdriveProdStack(Stack):
             master_lambda=hyperdrive_master_creation_lambda
         )
 
-        TripsApi(self, "TripsApi",
-            rest_api=hyperdrive_prod_api,
-            api_v1_resource=api_v1_resource,
-            request_validator=api_request_validator,
-            trips_lambda=hyperdrive_trips_lambda,
-            required_api_key=wms_api_key
-        )
+        # TripsApi(self, "TripsApi",
+        #     rest_api=hyperdrive_prod_api,
+        #     api_v1_resource=api_v1_resource,
+        #     request_validator=api_request_validator,
+        #     trips_lambda=hyperdrive_trips_lambda,
+        #     required_api_key=wms_api_key
+        # )
 
         LocationsApi(self, "LocationsApi",
             rest_api=hyperdrive_prod_api,
@@ -245,7 +245,14 @@ class HyperdriveProdStack(Stack):
             api_v1_resource=api_v1_resource,
             request_validator=api_request_validator,
             master_lambda=hyperdrive_master_creation_lambda
-        )        
+        )    
+
+        # TripsApiExtended(self, "TripsApiExtended",
+        #     rest_api=hyperdrive_uat_api,
+        #     api_v1_resource=api_v1_resource,
+        #     request_validator=api_request_validator,
+        #     master_lambda=hyperdrive_master_creation_uat_lambda
+        # )            
 
         CfnOutput(self, "ApiGatewayEndpoint", description="API Gateway Endpoint for Hyperdrive PROD Lambda", value=hyperdrive_prod_api.url)
         

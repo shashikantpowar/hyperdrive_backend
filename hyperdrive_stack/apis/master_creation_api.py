@@ -328,54 +328,54 @@ class GeneralApplicationApi(Construct):
             method_responses=method_response
         )
 
-        upload_documents = version.add_resource("uploadDocuments")
-        upload_documents.add_method(
-            "POST",
-            master_lambda_integration,
-            request_validator=request_validator,
-            request_models={"application/json": models["upload_documents_model"]},
-            method_responses=method_response
-        )
+        # upload_documents = version.add_resource("uploadDocuments")
+        # upload_documents.add_method(
+        #     "POST",
+        #     master_lambda_integration,
+        #     request_validator=request_validator,
+        #     request_models={"application/json": models["upload_documents_model"]},
+        #     method_responses=method_response
+        # )
 
-        register_device_token = version.add_resource("registerDeviceToken")
-        register_device_token.add_method(
-            "POST",
-            master_lambda_integration,
-            request_validator=request_validator,
-            request_models={"application/json": models["register_device_token_model"]},
-            method_responses=method_response,
-            request_parameters={
-                "method.request.querystring.page": False,
-                "method.request.querystring.pageSize": False,
-                "method.request.querystring.unreadOnly": False,
-            }
-        )
+        # register_device_token = version.add_resource("registerDeviceToken")
+        # register_device_token.add_method(
+        #     "POST",
+        #     master_lambda_integration,
+        #     request_validator=request_validator,
+        #     request_models={"application/json": models["register_device_token_model"]},
+        #     method_responses=method_response,
+        #     request_parameters={
+        #         "method.request.querystring.page": False,
+        #         "method.request.querystring.pageSize": False,
+        #         "method.request.querystring.unreadOnly": False,
+        #     }
+        # )
 
-        notifcations = version.add_resource("listNotifications")
-        notifcations.add_method(
-            "GET",
-            master_lambda_integration,
-            request_validator=request_validator,
-            method_responses=method_response
-        )
+        # notifcations = version.add_resource("listNotifications")
+        # notifcations.add_method(
+        #     "GET",
+        #     master_lambda_integration,
+        #     request_validator=request_validator,
+        #     method_responses=method_response
+        # )
 
-        mark_notification_read = version.add_resource("markNotificationRead")
-        mark_notification_read.add_method(
-            "POST",
-            master_lambda_integration,
-            request_validator=request_validator,
-            request_models={"application/json": models["mark_notification_read_model"]},
-            method_responses=method_response
-        )
+        # mark_notification_read = version.add_resource("markNotificationRead")
+        # mark_notification_read.add_method(
+        #     "POST",
+        #     master_lambda_integration,
+        #     request_validator=request_validator,
+        #     request_models={"application/json": models["mark_notification_read_model"]},
+        #     method_responses=method_response
+        # )
 
-        create_padlock_master = version.add_resource("createPadlock")
-        create_padlock_master.add_method(
-            "POST",
-            master_lambda_integration,
-            request_validator=request_validator,
-            request_models={"application/json": models["create_padlock_master_model"]},
-            method_responses=method_response
-        )        
+        # create_padlock_master = version.add_resource("createPadlock")
+        # create_padlock_master.add_method(
+        #     "POST",
+        #     master_lambda_integration,
+        #     request_validator=request_validator,
+        #     request_models={"application/json": models["create_padlock_master_model"]},
+        #     method_responses=method_response
+        # )        
 
 
 class TripsApiExtended(Construct):
