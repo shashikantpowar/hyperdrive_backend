@@ -170,40 +170,40 @@ class TripsApi(Construct):
             method_responses=method_response
         )
 
-        # update_trip_track_resource = trips_resource.add_resource("updateTripTrack")
-        # update_trip_track_model = models["update_trip_track"]
-        # update_trip_track_resource.add_method(
-        #     "POST",
-        #     trips_lambda_integration,
-        #     request_validator=request_validator,
-        #     request_models={"application/json": update_trip_track_model},
-        #     method_responses=method_response
-        # )
+        update_trip_track_resource = trips_resource.add_resource("updateTripTrack")
+        update_trip_track_model = models["update_trip_track"]
+        update_trip_track_resource.add_method(
+            "POST",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            request_models={"application/json": update_trip_track_model},
+            method_responses=method_response
+        )
 
-        # update_trip_status_resource = trips_resource.add_resource("updateTripStatus")
-        # update_trip_status_model = models["update_trip_status"]
-        # update_trip_status_resource.add_method(
-        #     "POST",
-        #     trips_lambda_integration,
-        #     request_validator=request_validator,
-        #     request_models={"application/json": update_trip_status_model},
-        #     method_responses=method_response
-        # )
+        update_trip_status_resource = trips_resource.add_resource("updateTripStatus")
+        update_trip_status_model = models["update_trip_status"]
+        update_trip_status_resource.add_method(
+            "POST",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            request_models={"application/json": update_trip_status_model},
+            method_responses=method_response
+        )
 
-        # doc_generation_resource = trips_resource.add_resource("docGeneration")
-        # doc_generation_resource.add_method(
-        #     "GET",
-        #     trips_lambda_integration,
-        #     request_validator=request_validator,
-        #     request_parameters={
-        #         "method.request.querystring.bolNo": False,
-        #         "method.request.querystring.docType": True,
-        #         "method.request.querystring.mode": True,
-        #         "method.request.querystring.loc": True,
-        #         "method.request.querystring.tripId": True
-        #     },
-        #     method_responses=method_response
-        # )
+        doc_generation_resource = trips_resource.add_resource("docGeneration")
+        doc_generation_resource.add_method(
+            "GET",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            request_parameters={
+                "method.request.querystring.bolNo": False,
+                "method.request.querystring.docType": True,
+                "method.request.querystring.mode": True,
+                "method.request.querystring.loc": True,
+                "method.request.querystring.tripId": True
+            },
+            method_responses=method_response
+        )
         
         # bulk_doc_gen_resource = doc_generation_resource.add_resource("bulk")
         # doc_gen_model = models["doc_gen_model"]
