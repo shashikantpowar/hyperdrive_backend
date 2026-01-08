@@ -248,7 +248,7 @@ class HyperdriveProdStack(Stack):
         )    
 
         TripsApiExtended(self, "TripsApiExtended",
-            rest_api=hyperdrive_uat_api,
+            rest_api=hyperdrive_prod_api,
             api_v1_resource=api_v1_resource,
             request_validator=api_request_validator,
             master_lambda=hyperdrive_master_creation_uat_lambda
