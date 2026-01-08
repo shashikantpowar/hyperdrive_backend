@@ -27,8 +27,10 @@
     "lambda_role_arn": "arn:aws:iam::174241535978:role/HYPERDRIVE_DEV",
     "lambda_role_arn_prod": "arn:aws:iam::174241535978:role/HYPERDRIVE_PROD",
     "ddr_layer_arn": "arn:aws:lambda:ap-south-1:174241535978:layer:3-11_DDR_LAYER:9",
-    "hyperdrive_layer_arn": "arn:aws:lambda:ap-south-1:174241535978:layer:3-11_HYPERDRIVE_LAYER:4",
+    "hyperdrive_layer_arn": "arn:aws:lambda:ap-south-1:174241535978:layer:3-11_HYPERDRIVE_LAYER:5",
     "more_sso_layer_arn": "arn:aws:lambda:ap-south-1:174241535978:layer:3-11_MoreSSO_LAYER:1",
-    "aws_lambda_powertools_layer_arn": "arn:aws:lambda:ap-south-1:017000801446:layer:AWSLambdaPowertoolsPythonV2-Arm64:78"
+    "aws_lambda_powertools_layer_arn": "arn:aws:lambda:ap-south-1:017000801446:layer:AWSLambdaPowertoolsPythonV2-Arm64:78",
+    "efs_id": "fs-62bcabb3",
+    "efs_ap_id": "fsap-05d6563a2fcf6a597"
   }
 }

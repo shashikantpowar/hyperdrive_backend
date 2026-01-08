@@ -3,6 +3,8 @@ from datetime import datetime
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from typing import Any, Dict, Optional, List
+import concurrent.futures
+
 
 from app_config.secrets import secrets
 from utils.helper import camel_to_snake_case, snake_to_camel_case
@@ -10,7 +12,9 @@ from typing import Any, Dict, Optional, List
 from sqlalchemy.sql import text
 from datetime import date, datetime
 from decimal import Decimal
-
+from modules.notifications.service import NotificationService
+from modules.notifications.service import ChatDispatcher
+from modules.notifications.firebase_service import FirebaseService
 
 def _json_default(o):
     if isinstance(o, (datetime, date)):
@@ -52,6 +56,74 @@ class ApprovalService:
         self.c = conn
         self.owner_user_id = owner_user_id
 
+    def _notify(
+        self,
+        *,
+        target_user_id: int,
+        actor_user_id: int | None,
+        entity_type: str,
+        entity_id: int,
+        action_type: str,
+        title: str,
+        message: str,
+        redirect_url: str | None,
+        send_chat: bool = True,
+    ):
+        notif_svc = NotificationService(self.c, actor_user_id or self.owner_user_id)
+
+        notification_id = notif_svc.create(
+            target_user_id=target_user_id,
+            actor_user_id=actor_user_id,
+            entity_type=entity_type,
+            entity_id=entity_id,
+            action_type=action_type,
+            title=title,
+            message=message,
+            redirect_url=redirect_url,
+            send_chat=send_chat,
+        )
+        print("🐍 File: approval/service.py | Line: 82 | _notify ~ target_user_id",target_user_id)
+
+        if send_chat:
+            dispatcher = ChatDispatcher(secrets.APP_SERVICE_ACCOUNT)
+            print("🐍 File: approval/service.py | Line: 86 | _notify ~ dispatcher",dispatcher)
+
+            row = self.c.execute(
+                text(f"""
+                    SELECT company_email_id
+                    FROM hrms.jedi_master
+                    WHERE employee_id = :uid
+                """),
+                {"uid": str(target_user_id)}
+            ).mappings().first()
+
+            if row and row.get("company_email_id"):
+                dispatcher.send(
+                    self.c,
+                    notification_id=notification_id,
+                    email=row["company_email_id"],
+                    message=message,
+                )
+
+        # Firebase Notification
+        try:
+            fcm_service = FirebaseService()
+            fcm_service.send_multicast(
+                self.c,
+                user_ids=[target_user_id],
+                title=title,
+                body=message,
+                data={
+                    "redirect_url": redirect_url or "",
+                    "entity_type": str(entity_type),
+                    "entity_id": str(entity_id),
+                    "action_type": str(action_type)
+                }
+            )
+        except Exception as e:
+            print(f"⚠️ Failed to send Firebase notification: {e}")
+
+
     def _prune_nones(self, obj):
         if isinstance(obj, dict):
             return {k: self._prune_nones(v) for k, v in obj.items() if not (v is None and k not in ("remarks", "docuverse_link"))}
@@ -74,7 +146,6 @@ class ApprovalService:
             return block
         print("🐍 File: approval/service.py | Line: 65 | _enrich_route_geo_and_frequency ~ block",block)
 
-        # Normalize frequency if stringified JSON
         freq = block.get("frequency")
         print("🐍 File: approval/service.py | Line: 70 | _enrich_route_geo_and_frequency ~ freq",freq)
         if isinstance(freq, str):
@@ -83,16 +154,13 @@ class ApprovalService:
             except Exception:
                 pass
 
-        # --- Collect all loc IDs (from stops + sink/source)
         loc_ids = set()
         stops = block.get("stops") or []
         print("🐍 File: approval/service.py | Line: 80 | _enrich_route_geo_and_frequency ~ stops",stops)
         for s in stops:
             if s.get("loc"):
                 loc_ids.add(str(s["loc"]))
-        print("🐍 File: approval/service.py | Line: 83 | _enrich_route_geo_and_frequency ~ loc_ids",loc_ids)
 
-        # handle both snake and camel keys
         for key in ("sink_dest", "sinkDest", "source_loc", "sourceLoc"):
             print("🐍 File: approval/service.py | Line: 87 | _enrich_route_geo_and_frequency ~ key",key)
             val = block.get(key)
@@ -102,7 +170,6 @@ class ApprovalService:
         if not loc_ids:
             return block
 
-        # --- Query locations
         placeholders = ", ".join([f":loc_{i}" for i, _ in enumerate(loc_ids)])
         params = {f"loc_{i}": str(int(float(loc))) for i, loc in enumerate(loc_ids)}
 
@@ -123,7 +190,6 @@ class ApprovalService:
         }
         print("🐍 File: approval/service.py | Line: 114 | _enrich_route_geo_and_frequency ~ loc_map",loc_map)
 
-        # --- Update stops with lat/lng
         enriched_stops = []
         for s in stops:
             loc = str(int(float(s.get("loc"))))
@@ -138,7 +204,6 @@ class ApprovalService:
 
         block["stops"] = enriched_stops
 
-        # --- Enrich sink/source loc-level coordinates
         def apply_loc_latlng(key_base):
             """Handles both snake and camel versions."""
             val = block.get(key_base) or block.get(camel_to_snake_case(key_base))
@@ -153,6 +218,7 @@ class ApprovalService:
         apply_loc_latlng("source_loc")
 
         return block
+
     def _fetch_loc_names(self, loc_ids: List[int]) -> Dict[int, str]:
         """Batch fetch loc_name for given loc IDs."""
         if not loc_ids:
@@ -204,21 +270,31 @@ class ApprovalService:
         loc_ids = [s.get("loc") for s in stops if isinstance(s, dict) and s.get("loc") is not None]
         name_map = self._fetch_loc_names([int(x) for x in loc_ids])
         return [self._normalize_stop(s, name_map) for s in stops if isinstance(s, dict)]
-
-    # def _compute_diff(old_dict: dict, new_dict: dict) -> dict:
-    #     """
-    #     Computes {field: {"old": ..., "new": ...}} only for changed keys.
-    #     Comparison is shallow (field by field) — extend if you need nested diffs.
-    #     """
-    #     diff = {}
-    #     keys = set(old_dict.keys()) | set(new_dict.keys())
-    #     for k in keys:
-    #         old = old_dict.get(k)
-    #         new = new_dict.get(k)
-    #         if old != new:
-    #             diff[k] = {"old": old, "new": new}
-    #     return diff
     
+    def fetch_name(self, entity, entity_id):
+
+        provider_table_map = {
+            "contract": {"table": "contract_mast",  "col":"contract_name", "id":"contract_id" },
+            "fleet": {"table": "fleet_mast", "col":"vehicle_num","id":"fleet_id" },
+            "rate": {"table": "rate_mast", "col":"name","id":"rate_id" },
+            "route": {"table": "route_mast", "col": "route_name","id":"route_id" },
+            "trip": {"table": "trip", "col": "trip_reference","id":"trip_id" },
+        }
+
+        provider_info = provider_table_map[entity]
+        table_name = provider_info["table"]
+        name_col = provider_info["col"]
+        id_col = provider_info["id"]
+
+        q = text(f"""
+            SELECT {name_col}
+            FROM {secrets.SCHEMA}.{table_name}
+            WHERE {id_col} = :eid
+        """)
+        res = self.c.execute(q, {"eid": entity_id}).mappings().first()
+        print("🐍 File: approval/service.py | Line: 274 | fetch_name ~ res",res)
+        return res.get(name_col)
+
     def raise_approval(
         self,
         entity_type: str,
@@ -231,11 +307,10 @@ class ApprovalService:
         et  = (entity_type or "").strip().lower()
         act = (action_type or "").strip().lower()
 
-        # Normalize incoming payload/diff to be JSON-safe
         payload_json = _normalize_for_json(payload_json or {})
+        print("🐍 File: approval/service.py | Line: 266 | raise_approval ~ payload_json",payload_json)
         diff_json    = _normalize_for_json(diff_json or {})
 
-        # 0) See if a pending approval already exists for the SAME trio
         existing_pending_q = text(f"""
             SELECT id, approval_group_id, payload_json, current_data_json
             FROM {secrets.SCHEMA}.approval_queue
@@ -249,18 +324,14 @@ class ApprovalService:
         existing = self.c.execute(existing_pending_q, {"et": et, "eid": entity_id, "act": act}).mappings().first()
 
         if existing:
-            # A) UPDATE the same approval row: merge payloads, recompute diff vs ORIGINAL snapshot
             approval_id   = existing["id"]
             group_id      = existing["approval_group_id"]
             prev_payload  = existing["payload_json"] or {}
             base_snapshot = existing["current_data_json"] or {}
 
-            # Merge (new overrides old)
             merged_payload = dict(prev_payload)
             merged_payload.update(payload_json)
 
-            # Recompute diff vs the original snapshot that was captured first time
-            # For CREATE, base snapshot would be {} (that's OK)
             recomputed_diff = self._compute_diff(base_snapshot, merged_payload)
 
             upd = text(f"""
@@ -269,7 +340,7 @@ class ApprovalService:
                        diff_json        = :diff,
                        approver_id      = :approver,
                        requester_id     = :requester,
-                       updated_at       = NOW()
+                       updated_at       = timezone('Asia/Kolkata', NOW())
                  WHERE id = :id
                 RETURNING approval_group_id
             """)
@@ -287,8 +358,6 @@ class ApprovalService:
             print(f"🔁 Merged into existing approval #{approval_id} (group {group_id}) for {et} {entity_id}.")
             return group_id or 1
 
-        # B) No existing pending: INSERT a fresh approval
-        #    For UPDATE, capture the current DB snapshot now and keep it frozen for future merges.
         if act == "create":
             current_data_json = {}
         else:
@@ -328,7 +397,7 @@ class ApprovalService:
                 :et, :eid, :act,
                 :payload, :current_data, :diff,
                 :approver, :requester, 'pending',
-                :gid, NOW(), NOW()
+                :gid, timezone('Asia/Kolkata', NOW()), timezone('Asia/Kolkata', NOW())
             )
             RETURNING id
         """)
@@ -346,6 +415,128 @@ class ApprovalService:
         })
         self.c.commit()
         print(f"✅ Raised new approval for {et} {entity_id}, group {group_id}")
+        name = self.fetch_name(et, entity_id)
+        if et.title() in ('Contract','Rate'):
+            if secrets.ENV != "PROD":
+                approver_id_lst = [381260,433129,421523]
+            else:
+                approver_id_lst = [400983,381260,433129,421523]
+        if et.title() in ('Fleet','Route','Trip','Ended-Trips'):
+            if secrets.ENV != "PROD":
+                approver_id_lst = [381260,433129,421523]
+            else:
+                approver_id_lst = [401868,381260,433129,421523]
+        if approver_id_lst:
+            # name = self.fetch_name(et, entity_id)
+            print("🐍 File: approval/service.py | Line: 372 | raise_approval ~ approver_id",approver_id_lst)
+            title = f"{et.title()} Approval Requested"
+            message = f"{et.title()} {name} requires your approval"
+            et_map = {"contract": "contracts","fleet": "vehicles","rate": "rates","route": "routes","trip": "adhoc","ended-trips": "ended-trips"}
+            redirect_url = f"{secrets.BASE_URL}approvals/{et_map.get(et)}"
+            final_message  =f"{message}\n" + f"Link: {redirect_url}"
+            print("🐍 File: approval/service.py | Line: 375 | raise_approval ~ message",message)
+
+            
+            print("🐍 File: approval/service.py | Line: 377 | raise_approval ~ redirect_url",redirect_url)
+            # --- PARALLEL NOTIFICATION LOGIC ---
+            
+            notif_svc = NotificationService(self.c, self.owner_user_id)
+            dispatcher = ChatDispatcher(secrets.APP_SERVICE_ACCOUNT)
+            fcm_service = FirebaseService()
+
+            jobs = []
+            for approver in approver_id_lst:
+                nid = notif_svc.create(
+                    target_user_id=approver,
+                    actor_user_id=self.owner_user_id,
+                    entity_type=et,
+                    entity_id=entity_id,
+                    action_type="raised",
+                    title=title,
+                    message=final_message,
+                    redirect_url=redirect_url,
+                    send_chat=True,
+                    db_message=message,
+                )
+                
+                # B. Fetch Email
+                email = None
+                row = self.c.execute(
+                    text("SELECT company_email_id FROM hrms.jedi_master WHERE employee_id = :uid"),
+                    {"uid": str(approver)}
+                ).mappings().first()
+                if row and row.get("company_email_id"):
+                    email = row["company_email_id"]
+                
+                # C. Fetch Tokens
+                tokens = fcm_service.get_tokens(self.c, [approver])
+
+                jobs.append({
+                    "nid": nid,
+                    "email": email,
+                    "tokens": tokens,
+                    "approver": approver
+                })
+
+            def _safe_send_chat(email_addr, msg_content):
+                local_dispatcher = ChatDispatcher(secrets.APP_SERVICE_ACCOUNT)
+                local_dispatcher.send_message_only(email_addr, msg_content)
+
+            chat_futures = {}
+            fcm_futures = {}
+
+            with concurrent.futures.ThreadPoolExecutor(max_workers=5) as executor:
+                for job in jobs:
+                    if job["email"]:
+                        f = executor.submit(_safe_send_chat, job["email"], final_message)
+                        chat_futures[f] = job
+
+                    # FCM Task
+                    if job["tokens"]:
+                        f = executor.submit(
+                            fcm_service.send_to_tokens, 
+                            job["tokens"], 
+                            title, 
+                            message, 
+                            {
+                                "redirect_url": redirect_url or "",
+                                "entity_type": str(et),
+                                "entity_id": str(entity_id),
+                                "action_type": "raised"
+                            }
+                        )
+                        fcm_futures[f] = job
+
+                # Wait for all (limit latency)
+                done, not_done = concurrent.futures.wait(
+                    list(chat_futures.keys()) + list(fcm_futures.keys()),
+                    timeout=8 
+                )
+
+            for f, job in chat_futures.items():
+                if f not in done:
+                    print(f"timeout: Chat to {job['email']} timed out.")
+                    continue
+
+                try:
+                    f.result() # Raises exception if failed
+                    dispatcher._mark_sent(self.c, job["nid"])
+                except Exception as e:
+                    print(f"Parallel Chat Error for {job['approver']}: {e}")
+                    dispatcher._mark_failed(self.c, job["nid"], str(e))
+
+            for f, job in fcm_futures.items():
+                if f not in done:
+                    print(f"timeout: FCM to {job['approver']} timed out.")
+                    continue
+
+                try:
+                    failed_tokens = f.result()
+                    if failed_tokens:
+                        fcm_service._prune_invalid_tokens(self.c, failed_tokens)
+                except Exception as e:
+                    print(f"Parallel FCM Error for {job['approver']}: {e}")
+
         return group_id
     
     def prune_none_changes(diff: dict) -> dict:
@@ -378,7 +569,7 @@ class ApprovalService:
         print("🐍 File: approval/service.py | Line: 346 | apply_diff ~ set_expr",set_expr)
         update_sql = text(f"""
             UPDATE {secrets.SCHEMA}.{table_name}
-            SET {set_expr}, updated_at = NOW()
+            SET {set_expr}, updated_at = timezone('Asia/Kolkata', NOW())
             WHERE {entity_type}_id = :eid
         """)
         params = {**{k: v["new"] for k, v in diff.items()}, "eid": approval_row["entity_id"]}
@@ -391,7 +582,6 @@ class ApprovalService:
         Only updates rates that fall outside the new contract range,
         and skips any rate already under approval.
         """
-        # Step 1: Parse as dates
         from datetime import date
         from dateutil.parser import parse
 
@@ -414,11 +604,9 @@ class ApprovalService:
         for r in rates:
             rid, rf, rt = r["rate_id"], r["rf"], r["rt"]
 
-            # Skip if rate already within range
             if rf >= new_from_dt and rt <= new_to_dt:
                 continue
 
-            # Step 3: Skip if a pending approval already exists for this rate
             pending_q = text(f"""
                 SELECT 1 FROM {secrets.SCHEMA}.approval_queue
                 WHERE entity_type = 'rate'
@@ -431,7 +619,6 @@ class ApprovalService:
                 print(f"⏩ Skipping rate {rid} (pending approval exists)")
                 continue
 
-            # Step 4: Clamp new dates within contract range
             adj_from = max(rf, new_from_dt)
             adj_to = min(rt, new_to_dt)
 
@@ -439,21 +626,173 @@ class ApprovalService:
                 UPDATE {secrets.SCHEMA}.rate_mast
                 SET effective_from = :ef,
                     effective_to   = :et,
-                    updated_at = NOW()
+                    updated_at = timezone('Asia/Kolkata', NOW())
                 WHERE rate_id = :rid
             """)
             self.c.execute(upd, {"ef": adj_from, "et": adj_to, "rid": rid})
             print(f"🔄 Updated rate {rid} effective period → {adj_from} to {adj_to}")
 
         self.c.commit()    
+
+    def _apply_adhoc_trip_resolution(self, payload_json: Dict[str, Any]):
+        """
+        Applies YES/NO effect **only after approval**.
+        """
+
+        adhoc_trip_id = payload_json.get("tripId")
+        overlapping_ids = payload_json.get("overlappingTripIds") or []
+        action = (payload_json.get("decision") or "").upper()
+
+        if action not in ("YES", "NO"):
+            raise Exception("Invalid adhoc_action in approval payload")
+
+        adhoc_q = text(f"""
+            SELECT loc, sequence_order
+            FROM {secrets.SCHEMA}.trip_track
+            WHERE trip_id = :tid
+            ORDER BY sequence_order
+        """)
+        adhoc_stops = self.c.execute(adhoc_q, {"tid": adhoc_trip_id}).mappings().all()
+
+        if not adhoc_stops:
+            print("⚠️ No stops found for adhoc trip:", adhoc_trip_id)
+            return
+
+        adhoc_locs = [int(r["loc"]) for r in adhoc_stops]
+
+        if len(adhoc_locs) <= 2:
+            overlapping_loc_set = set(adhoc_locs)
+        else:
+            overlapping_loc_set = set(adhoc_locs[1:-1])
+
+        if not overlapping_loc_set:
+            print("⚠️ No overlapping stops for adhoc trip", adhoc_trip_id)
+            return
+
+        if action == "YES":
+            update_trip_adhoc_sql = text(f"""
+                UPDATE {secrets.SCHEMA}.trip
+                SET is_adhoc = TRUE
+                WHERE trip_id = ANY(:trip_ids)
+            """)
+            self.c.execute(update_trip_adhoc_sql, {"trip_ids": overlapping_ids})
+
+            update_track_sql = text(f"""
+                UPDATE {secrets.SCHEMA}.trip_track
+                SET is_active = False
+                WHERE trip_id = :trip_id
+                AND loc = ANY(:locs)
+            """)
+
+            for trip_id in overlapping_ids:
+                self.c.execute(update_track_sql, {
+                    "trip_id": trip_id,
+                    "locs": list(overlapping_loc_set)
+                })
+
+            print("✅ Marked overlapping stops as NON_OP for trips:", overlapping_ids)
+
+            fully_nonop_sql = text(f"""
+                SELECT trip_id
+                FROM {secrets.SCHEMA}.trip_track
+                WHERE trip_id = ANY(:trip_ids)
+                GROUP BY trip_id
+                HAVING BOOL_AND(is_active = FALSE)
+            """)
+
+            cancelled_trip_rows = self.c.execute(
+                fully_nonop_sql,
+                {"trip_ids": overlapping_ids}
+            ).mappings().all()
+
+            cancelled_trip_ids = [int(r["trip_id"]) for r in cancelled_trip_rows]
+
+            if not cancelled_trip_ids:
+                return
+
+            cancel_trip_sql = text(f"""
+                UPDATE {secrets.SCHEMA}.trip
+                SET trip_status = 'Cancelled',
+                    is_active = FALSE,
+                    updated_at = timezone('Asia/Kolkata', NOW())
+                WHERE trip_id = ANY(:trip_ids)
+            """)
+
+            self.c.execute(cancel_trip_sql, {"trip_ids": cancelled_trip_ids})
+
+            print("🚫 Cancelled trips:", cancelled_trip_ids)
+
+            reject_approval_sql = text(f"""
+                UPDATE {secrets.SCHEMA}.approval_queue
+                SET status = 'rejected',
+                    remarks = 'Auto-rejected: trip cancelled due to adhoc approval',
+                    updated_at = timezone('Asia/Kolkata', NOW())
+                WHERE entity_type = 'trip'
+                AND entity_id = ANY(:trip_ids)
+                AND status = 'pending'
+            """)
+
+            self.c.execute(reject_approval_sql, {"trip_ids": cancelled_trip_ids})
+            print("🧹 Auto-rejected pending approvals for trips:", cancelled_trip_ids)
+
+            active_trip_ids = list(set(overlapping_ids) - set(cancelled_trip_ids))
+            if active_trip_ids:
+                for tid in active_trip_ids:
+                    stops_q = text(f"""
+                        SELECT loc FROM {secrets.SCHEMA}.trip_track
+                        WHERE trip_id = :tid AND is_active = TRUE
+                        ORDER BY sequence_order
+                    """)
+                    stops = [int(r["loc"]) for r in self.c.execute(stops_q, {"tid": tid}).mappings().all()]
+                    
+                    if len(stops) < 2:
+                        continue
+
+                    total_km = 0
+                    total_min = 0
+                    for i in range(1, len(stops)):
+                        from_l, to_l = stops[i-1], stops[i]
+                        d_q = text(f"""
+                            SELECT distance_google, duration_google 
+                            FROM {secrets.SCHEMA}.distance_matrix 
+                            WHERE from_loc = :f AND to_loc = :t 
+                            LIMIT 1
+                        """)
+                        d_row = self.c.execute(d_q, {"f": from_l, "t": to_l}).mappings().first()
+                        if d_row:
+                            total_km += float(d_row["distance_google"] or 0)
+                            total_min += int(d_row["duration_min"] or 0)
+                    
+                    self.c.execute(text(f"""
+                        UPDATE {secrets.SCHEMA}.trip
+                        SET nonops_rev_km = :km, 
+                            nonops_rev_time = :tm,
+                            updated_at = timezone('Asia/Kolkata', NOW())
+                        WHERE trip_id = :tid
+                    """), {"km": total_km, "tm": total_min, "tid": tid})
+                print(f"📏 Recalculated metrics for trips: {active_trip_ids}")
+
+        else:
+            cancel_sql = text(f"""
+                UPDATE {secrets.SCHEMA}.trip
+                SET trip_status = 'NonOps', is_active = False
+                WHERE trip_id = ANY(:trip_ids)
+            """)
+
+            self.c.execute(cancel_sql, {"trip_ids": overlapping_ids})
+
+            print("❌ Cancelled overlapping trips:", overlapping_ids)
+        
         
     def process_single(self, approver_id: int, approval_id: int, status: str, remarks: str = None):
+
         q = text(f"""
             SELECT *
             FROM {secrets.SCHEMA}.approval_queue
             WHERE id = :id
         """)
         row = self.c.execute(q, {"id": approval_id}).mappings().first()
+
         if not row:
             return {"error": f"Approval ID {approval_id} not found."}, 404
 
@@ -461,34 +800,59 @@ class ApprovalService:
         if current_status != "pending":
             return {"error": f"Approval ID {approval_id} is already {current_status}."}, 400
 
+        entity_type = row["entity_type"]
+        action_type = (row["action_type"] or "").lower()
+        payload_json = row.get("payload_json") or {}
+
         if status.lower() == "approved":
             try:
+
+                is_adhoc_legacy = payload_json.get("type") == "adhoc_trip_resolution"
+                is_adhoc = payload_json.get("is_adhoc") is True
+                adhoc_action = (payload_json.get("decision") or "").upper()
+                is_new_adhoc = (
+                    entity_type == "trip"
+                    and action_type == "create"
+                    and isinstance(payload_json, dict)
+                    and payload_json.get("tripId") is not None
+                    and payload_json.get("overlappingTripIds") is not None
+                    and payload_json.get("decision") is not None
+                )
+
+                if is_new_adhoc and adhoc_action in ("YES", "NO"):
+                    self._apply_adhoc_trip_resolution(payload_json)
+
                 self.apply_diff(row)
-                # ✅ For CREATE approvals: mark master record as approved
-                if row["action_type"].lower() == "create":
-                    entity_type = row["entity_type"]
-                    entity_id = row["entity_id"]
+
+                if action_type == "create":
                     table_map = {
                         "contract": "contract_mast",
                         "rate": "rate_mast",
                         "route": "route_mast",
-                        "fleet": "fleet_mast"
+                        "fleet": "fleet_mast",
+                        "trip": "trip"
                     }
                     table_name = table_map.get(entity_type)
                     if table_name:
+                        approval_status_col = "adhoc_approval_status" if entity_type == "trip" else "approval_status"
                         upd_status = text(f"""
                             UPDATE {secrets.SCHEMA}.{table_name}
-                            SET approval_status = 'approved',
+                            SET {approval_status_col} = 'Approved',
                                 approver_id = :approver_id,
-                                updated_at = NOW()
+                                updated_at = timezone('Asia/Kolkata', NOW())
                             WHERE {entity_type}_id = :eid
                         """)
-                        self.c.execute(upd_status, {"eid": entity_id, "approver_id": approver_id})                
-                if row["entity_type"] == "contract":
+                        self.c.execute(
+                            upd_status,
+                            {"eid": row["entity_id"], "approver_id": approver_id}
+                        )
+
+                if entity_type == "contract":
                     diff = row["diff_json"] or {}
                     if any(k in diff for k in ("effective_from", "effective_to")):
                         new_from = (diff.get("effective_from") or {}).get("new")
                         new_to = (diff.get("effective_to") or {}).get("new")
+
                         if not (new_from and new_to):
                             current_contract = self._get_current_data("contract", row["entity_id"], enrich=False)
                             if not new_from:
@@ -496,33 +860,74 @@ class ApprovalService:
                             if not new_to:
                                 new_to = current_contract.get("effective_to")
 
-                        # Final validation
                         if new_from and new_to:
-                            self._sync_rate_effective_dates(row["entity_id"], new_from, new_to)                        
-                        # if new_from and new_to:
-                        #     print("1111")
-                        #     self._sync_rate_effective_dates(row["entity_id"], new_from, new_to)
+                            self._sync_rate_effective_dates(row["entity_id"], new_from, new_to)
 
                 upd = text(f"""
                     UPDATE {secrets.SCHEMA}.approval_queue
                     SET status = 'approved',
                         remarks = :remarks,
                         approver_id = :approver_id,
-                        updated_at = NOW()
+                        updated_at = timezone('Asia/Kolkata', NOW())
                     WHERE id = :id
                 """)
-                self.c.execute(upd, {"id": approval_id, "remarks": remarks, "approver_id": approver_id})
+                self.c.execute(
+                    upd,
+                    {"id": approval_id, "remarks": remarks, "approver_id": approver_id}
+                )
+
+                if entity_type == "trip" and action_type == "update":
+                    update_trip_sql = text(f"""
+                        UPDATE {secrets.SCHEMA}.trip t
+                        SET approver_id = :approver_id,
+                            manual_rev_km_approval = :a,
+                            manual_rev_km_approved_at = timezone('Asia/Kolkata', NOW()),
+                            tot_trip_cost = COALESCE(t.manual_rev_cost, 0) + COALESCE(rm.toll_cost, 0)
+                        FROM {secrets.SCHEMA}.route_mast rm
+                        WHERE t.trip_id = :eid AND t.route_id = rm.route_id
+                    """)
+                    self.c.execute(
+                        update_trip_sql,
+                        {
+                            "eid": row["entity_id"],
+                            "approver_id": approver_id,
+                            "a": "Approved"
+                        }
+                    )
+
                 self.c.commit()
+                entity_url = {
+                    "contract": "contract",
+                    "rate": "rate",
+                    "route": "route",
+                    "fleet": "fleet",
+                    "trip": "trips"
+                }
+                et_map = {"contract": "contracts","fleet": "vehicles","rate": "rates","route": "routes","trip": "adhoc","ended-trips": "ended-trips"}
+                redirect = f"{secrets.BASE_URL}{et_map.get(entity_type)}"
+
+                self._notify(
+                    target_user_id=row["requester_id"],
+                    actor_user_id=approver_id,
+                    entity_type=entity_type,
+                    entity_id=row["entity_id"],
+                    action_type="approved",
+                    title=f"{entity_type.title()} Approved",
+                    message=f"{entity_type.title()} {row['entity_id']} has been approved",
+                    redirect_url=redirect,
+                    send_chat=True,
+                )                
                 return {
                     "status": "approved",
                     "approvalId": approval_id,
                     "msg": f"Approval ID {approval_id} approved successfully.",
-                    "entityType": row["entity_type"],
+                    "entityType": entity_type,
                     "entityId": row["entity_id"]
                 }, 200
+
             except Exception as e:
                 self.c.rollback()
-                print(f"❌ Failed to apply diff for approval {approval_id}: {e}")
+                print(f"❌ Failed to apply approval {approval_id}: {e}")
                 return {"error": f"Error while applying approval: {str(e)}"}, 500
 
         elif status.lower() == "rejected":
@@ -550,16 +955,54 @@ class ApprovalService:
                 UPDATE {secrets.SCHEMA}.approval_queue
                 SET status = 'rejected',
                     remarks = :remarks,
-                    updated_at = NOW()
+                    updated_at = timezone('Asia/Kolkata', NOW()),
+                    approver_id = :approver_id
                 WHERE id = :id
             """)
-            self.c.execute(upd, {"id": approval_id, "remarks": remarks})
+            self.c.execute(
+                upd,
+                {"id": approval_id, "remarks": remarks, "approver_id": approver_id}
+            )
+
+            if entity_type == "trip" and action_type == "update":
+                update_trip_sql = text(f"""
+                    UPDATE {secrets.SCHEMA}.trip t
+                    SET approver_id = :approver_id,
+                        manual_rev_km_approval = :a,
+                        manual_rev_km_approved_at = timezone('Asia/Kolkata', NOW()),
+                        tot_trip_cost = COALESCE(t.nonops_rev_cost, t.actual_cost, 0) + COALESCE(rm.toll_cost, 0)
+                    FROM {secrets.SCHEMA}.route_mast rm
+                    WHERE t.trip_id = :eid AND t.route_id = rm.route_id
+                """)
+                self.c.execute(
+                    update_trip_sql,
+                    {
+                        "eid": row["entity_id"],
+                        "approver_id": approver_id,
+                        "a": "Rejected"
+                    }
+                )
+
             self.c.commit()
+            et_map = {"contract": "contracts","fleet": "vehicles","rate": "rates","route": "routes","trip": "adhoc","ended-trips": "ended-trips"}
+            redirect = f"{secrets.BASE_URL}approvals/{et_map.get(entity_type)}"
+
+            self._notify(
+                target_user_id=row["requester_id"],
+                actor_user_id=approver_id,
+                entity_type=entity_type,
+                entity_id=row["entity_id"],
+                action_type="rejected",
+                title=f"{entity_type.title()} Rejected",
+                message=f"{entity_type.title()} {row['entity_id']} was rejected",
+                redirect_url=redirect,
+                send_chat=True,
+            )            
             return {
                 "status": "rejected",
                 "approvalId": approval_id,
                 "msg": f"Approval ID {approval_id} rejected.",
-                "entityType": row["entity_type"],
+                "entityType": entity_type,
                 "entityId": row["entity_id"]
             }, 200
 
@@ -567,7 +1010,6 @@ class ApprovalService:
             return {"error": "Invalid status — must be 'approved' or 'rejected'."}, 400
 
     def process_group(self, approval_group_id: str, status: str, remarks: str = None):
-        # Format expected previously: "<entity_type>_<entity_id>"
         try:
             entity_type, entity_id = approval_group_id.split("_", 1)
         except ValueError:
@@ -775,17 +1217,7 @@ class ApprovalService:
                 pass
         
     def lists(self, params: dict | None = None, limit: int = 10, offset: int = 0, search: str = ""):
-        """
-        Return each approval row in the exact 'previous good' shape:
-        - Common: approvalId, entityType, entityId, actionType, status, createdAt, updatedAt
-        - contract: contractId, contractName, freightMethod
-        - rate:     rateId, contractId, freightMethod
-        - route:    routeId, routeName
-        - fleet:    fleetId, vehicleNum
-        - original / updated like earlier (create => full payload; update => only diffs)
-        - Adds vendorName when we can resolve it.
-        - Prunes None values to avoid nulls in JSON.
-        """
+
         params = params or {}
         user_id = params.get("user_id")
         where = ["status != 'approved'"]
@@ -795,14 +1227,41 @@ class ApprovalService:
             where.append("requester_id = :user_id")
             qparams["user_id"] = user_id
 
-        entity_types = params.get("entity_types") 
+        entity_types = params.get("entity_types")
+        entity_type_param = params.get("entity_type").lower()
+
+        if entity_type_param == "trip":
+            where.append("entity_type = 'trip'")
+            where.append("(payload_json->>'type') IS DISTINCT FROM 'adhoc_trip_resolution'")
+
+        elif entity_type_param == "adhoctrip":
+            entity_types = {"trip"}
+            where.append("entity_type = 'trip'")
+            where.append("(payload_json->>'type') = 'adhoc_trip_resolution'")
+
+            # Filter out NonOps trips for Adhoc only
+            where.append(f"""
+                NOT (
+                    EXISTS (
+                        SELECT 1 FROM {secrets.SCHEMA}.trip t 
+                        WHERE t.trip_id = approval_queue.entity_id 
+                        AND t.trip_status = 'NonOps'
+                    )
+                )
+            """)
+
+        elif entity_type_param:
+            where.append("entity_type = :entity_type")
+            qparams["entity_type"] = entity_type_param
+        
         if entity_types:
             where.append("entity_type IN :entity_types")
-            qparams["entity_types"] = tuple(sorted(entity_types))        
-        
-        if params.get("entity_type"):
-            where.append("entity_type = :entity_type")
-            qparams["entity_type"] = params.get("entity_type")
+            qparams["entity_types"] = tuple(sorted(entity_types))
+
+        # if params.get("entity_type"):
+        #     where.append("entity_type = :entity_type")
+        #     qparams["entity_type"] = params.get("entity_type")
+            
 
         if params.get("status"):
             where.append("status = :status")
@@ -811,10 +1270,9 @@ class ApprovalService:
         if params.get("vendor_id") not in (None, "", "null"):
             where.append("""
                 COALESCE((payload_json->>'vendor_id')::int,
-                        (current_data_json->>'vendor_id')::int) = :vendor_id
+                         (current_data_json->>'vendor_id')::int) = :vendor_id
             """)
             qparams["vendor_id"] = int(params.get("vendor_id") or params.get("vendorId"))
-
         if params.get("freight_method"):
             where.append("""
                 LOWER(COALESCE(payload_json->>'freight_method', current_data_json->>'freight_method'))
@@ -839,20 +1297,128 @@ class ApprovalService:
                         ) AS stop
                         JOIN {secrets.MASTER_SCHEMA}.loc l
                           ON (l.loc::text = stop->>'loc')
-                        WHERE l.loc = :dc_city
+                        WHERE l.dc_city = :dc_city
                      ))
                 )
-            """)            
-            # where.append("""
-            #     LOWER(COALESCE(payload_json->>'dc_city', current_data_json->>'dc_city')) = LOWER(:dc_city)
-            # """)
+            """)
             qparams["dc_city"] = params.get("dc_city") or params.get("dcCity")
 
         if search:
-            where.append("""
-                COALESCE(payload_json->>'contract_name', current_data_json->>'contract_name') ILIKE :search
-            """)
+            where.append("""(
+                COALESCE(payload_json->>'contract_name', current_data_json->>'contract_name', '') ILIKE :search
+                OR COALESCE(payload_json->>'vehicle_num', current_data_json->>'vehicle_num', '') ILIKE :search
+                OR COALESCE(payload_json->>'route_name', current_data_json->>'route_name', '') ILIKE :search
+                OR COALESCE(payload_json->>'tripReference', payload_json->>'trip_reference', current_data_json->>'tripReference', current_data_json->>'trip_reference', '') ILIKE :search
+                OR COALESCE(payload_json->>'name', current_data_json->>'name', '') ILIKE :search
+                OR COALESCE(payload_json->>'trip_id', current_data_json->>'trip_id', '') ILIKE :search
+            )""")
             qparams["search"] = f"%{search}%"
+
+        # --- Vendor Filter ---
+        if params.get("vendor_id") not in (None, "", "null"):
+            vid = int(params.get("vendor_id") or params.get("vendorId"))
+            where.append(f"""(
+                -- Direct match in payload/current (Contract, Fleet directly have vendor_id)
+                COALESCE((payload_json->>'vendor_id')::int, (current_data_json->>'vendor_id')::int) = :vendor_id
+                
+                -- Rate: Lookup via contract_id
+                OR (
+                    entity_type = 'rate' AND EXISTS (
+                        SELECT 1 FROM {secrets.SCHEMA}.contract_mast cm 
+                        WHERE cm.contract_id = COALESCE((payload_json->>'contract_id')::int, (current_data_json->>'contract_id')::int)
+                        AND cm.vendor_id = :vendor_id
+                    )
+                )
+            )""")
+            qparams["vendor_id"] = vid
+
+        # --- Freight Method Filter ---
+        if params.get("freight_method"):
+            fm = params.get("freight_method")
+            where.append(f"""(
+                -- Direct match
+                LOWER(COALESCE(payload_json->>'freight_method', current_data_json->>'freight_method', '')) = LOWER(:freight_method)
+                
+                -- Rate: Lookup via contract_id
+                OR (
+                    entity_type = 'rate' AND EXISTS (
+                        SELECT 1 FROM {secrets.SCHEMA}.contract_mast cm 
+                        WHERE cm.contract_id = COALESCE((payload_json->>'contract_id')::int, (current_data_json->>'contract_id')::int)
+                        AND LOWER(cm.freight_method) = LOWER(:freight_method)
+                    )
+                )
+            )""")
+            qparams["freight_method"] = fm
+
+        # --- DC City Filter ---
+        if params.get("dc_city"):
+            dc = params.get("dc_city") or params.get("dcCity")
+            where.append(f"""(
+                -- Contract/Rate: Direct match or lookup
+                (
+                    entity_type IN ('contract', 'rate') AND (
+                        LOWER(COALESCE(payload_json->>'dc_city', current_data_json->>'dc_city', '')) = LOWER(:dc_city)
+                        OR (
+                            entity_type = 'rate' AND EXISTS (
+                                SELECT 1 FROM {secrets.SCHEMA}.contract_mast cm 
+                                WHERE cm.contract_id = COALESCE((payload_json->>'contract_id')::int, (current_data_json->>'contract_id')::int)
+                                AND LOWER(cm.dc_city) = LOWER(:dc_city)
+                            )
+                        )
+                    )
+                )
+                -- Route: Check if ANY stop matches the DC City param (assuming param is loc ID or loc Name?)
+                -- Usually filters pass IDs. If it's an ID:
+                OR (
+                    entity_type = 'route' AND EXISTS (
+                        SELECT 1 FROM jsonb_array_elements(COALESCE(payload_json->'stops', current_data_json->'stops')) AS stop
+                        WHERE (stop->>'loc') = :dc_city
+                    )
+                )
+            )""")
+            qparams["dc_city"] = str(dc)
+
+        # --- Stops Filter (Route) ---
+        if params.get("stops"):
+            # Assuming 'stops' param is a loc_id to check if it exists in the route
+            stop_loc = str(params.get("stops"))
+            where.append("""(
+                entity_type = 'route' AND EXISTS (
+                    SELECT 1 FROM jsonb_array_elements(COALESCE(payload_json->'stops', current_data_json->'stops')) AS stop
+                    WHERE (stop->>'loc') = :stop_loc
+                )
+            )""")
+            qparams["stop_loc"] = stop_loc
+
+        # --- Origin Filter (Trip/Adhoc) ---
+        if params.get("origin"):
+            origin = str(params.get("origin"))
+            where.append("""(
+                entity_type = 'trip' AND (
+                    -- Standard Trip fields
+                    (payload_json->>'source_loc') = :origin OR (current_data_json->>'source_loc') = :origin
+                    -- Or First Stop in stops array
+                    OR (
+                        COALESCE(payload_json->'stops', current_data_json->'stops')->0->>'loc' = :origin
+                    )
+                )
+            )""")
+            qparams["origin"] = origin
+
+        # --- Destination Filter (Trip/Adhoc) ---
+        if params.get("destination"):
+            dest = str(params.get("destination"))
+            where.append("""(
+                entity_type = 'trip' AND (
+                    -- Standard Trip fields
+                    (payload_json->>'sink_dest') = :dest OR (current_data_json->>'sink_dest') = :dest
+                    -- Or Last Stop in stops array
+                    OR (
+                         (COALESCE(payload_json->'stops', current_data_json->'stops')->-1)->>'loc' = :dest
+                    )
+                )
+            )""")
+            qparams["dest"] = dest
 
         where_sql = " AND ".join(where)
 
@@ -882,19 +1448,26 @@ class ApprovalService:
 
         # -------- Data Query --------
         page_q = text(f"""
-            SELECT id AS approval_id, entity_type, entity_id, action_type, remarks,
-                status, created_at::varchar, updated_at::varchar,
-                requester_id, approver_id, diff_json, payload_json, current_data_json
+            SELECT id AS approval_id,
+                   entity_type,
+                   entity_id,
+                   action_type,
+                   remarks,
+                   status,
+                   created_at::varchar,
+                   updated_at::varchar,
+                   requester_id,
+                   approver_id,
+                   diff_json,
+                   payload_json,
+                   current_data_json
             FROM {secrets.SCHEMA}.approval_queue
             WHERE {where_sql}
             ORDER BY {order_sql}
             LIMIT :limit OFFSET :offset
         """)
+
         rows = self.c.execute(page_q, qparams).mappings().all()
-        print("🐍 File: approval/service.py | Line: 806 | lists ~ rows",rows)
-
-
-
         contract_vendor_cache: Dict[int, int | None] = {}
 
         def _get_contract_vendor_id_cached(contract_id: int | None) -> int | None:
@@ -922,6 +1495,75 @@ class ApprovalService:
             diff = r["diff_json"] or {}
             remarks = r["remarks"]
 
+            if et == "trip" and isinstance(pay, dict) and pay.get("type") == "adhoc_trip_resolution":
+                adhoc_trip_id = eid
+                overlapping_ids = pay.get("overlappingTripIds") or []
+
+                preview = self._build_adhoc_trip_preview_for_approval(
+                    adhoc_trip_id=adhoc_trip_id,
+                    overlapping_trip_ids=overlapping_ids,
+                )
+
+                requested = preview.get("requested_trip") or {}
+                req_stops = requested.get("stops") or []
+
+                origin_name = req_stops[0]["name"] if req_stops else None
+                destination_name = req_stops[-1]["name"] if req_stops else None
+
+                trip_route_id = preview.get("route_id") or pay.get("route_id")
+                route_name = None
+                trip_time = None
+
+                if trip_route_id:
+                    row = self.c.execute(
+                        text("""
+                            SELECT route_name, est_time
+                            FROM {schema}.route_mast
+                            WHERE route_id = :rid
+                        """.format(schema=secrets.SCHEMA)),
+                        {"rid": trip_route_id}
+                    ).mappings().first()
+
+                    if row:
+                        route_name = row["route_name"]
+                        trip_time = row["est_time"]
+
+                record = {
+                    "approval_id": r["approval_id"],
+                    "entity_type": et,
+                    "entity_id": eid,
+                    "action_type": r["action_type"],
+                    "status": r["status"],
+                    "created_at": r["created_at"],
+                    "updated_at": r["updated_at"],
+                    "remarks": remarks,
+
+                    "trip_id": adhoc_trip_id,
+                    "trip_reference": pay.get("tripReference") or requested.get("trip_name"),
+                    "trip_date": pay.get("tripDate"),
+                    "origin_city": origin_name,
+                    "origin_name": origin_name,
+                    "destination_name": destination_name,
+                    "route_id": trip_route_id,
+                    "route_name": route_name,
+                    "trip_time": trip_time,
+                    "overlapping_trips_count": preview.get("overlapping_trips_count", 0),
+                    "decision": pay.get("decision"), 
+                }
+
+                original = {}
+                updated = {
+                    "adhoc_payload": pay
+                }
+
+                record["original"] = self._prune_nones(original)
+                record["updated"] = self._prune_nones(updated)
+                record = self._prune_nones(record)
+                approvals.append(record)
+
+                continue
+
+
             record: Dict[str, Any] = {
                 "approval_id": r["approval_id"],
                 "entity_type": et,
@@ -930,71 +1572,62 @@ class ApprovalService:
                 "status": r["status"],
                 "created_at": r["created_at"],
                 "updated_at": r["updated_at"],
-                "remarks": remarks
+                "remarks": remarks,
             }
 
             vendor_id_for_name: int | None = None
             original: Dict[str, Any] = {}
-            print("🐍 File: approval/service.py | Line: 857 | _get_contract_vendor_id_cached ~ original",original)
             updated: Dict[str, Any] = {}
-            print("🐍 File: approval/service.py | Line: 859 | _get_contract_vendor_id_cached ~ updated",updated)
 
-            # -------- Handle action type --------
-            print("acttt ," ,act)
             if act == "create":
                 updated = pay
                 self._enrich_names_in_blocks(original, updated)
                 original = self._enrich_route_geo_and_frequency(original)
-                updated = self._enrich_route_geo_and_frequency(updated)                
+                updated = self._enrich_route_geo_and_frequency(updated)
+
                 doc_id = updated.get("doc_id")
-                updated["docuverse_link"] = f"{secrets.DOCUVERSE_DASHBOARD_URL}&docId={doc_id}"  if doc_id else None                
-                record["docuverse_link"] = f"{secrets.DOCUVERSE_DASHBOARD_URL}&docId={doc_id}"  if doc_id else None
+                updated["docuverse_link"] = (
+                    f"{secrets.DOCUVERSE_DASHBOARD_URL}&docId={doc_id}" if doc_id else None
+                )
+                record["docuverse_link"] = updated["docuverse_link"]
+
                 cid = updated.get("contract_id")
                 if cid and not updated.get("contract_name"):
                     cname_row = self.c.execute(
-                        text(f"SELECT contract_name FROM {secrets.SCHEMA}.contract_mast WHERE contract_id = :cid"),
-                        {"cid": cid}
+                        text(f"""
+                            SELECT contract_name
+                            FROM {secrets.SCHEMA}.contract_mast
+                            WHERE contract_id = :cid
+                        """),
+                        {"cid": cid},
                     ).mappings().first()
                     if cname_row and cname_row.get("contract_name"):
-                        updated["contract_name"] = cname_row["contract_name"]                  
+                        updated["contract_name"] = cname_row["contract_name"]
 
             elif act == "update":
                 recomputed_diff = self._compute_diff(cur, pay)
-                # prune None -> keep only real changes
-                recomputed_diff = {k: v for k, v in recomputed_diff.items() if v["new"] is not None and v["old"] is not None}
+                if et == "trip":
+                    recomputed_diff = {
+                        k: v
+                        for k, v in recomputed_diff.items()
+                        if v["new"] is not None
+                    }
+                else:
+                    recomputed_diff = {
+                        k: v
+                        for k, v in recomputed_diff.items()
+                        if v["new"] is not None and v["old"] is not None
+                    }
 
                 for k, ch in recomputed_diff.items():
                     original[k] = ch.get("old")
                     updated[k] = ch.get("new")
 
-                # 👇 use recomputed_diff here, not the earlier `diff` from DB
                 if any(k in recomputed_diff for k in ("stops", "source_loc", "sink_dest", "frequency")):
-                    print('cccc')
                     original = self._enrich_route_geo_and_frequency(original)
-                    updated = self._enrich_route_geo_and_frequency(updated)                
-                # recomputed_diff = self._compute_diff(cur, pay)
-                
-                # recomputed_diff = {
-                #     k: v for k, v in recomputed_diff.items()
-                #     if (v["new"] is not None)
-                # }
-
-                # for k, ch in recomputed_diff.items():
-                #     original[k] = ch.get("old")
-                #     updated[k] = ch.get("new")
-
-                # # Only enrich if geo/freq fields are among diffs
-                # if any(k in recomputed_diff for k in ("stops", "source_loc", "sink_dest")):
-                #     original = self._enrich_route_geo_and_frequency(original)
-                #     updated = self._enrich_route_geo_and_frequency(updated)
-                self._enrich_names_in_blocks(original, updated)                
-                print("🐍 File: approval/service.py | Line: 923 | _get_contract_vendor_id_cached ~ updated",updated)
-                print("🐍 File: approval/service.py | Line: 923 | _get_contract_vendor_id_cached ~ original",original)
-            # elif act == "update":
-            #     for k, ch in diff.items():
-            #         original[k] = ch.get("old")
-            #         updated[k] = ch.get("new")
-            #     self._enrich_names_in_blocks(original, updated)
+                    updated = self._enrich_route_geo_and_frequency(updated)
+                print(updated, "UPPPPP")
+                self._enrich_names_in_blocks(original, updated)
 
             else:
                 keys = set(pay.keys()) | set(cur.keys())
@@ -1003,15 +1636,17 @@ class ApprovalService:
                         original[k] = cur.get(k)
                         updated[k] = pay.get(k)
                 self._enrich_names_in_blocks(original, updated)
-            # -------- Entity-specific enrichments --------
+
+            # ---- Entity-specific enrichments (contract/rate/route/fleet) ----
             if et == "contract":
                 record["contract_id"] = eid
                 record["contract_name"] = updated.get("contract_name") or original.get("contract_name")
+
                 fm = updated.get("freight_method") or original.get("freight_method")
                 if not fm and eid:
                     row_fm = self.c.execute(
                         text(f"SELECT freight_method FROM {secrets.SCHEMA}.contract_mast WHERE contract_id = :cid"),
-                        {"cid": eid}
+                        {"cid": eid},
                     ).mappings().first()
                     fm = row_fm["freight_method"] if row_fm else None
                 if fm:
@@ -1027,13 +1662,17 @@ class ApprovalService:
                     record["contract_id"] = cid
                     if "contract_name" not in updated and "contract_name" not in original:
                         cname_row = self.c.execute(
-                            text(f"SELECT contract_name, freight_method FROM {secrets.SCHEMA}.contract_mast WHERE contract_id = :cid"),
-                            {"cid": cid}
+                            text(f"""
+                                SELECT contract_name, freight_method
+                                FROM {secrets.SCHEMA}.contract_mast
+                                WHERE contract_id = :cid
+                            """),
+                            {"cid": cid},
                         ).mappings().first()
                         if cname_row:
-                            record["contract_name"] = cname_row["contract_name"]     
-                            record["freight_method"] = cname_row["freight_method"]                    
-                        updated["freight_method"] = cname_row["freight_method"] 
+                            record["contract_name"] = cname_row["contract_name"]
+                            record["freight_method"] = cname_row["freight_method"]
+                        updated["freight_method"] = cname_row["freight_method"]
                     else:
                         record["contract_name"] = updated.get("contract_name") or original.get("contract_name")
 
@@ -1041,17 +1680,18 @@ class ApprovalService:
                 if not rate_name:
                     rate_row = self.c.execute(
                         text(f"SELECT name FROM {secrets.SCHEMA}.rate_mast WHERE rate_id = :rid"),
-                        {"rid": eid}
+                        {"rid": eid},
                     ).mappings().first()
                     if rate_row and rate_row.get("name"):
                         rate_name = rate_row["name"]
                 if rate_name:
-                    record["rate_name"] = rate_name                                                
+                    record["rate_name"] = rate_name
+
                 fm = updated.get("freight_method") or original.get("freight_method")
                 if not fm and cid:
                     row_fm = self.c.execute(
                         text(f"SELECT freight_method FROM {secrets.SCHEMA}.contract_mast WHERE contract_id = :cid"),
-                        {"cid": cid}
+                        {"cid": cid},
                     ).mappings().first()
                     fm = row_fm["freight_method"] if row_fm else None
                 if fm:
@@ -1059,18 +1699,21 @@ class ApprovalService:
                     updated["freight_method"] = fm
                 if not record.get("freight_method"):
                     cname_row = self.c.execute(
-                        text(f"""SELECT contract_name, freight_method FROM {secrets.SCHEMA}.rate_mast rm
-                             INNER JOIN {secrets.SCHEMA}.contract_mast cm on cm.contract_id = rm.contract_id
-                              WHERE rm.rate_id = :rid"""),
-                        {"rid": record["rate_id"]}
+                        text(f"""
+                            SELECT contract_name, freight_method
+                            FROM {secrets.SCHEMA}.rate_mast rm
+                            INNER JOIN {secrets.SCHEMA}.contract_mast cm
+                              ON cm.contract_id = rm.contract_id
+                            WHERE rm.rate_id = :rid
+                        """),
+                        {"rid": record["rate_id"]},
                     ).mappings().first()
                     if cname_row:
-                        record["contract_name"] = cname_row["contract_name"]     
-                        record["freight_method"] = cname_row["freight_method"]                    
+                        record["contract_name"] = cname_row["contract_name"]
+                        record["freight_method"] = cname_row["freight_method"]
 
                 if route_id:
                     updated["route_name"] = self._get_route_name(route_id)
-                # record["contract_name"] = updated.get("contract_name") or original.get("contract_name")
                 vendor_id_for_name = (
                     updated.get("vendor_id")
                     or original.get("vendor_id")
@@ -1080,68 +1723,70 @@ class ApprovalService:
             elif et == "route":
                 record["route_id"] = eid
 
-                # ✅ Determine route name
                 route_name = updated.get("route_name") or original.get("route_name")
                 if not route_name:
                     route_row = self.c.execute(
                         text(f"SELECT route_name FROM {secrets.SCHEMA}.route_mast WHERE route_id = :rid"),
-                        {"rid": eid}
+                        {"rid": eid},
                     ).mappings().first()
                     if route_row and route_row.get("route_name"):
                         route_name = route_row["route_name"]
-
                 if route_name:
                     record["route_name"] = route_name
 
-                # ✅ Enrich route stops with lat/lng and proper frequency format
-                
-            if any(k in diff for k in ("stops", "source_loc", "sink_dest", "frequency")):
-                original = self._enrich_route_geo_and_frequency(original)
-                updated = self._enrich_route_geo_and_frequency(updated)                
-                # original = self._enrich_route_geo_and_frequency(original)
-                # updated = self._enrich_route_geo_and_frequency(updated)
+                if any(k in diff for k in ("stops", "source_loc", "sink_dest", "frequency")):
+                    original = self._enrich_route_geo_and_frequency(original)
+                    updated = self._enrich_route_geo_and_frequency(updated)
 
             elif et == "fleet":
                 record["fleet_id"] = eid
                 record["vehicle_num"] = updated.get("vehicle_num") or original.get("vehicle_num")
                 vendor_id_for_name = updated.get("vendor_id") or original.get("vendor_id")
+
                 vehicle_details = self.c.execute(
-                    text(f"""Select vehicle_details FROM {secrets.SCHEMA}.vehicle_attributes va 
-                         WHERE va.vehicle_number = :vehicle_num"""),
-                    {"vehicle_num": record["vehicle_num"]}
+                    text(f"""
+                        SELECT vehicle_details
+                        FROM {secrets.SCHEMA}.vehicle_attributes va
+                        WHERE va.vehicle_number = :vehicle_num
+                    """),
+                    {"vehicle_num": record["vehicle_num"]},
                 ).mappings().first()
                 if vehicle_details:
-                    print("🐍 File: approval/service.py | Line: 1080 | _get_contract_vendor_id_cached ~ vehicle_details",vehicle_details.get("vehicle_details").get("data"))
-                    updated["vehicle_gross_weight"] = vehicle_details.get("vehicle_details").get("data").get("vehicle_gross_weight")
-                    updated["unladen_weight"] = vehicle_details.get("vehicle_details").get("data").get("unladen_weight")
-            
+                    vd = (vehicle_details.get("vehicle_details") or {}).get("data") or {}
+                    updated["vehicle_gross_weight"] = vd.get("vehicle_gross_weight")
+                    updated["unladen_weight"] = vd.get("unladen_weight")
+
             if "contract_id" in record and not record.get("contract_name"):
                 cid = record["contract_id"]
                 cname_row = self.c.execute(
-                    text(f"SELECT contract_name, freight_method FROM {secrets.SCHEMA}.contract_mast WHERE contract_id = :cid"),
-                    {"cid": cid}
+                    text(f"""
+                        SELECT contract_name, freight_method
+                        FROM {secrets.SCHEMA}.contract_mast
+                        WHERE contract_id = :cid
+                    """),
+                    {"cid": cid},
                 ).mappings().first()
                 if cname_row and cname_row.get("contract_name"):
                     record["contract_name"] = cname_row["contract_name"]
                     record["freight_method"] = cname_row["freight_method"]
 
-            # -------- Vendor name enrichment --------
+            # ---- Vendor name enrichment ----
             if vendor_id_for_name is not None:
                 vname = self._get_vendor_name(vendor_id_for_name)
                 if vname:
                     record["vendor_name"] = vname
 
-            # -------- Finalize --------
+            # ---- Finalize record ----
+            print("🐍 File: approval/service.py | Line: 1344 | _get_contract_vendor_id_cached ~ updated",updated)
+
             record["original"] = self._prune_nones(original)
             record["updated"] = self._prune_nones(updated)
-            print("🐍 File: approval/service.py | Line: 934 | _get_contract_vendor_id_cached ~ record",record)
             record = self._prune_nones(record)
-            print("🐍 File: approval/service.py | Line: 936 | _get_contract_vendor_id_cached ~ record",record)
-
             approvals.append(record)
+
+        # Convert everything to camelCase (as you already do)
         camel_result = convert_keys_to_camel({"approval_list": approvals, "count": total})
         return camel_result, "success", 200
-            # return {"approvalList": approvals, "count": total}, "success", 200
 
     def _compute_diff(self, old_dict: dict, new_dict: dict) -> dict:
         """
@@ -1226,24 +1871,6 @@ class ApprovalService:
                 return sorted([str(x).strip() for x in v])
 
             return v
-        # def canon_value(key: str, v):
-        #     # Parse JSON-looking strings first
-        #     v = maybe_parse_json_string(v)
-
-        #     # Special-case canonicalization
-        #     if key in ("frequency",):
-        #         if isinstance(v, list):
-        #             return sorted([str(x).strip() for x in v])
-        #         return v  # non-list values will be handled by generic normalizer
-
-        #     if key in ("stops",):
-        #         if isinstance(v, list):
-        #             canon = [canon_stop_item(x) for x in v if isinstance(x, dict)]
-        #             # Sort in a stable way (by loc, timePrev, distancePrev)
-        #             return sorted(canon, key=lambda x: (x.get("loc"), x.get("timePrev"), x.get("distancePrev")))
-        #         return v
-
-        #     return v
 
         def normalize_val(key: str, v):
             v = canon_value(key, v)
@@ -1254,16 +1881,13 @@ class ApprovalService:
                 return round(float(v), 6)
             if isinstance(v, str):
                 s = v.strip()
-                # Try numeric coercion for numeric-looking strings
                 try:
                     return round(float(s), 6)
                 except Exception:
                     return s
             if isinstance(v, list):
-                # Normalize list elements
                 return [normalize_val(key, x) for x in v]
             if isinstance(v, dict):
-                # Drop ignored keys and normalize recursively
                 out = {}
                 for k, vv in v.items():
                     nk = normalize_key(k)
@@ -1285,84 +1909,10 @@ class ApprovalService:
         for k in keys:
             if old_norm.get(k) != new_norm.get(k):
                 diff[k] = {"old": old_norm.get(k), "new": new_norm.get(k)}
+        print("🐍 File: approval/service.py | Line: 1473 | normalize_val ~ diff",diff)
+
         return diff
 
-    # def _compute_diff(self, old_dict: dict, new_dict: dict) -> dict:
-    #     """
-    #     Deep diff that:
-    #     - Ignores identical numeric/string values (e.g., 171 == "171")
-    #     - Ignores unchanged lists/dicts (e.g., stops[], frequency[])
-    #     - Ignores derived fields and timestamps
-    #     """
-
-    #     IGNORE_KEYS = {
-    #         "created_at", "updated_at",
-    #         "sink_dest_lat", "sink_dest_lng",
-    #         "source_loc_lat", "source_loc_lng",
-    #     }
-
-    #     KEY_ALIASES = {
-    #         "est_km": "estimated_km",
-    #         "est_time": "estimated_time",
-    #         "start_date":"effective_from",
-    #         "end_date": "effective_to",
-    #     }
-
-    #     def normalize_key(k: str) -> str:
-    #         return KEY_ALIASES.get(k.lower(), k.lower())
-
-    #     def normalize_val(v):
-    #         print("🐍 File: approval/service.py | Line: 1042 | normalize_key ~ v",v)
-    #         if v is None:
-    #             return None
-    #         if isinstance(v, (int, float)):
-    #             return round(float(v), 3)
-    #         if isinstance(v, str):
-    #             s = v.strip()
-    #             try:
-    #                 return round(float(s), 3)
-    #             except Exception:
-    #                 return s
-    #         if isinstance(v, list):
-    #             # --- handle lists of dicts (like stops)
-    #             if all(isinstance(x, dict) for x in v):
-    #                 norm_dicts = [
-    #                     {normalize_key(k): normalize_val(vv) for k, vv in sorted(x.items())}
-    #                     for x in v
-    #                 ]
-    #                 # Sort for order‐insensitive comparison
-    #                 return sorted(norm_dicts, key=lambda d: json.dumps(d, sort_keys=True))
-    #             # --- handle simple lists (like frequency)
-    #             return sorted([normalize_val(x) for x in v])
-    #         if isinstance(v, dict):
-    #             return {normalize_key(k): normalize_val(vv) for k, vv in sorted(v.items())}
-    #         return v
-
-    #     def deep_equal(a, b):
-    #         try:
-    #             return normalize_val(a) == normalize_val(b)
-    #         except Exception:
-    #             return str(normalize_val(a)) == str(normalize_val(b))
-
-    #     old_norm = {normalize_key(k): v for k, v in (old_dict or {}).items() if normalize_key(k) not in IGNORE_KEYS}
-    #     print("🐍 File: approval/service.py | Line: 1074 | deep_equal ~ old_norm",old_norm)
-    #     new_norm = {normalize_key(k): v for k, v in (new_dict or {}).items() if normalize_key(k) not in IGNORE_KEYS}
-    #     print("🐍 File: approval/service.py | Line: 1076 | deep_equal ~ new_norm",new_norm)
-
-    #     diff = {}
-    #     for key in set(old_norm.keys()) | set(new_norm.keys()):
-    #         o, n = old_norm.get(key), new_norm.get(key)
-    #         if not deep_equal(o, n):
-    #             diff[key] = {"old": o, "new": n}
-    #     return diff
-
-    # def _compute_diff(self, current: Dict[str, Any], proposed: Dict[str, Any]) -> Dict[str, Any]:
-    #     diff = {}
-    #     for key, new_val in proposed.items():
-    #         old_val = current.get(key)
-    #         if old_val != new_val:
-    #             diff[key] = {"old": old_val, "new": new_val}
-    #     return diff
 
     def _get_current_data(self, entity_type: str, entity_id: int, *, enrich: bool = True) -> Dict[str, Any]:
         et = (entity_type or "").strip().lower()
@@ -1468,3 +2018,143 @@ class ApprovalService:
 
         return {}
 
+
+    def _fetch_loc_meta(self, loc_ids: List[int]) -> Dict[int, Dict[str, Any]]:
+        """
+        Fetch loc_name + lat/lng for a list of loc IDs.
+        Used for adhoc trip preview building.
+        """
+        if not loc_ids:
+            return {}
+
+        sql = text(f"""
+            SELECT loc, loc_name, latitude, longitude
+            FROM {secrets.MASTER_SCHEMA}.loc
+            WHERE loc = ANY(:ids)
+        """)
+        rows = self.c.execute(sql, {"ids": list({int(x) for x in loc_ids})}).mappings().all()
+
+        return {
+            int(r["loc"]): {
+                "name": r["loc_name"],
+                "lat": r["latitude"],
+                "lng": r["longitude"],
+            }
+            for r in rows
+        }
+    
+
+    def _build_adhoc_trip_preview_for_approval(
+        self,
+        adhoc_trip_id: int,
+        overlapping_trip_ids: List[int] | None,
+    ) -> Dict[str, Any]:
+        """
+        Reconstructs a preview-like object for an ad-hoc trip:
+        - requestedTrip: stops of the adhoc trip (with name + lat/lng + isOverlapping)
+        - overlappingTrips: full stop list for each overlapping tripId
+        - overlappingTripsCount
+        """
+
+        overlapping_trip_ids = overlapping_trip_ids or []
+
+        trip_q = text(f"""
+            SELECT t.trip_reference, t.trip_date::date, t.route_id
+            FROM {secrets.SCHEMA}.trip t
+            WHERE t.trip_id = :tid
+        """)
+        trip_row = self.c.execute(trip_q, {"tid": adhoc_trip_id}).mappings().first()
+        if not trip_row:
+            return {}
+
+        trip_reference = trip_row["trip_reference"]
+        trip_date = trip_row["trip_date"]
+        route_id = trip_row["route_id"]
+
+        req_q = text(f"""
+            SELECT loc, sequence_order
+            FROM {secrets.SCHEMA}.trip_track
+            WHERE trip_id = :tid
+            ORDER BY sequence_order
+        """)
+        req_rows = self.c.execute(req_q, {"tid": adhoc_trip_id}).mappings().all()
+        requested_locs = [int(r["loc"]) for r in req_rows]
+
+        req_len = len(requested_locs)
+        if req_len <= 1:
+            comp_set = set(requested_locs)
+        elif req_len == 2:
+            comp_set = set(requested_locs)
+        else:
+            comp_set = set(requested_locs[1:-1])
+
+        overlap_rows = []
+        if overlapping_trip_ids:
+            over_q = text(f"""
+                SELECT tt.trip_id,
+                       t.trip_reference,
+                       tt.loc,
+                       tt.sequence_order
+                FROM {secrets.SCHEMA}.trip t
+                JOIN {secrets.SCHEMA}.trip_track tt
+                  ON t.trip_id = tt.trip_id
+                WHERE t.trip_id = ANY(:tids)
+                ORDER BY tt.trip_id, tt.sequence_order
+            """)
+            overlap_rows = self.c.execute(
+                over_q, {"tids": overlapping_trip_ids}
+            ).mappings().all()
+
+        all_loc_ids: set[int] = set(requested_locs)
+        for r in overlap_rows:
+            all_loc_ids.add(int(r["loc"]))
+
+        loc_meta = self._fetch_loc_meta(list(all_loc_ids))
+
+        requested_stops: List[Dict[str, Any]] = []
+        for r in req_rows:
+            loc_id = int(r["loc"])
+            meta = loc_meta.get(loc_id, {})
+            requested_stops.append({
+                "loc": loc_id,
+                "sequence_order": r["sequence_order"],
+                "name": meta.get("name"),
+                "lat": meta.get("lat"),
+                "lng": meta.get("lng"),
+                "is_overlapping": loc_id in comp_set,
+            })
+
+        trips_map: Dict[int, Dict[str, Any]] = {}
+        for r in overlap_rows:
+            tid = int(r["trip_id"])
+            loc_id = int(r["loc"])
+            meta = loc_meta.get(loc_id, {})
+            stop_obj = {
+                "loc": loc_id,
+                "sequence_order": r["sequence_order"],
+                "name": meta.get("name"),
+                "lat": meta.get("lat"),
+                "lng": meta.get("lng"),
+                "is_overlapping": loc_id in comp_set,
+            }
+            if tid not in trips_map:
+                trips_map[tid] = {
+                    "trip_id": tid,
+                    "trip_name": r["trip_reference"],
+                    "stops": [],
+                }
+            trips_map[tid]["stops"].append(stop_obj)
+
+        overlapping_trips = list(trips_map.values())
+
+        preview = {
+            "requested_trip": {
+                "trip_name": trip_reference,
+                "stops": requested_stops,
+            },
+            "overlapping_trips": overlapping_trips,
+            "overlapping_trips_count": len(overlapping_trips),
+            "trip_date": trip_date.isoformat() if hasattr(trip_date, "isoformat") else str(trip_date),
+            "route_id": route_id,
+        }
+        return preview

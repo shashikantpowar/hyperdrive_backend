@@ -6,6 +6,7 @@ from aws_cdk import (
     aws_lambda as _lambda,
     aws_iam as iam,
     aws_apigateway as apigw,
+    aws_efs as efs,
     CfnOutput
 )
 
@@ -24,6 +25,9 @@ class HyperdriveProdStack(Stack):
         more_sso_layer_arn = self.node.try_get_context("more_sso_layer_arn")
         aws_lambda_powertools_layer_arn = self.node.try_get_context("aws_lambda_powertools_layer_arn")
         hyperdrive_layer_arn = self.node.try_get_context("hyperdrive_layer_arn")
+        efs_id = self.node.try_get_context("efs_id")
+        efs_ap_id = self.node.try_get_context("efs_ap_id")
+
 
         vpc = ec2.Vpc.from_vpc_attributes(self, "MRL-Analytics-Prod-VPC", vpc_id=vpc_id, availability_zones=cdk.Fn.get_azs(),
                                           private_subnet_ids=["subnet-0aaa819c4ade8271f", "subnet-0385a23b0e90ecdb3"])
@@ -43,7 +47,7 @@ class HyperdriveProdStack(Stack):
             architecture=_lambda.Architecture.ARM_64,
             handler="lambda_function.main",
             description="Hyperdrive Master Data Prod Lambda",
-            memory_size=256,
+            memory_size=512,
             timeout=cdk.Duration.seconds(500),
             vpc=vpc,
             layers=[hyperdrive_layer,aws_lambda_powertools_layer],
@@ -59,7 +63,8 @@ class HyperdriveProdStack(Stack):
                 "HYPERDRIVE_BUCKET": "more-hyperdrive",
                 "SSO_AUDIENCE": "fleet",
                 "HYPERDRIVE_FOLDER": "hyperdrive_prod",
-                "DOCUVERSE_API_URL": ""
+                "BASE_URL": "https://fleet.more.in/"
+                "DOCUVERSE_API_URL" : "https://internal.api.more.in/doc/"
             }
         )
         
@@ -68,6 +73,21 @@ class HyperdriveProdStack(Stack):
         cdk.Tags.of(hyperdrive_master_creation_lambda).add("Owner", "Anurag/Vikas/Rahul")
         cdk.Tags.of(hyperdrive_master_creation_lambda).add("Project", "Hyperdrive")
 
+        if efs_id and efs_ap_id:
+
+            file_system = efs.FileSystem.from_file_system_attributes(self, "ImportedEfs",
+                file_system_id=efs_id,
+                security_group=security_grp
+            )
+            
+            access_point = efs.AccessPoint.from_access_point_attributes(self, "ImportedAp",
+                access_point_id=efs_ap_id,
+                file_system=file_system
+            )
+        else:
+            file_system = None
+            access_point = None
+        
         hyperdrive_trips_lambda = _lambda.Function(
             self,
             "hyperdrive_trips",
@@ -77,12 +97,13 @@ class HyperdriveProdStack(Stack):
             architecture=_lambda.Architecture.ARM_64,
             handler="lambda_function.main",
             description="Hyperdrive Trips Lambda",
-            memory_size=256,
+            memory_size=512,
             timeout=cdk.Duration.seconds(500),
             vpc=vpc,
             layers=[hyperdrive_layer],
             role=hyperdrive_prod_lambda_role,
             security_groups=[security_grp],
+            filesystem=_lambda.FileSystem.from_efs_access_point(access_point, "/mnt/hyperdrive") if access_point else None,
             environment={
                 "SECRET_NAME": "hyperdrive",
                 "HYPERDRIVE_SCHEMA": "hyperdrive",
@@ -90,10 +111,15 @@ class HyperdriveProdStack(Stack):
                 "JWT_SECRET_KEY": "hyperdrive",
                 "S3_BUCKET": "more-hyperdrive",
                 "S3_FOLDER": "hyperdrive",
-                "APP_NAME": "hyperdrive_trips_uat",
-                "WMS_SCHEMA": "wmsplus_dev",
-                "MORE_SSO_PUBLIC_KEY_URI": "ea308b8b-4356-490d-bef9-f328abead6e1",
-                "MORE_SSO_AUDIENCE": "fleet_uat"
+                "APP_NAME": "hyperdrive_trips_prod",
+                "MORE_SSO_AUDIENCE": "fleet",
+                "ENV": "PROD",
+                "SUPERTAX_LAMBDA": "supertax_prod",
+                "TRAN_SCHEMA": "tran",
+                "WMS_SCHEMA": "wms",
+                "SSP_SCHEMA": "ssp_prod",
+                "SUPERTAX_URL": "https://prod.internal.api.more.in/ssp/ssp_supertax_prod",
+                "SUPERTAX_CALL_ENV": "fleet_prod"
             }
         )
 

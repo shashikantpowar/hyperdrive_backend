@@ -31,3 +31,7 @@ CONTRACT_APPROVE    =   "contract_approve"
 VEHICLE_APPROVE     =   "veh_approve"
 ROUTE_APPROVE       =   "route_approve"
 RATE_APPROVE        =   "rate_approve"
+
+TRIP_VIEW           =   "trip_view"
+TRIP_WRITE          =   "trip_write"
+TRIP_APPROVE        =   "trip_approve"

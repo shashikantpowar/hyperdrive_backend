@@ -1,13 +1,14 @@
 import json
 import pandas as pd
-import boto3
 import logging
-import boto3
 import json 
-import pandas as pd
-import logging
 from config import *
 from sqlalchemy import text
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from utils.funcs import *
+from utils.http_response import *
+import requests
+from datetime import datetime
 
 # Setup logger
 logger = logging.getLogger(__name__)
@@ -17,70 +18,24 @@ formatter = logging.Formatter('%(asctime)s - %(levelname)s - %(message)s')
 handler.setFormatter(formatter)
 logger.addHandler(handler)
 
-# --- Step 1: Initialize Lambda client ---
-lambda_client = boto3.client('lambda', region_name='ap-south-1')
-
-def _error_response(message, status_code, detail=None):
-    """Standardized error response format."""
-    return {
-        'statusCode': status_code,
-        'msg': message,
-        'result': detail
-    }
-
-def update_table(response_payload, bol_no):
-    """
-    UPSERTs (Update or Insert) the delivery challan path into the trip_documents table.
-    It handles both creation of a new record and updating an existing one.
-    """
-    file_location = response_payload.get('file_location')
-    
-    upsert_query = text("""
-        INSERT INTO hyperdrive_dev.trip_documents (
-            bol_no,
-            delivery_challan_path
-        ) VALUES (
-            :bol_no,
-            :file_location
-        )
-        ON CONFLICT (bol_no) DO UPDATE
-        SET 
-            delivery_challan_path = EXCLUDED.delivery_challan_path
-    """)
-
-    with postgres_c.begin() as connection:
-        try:
-            connection.execute(
-                upsert_query,
-                {"file_location": file_location, "bol_no": bol_no}
-            )
-            logger.info(f"UPSERT complete for BOL No: {bol_no}. Path: {file_location}")
-        except Exception as e:
-            logger.error(f"Failed to execute UPSERT for BOL No {bol_no}: {str(e)}", exc_info=True)
-            return _error_response("Database UPSERT failed.", 500, detail=str(e))
-        
-    return {'statusCode': 200,
-        'msg': 'success',
-        'result': response_payload
-    }
-
-def generate_challan(event, claims=None):
+def generate_challan(event, token_data=None, auth=None):
     
     query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
-    bol_no = query_params.get('bolNo', '2001800127')
+    bol_no = query_params.get('bolNo')
+    auth = auth
     
     try:
         with postgres_c.begin() as connection:
             # 1. SECURE QUERY: Item and Shipment Details
-            rms_sql = text("""
+            rms_sql = text(f"""
                 SELECT 
-                    s.item, i.item_desc, i.hsn, i.uom, ROUND(s.unit_cost,2) AS rate, 
+                    s.item, s.expected_qty as qty, i.item_desc, i.hsn, i.uom, ROUND(s.unit_cost,2) AS rate, 
                     ROUND(s.unit_cost * s.expected_qty,2) AS taxable_val, 
                     ROUND(COALESCE(gst.igst, 0),2) AS igst_pr, 
                     ROUND(COALESCE(gst.igst, 0) * s.unit_cost * s.expected_qty / 100,2) AS igst_amt,
                     ROUND(s.unit_cost * s.expected_qty + COALESCE(gst.igst, 0) * s.unit_cost * s.expected_qty / 100,2) AS total_val,
                     s.from_loc, s.to_loc, COALESCE(s.invoice_date, CURRENT_DATE)::DATE AS invoice_date, s.order_no
-                FROM tran.shipment s
+                FROM {TRAN_SCHEMA}.shipment s
                 LEFT JOIN master.item i ON s.item = i.item 
                 LEFT JOIN master.gst gst ON i.tax_cat = gst.tax_cat 
                     AND i.hsn = gst.hsn AND gst.from_taxpayer_type = 'R' AND gst.to_taxpayer_type = 'R'
@@ -90,12 +45,21 @@ def generate_challan(event, claims=None):
             items_df = pd.read_sql(rms_sql, con=connection, params={'bol_no_param': bol_no})
             
             if items_df.empty:
-                return _error_response(f"Data not available for BOL No. {bol_no}", 404)
-            
+                return error_response(error="Failed", status_code=404, details=f"Data not available for BOL No. {bol_no}")
+
             # Prepare location parameters
             from_loc_code = int(items_df["from_loc"].iloc[0])
             to_loc_code = int(items_df["to_loc"].iloc[0])
             
+            seller_details = f"""select gstin as seller_gstin,gst_region as seller_gst_region,bill_addr as seller_bill_addr ,bill_city as seller_bill_city ,bill_pincode as seller_bill_pincode,loc as FROM_LOC,taxpayer_type,bill_state as State,'8108138000' as Ph, 'contactus@moreretail.in' as Em, loc_name as TrdNm from master.loc where loc = '{from_loc_code}' """
+            buyer_details = f"""select gstin,gst_region,bill_addr,bill_city,bill_pincode, loc as TO_LOC,taxpayer_type, bill_state as State,'8108138000' as Ph, 'contactus@moreretail.in' as Em, loc_name as TrdNm from master.loc where loc = '{to_loc_code}' """
+
+            seller_df = pd.read_sql_query(seller_details,con=connection)
+            buyer_df = pd.read_sql_query(buyer_details,con=connection)
+
+            if seller_df['seller_gstin'].values[0] != buyer_df['gstin'].values[0]:
+                return error_response(error='Failed', details=f"Tax invoice generation is required for bol_no {bol_no} as buyer and seller GSTINs are not same {from_loc_code}: {seller_df['seller_gstin'].values[0]}, {to_loc_code}: {buyer_df['gstin'].values[0]}", status_code=404)
+
             # 2. SECURE QUERY: From Location Details
             from_loc_details_sql = text("""
                 SELECT bill_state AS floc_state, loc AS floc_code, loc_name AS floc_name, bill_contact_name AS fcontact_name,
@@ -129,14 +93,15 @@ def generate_challan(event, claims=None):
         # Prepare PDF payload dictionary (using safe .iloc[0] access after checking for empty df earlier)
         dc_payload = {
             "action": "generate_challan",
-            "user_id": int(419287), #Update with dynamic user id before production
-            "module_name": "hyperdrive_uat",
+            "user_id": token_data.get('domain_id'),
+            "module_name": SUPERTAX_URL_ENV,
+            "doc_type": "DCN",
             "pdf_data": {
                 "items": ItemList,
                 "total_invoice_val": total_invoice_val,
                 "invoice_date": invoice_date,
                 "tax_invoice_no": bol_no,
-                "to_no": to_no,
+                "request_id": bol_no,
                 
                 "floc_state": from_loc_df["floc_state"].iloc[0],
                 "floc_code": from_loc_df["floc_code"].iloc[0],
@@ -151,6 +116,7 @@ def generate_challan(event, claims=None):
 
                 "shift_to_loc": to_loc_df["tloc_code"].iloc[0],
                 "tloc_code": to_loc_df["tloc_code"].iloc[0],
+                "tloc_name": to_loc_df["tloc_name"].iloc[0],
                 "tcontact_name": to_loc_df["tcontact_name"].iloc[0],
                 "to_addr1": to_loc_df["to_addr1"].iloc[0],
                 "to_addr2": to_loc_df["to_addr2"].iloc[0],
@@ -160,23 +126,193 @@ def generate_challan(event, claims=None):
                 "t_gstin": to_loc_df["t_gstin"].iloc[0],
             }
         }
-        
-        # Invoke the Supertax Lambda
-        response = lambda_client.invoke(
-            FunctionName=f'{SUPERTAX_LAMBDA}',
-            InvocationType='RequestResponse', 
-            Payload=json.dumps(dc_payload, indent=4, default=str)
-        )
 
-        response_payload = json.loads(response['Payload'].read().decode('utf-8'))
-
-        print(json.dumps(response_payload, indent=2))
+        # Sanitize the entire payload
+        dc_payload = sanitize_for_json(dc_payload)
         
-        if response_payload.get('status') == 'success':
-            return update_table(response_payload, bol_no)
+        # --- LOG REQUEST BEFORE API CALL ---
+        user_id = token_data.get('domain_id') if token_data else 'system'
+        service = 'generate_delivery_challan'
+        source = 'supertax'
+        log_id = log_supertax_request(service, source, user_id, dc_payload, postgres_c)
+
+        start_time = datetime.now()
+        # Invoke the Supertax Lambda ASYNCHRONOUSLY
+        res = requests.post(SUPERTAX_URL, json=dc_payload, headers={"x-api-key": SUPERTAX_API_KEY})
+        logger.info(f"invocation of Supertax initiated for delivery challan generation for BOL {bol_no}")
+
+        # Calculate response time
+        end_time = datetime.now()
+        response_time_ms = int((end_time - start_time).total_seconds() * 1000)
+        
+        # Parse response
+        try:
+            response_data = res.json()
+        except ValueError:
+            response_data = {"error": "Invalid JSON response", "text": res.text}
+        
+        # Determine processing status
+        processing_status = 'SUCCESS' if res.status_code == 200 else 'FAILED'
+        error_message = None if res.status_code == 200 else response_data.get('error', res.text)
+        
+        # --- LOG RESPONSE AFTER API CALL ---
+        if log_id:
+            log_supertax_response(
+                log_id=log_id,
+                response_payload=response_data,
+                response_time_stamp=end_time,
+                postgres_c=postgres_c
+            )
+        
+        logger.info(f"Supertax API response for BOL {bol_no}: status={res.status_code}, time={response_time_ms}ms")
+        
+        # Return based on status
+        # Return based on status
+        if response_data.get('status') == 'POSTED' or response_data.get('status') == 'PENDING' or response_data.get('status') == 'SUCCESS':
+            return {
+                'status': 'Success',
+                'bolNo': bol_no,
+                'data': response_data
+            }
         else:
-            return _error_response("Failed to generate delivery challan", 500, response_payload)
+            return {
+                'status': 'Failed',
+                'bolNo': bol_no,
+                'error': error_message,
+                'statusCode': res.status_code
+            }
+        
 
     except Exception as e:
         logger.error(f"Error in generate_challan: {str(e)}", exc_info=True)
-        return _error_response("Failed to generate delivery challan", 500, detail=str(e))
+        return error_response(error="Failed", status_code=500, details=str(e))
+    
+def generate_single_dc_wrapper(event, bol_no, token_data):
+    """
+    Helper function to adapt the existing logic for threading.
+    """
+    try:
+        # Construct a synthetic event
+        mock_event = {
+            'queryStringParameters': {'bolNo': str(bol_no)},
+            'params': {'querystring': {'bolNo': str(bol_no)}} 
+        }
+        auth = event.get("headers").get("Authorization")
+        result = generate_challan(mock_event, token_data, auth)
+        
+        status = 'PENDING' if result.get('status') == 'Success' else 'Failed'
+        
+        return {
+            'bolNo': bol_no,
+            'status': status,
+            'url': None
+            #'details': result
+        }
+
+    except Exception as e:
+        logger.error(f"Thread error for BOL {bol_no}: {str(e)}")
+        return {
+            'bolNo': bol_no,
+            'status': 'Failed',
+            'error': str(e)
+        }
+
+def generate_bulk_dcs(event, token_data=None):
+    """
+    Generates Delivery Challans for all the shipments in a trip concurrently.
+    """
+    try:
+        # 1. Parse Input
+        # Support both proxy (body) and non-proxy (queryStringParameters) inputs
+        trip_id = None
+        if 'body' in event:
+            try:
+                body = json.loads(event.get('body', '{}'))
+                trip_id = body.get('tripId')
+                from_loc = body.get('fromLoc')
+            except:
+                pass
+        
+        if not trip_id:
+             # Fallback to query params
+             query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
+             trip_id = query_params.get('tripId')
+             from_loc = query_params.get('fromLoc')
+
+        if not trip_id:
+            return error_response(
+                error="Failed", 
+                status_code=400, 
+                details="Missing required parameter: tripId"
+            )
+
+        # Use employee_id from token_data
+        user_id = token_data.get('domain_id') if token_data else 'unknown'
+
+        # 2. Get Distinct BOLs for the Trip
+        bol_sql = text(f"""
+            SELECT DISTINCT bol_no
+            FROM {TRAN_SCHEMA}.shipment
+            WHERE trip_id = :trip_id
+            AND from_loc = :from_loc
+            AND bol_no IS NOT NULL
+        """)
+        
+        with postgres_c.begin() as connection:
+            bol_df = pd.read_sql(bol_sql, con=connection, params={'trip_id': str(trip_id), 'from_loc': from_loc})
+        
+        bol_list = bol_df['bol_no'].tolist()
+        
+        if not bol_list:
+            return error_response(
+                error="Failed", 
+                status_code=404, 
+                details=f"No shipments found for Trip ID {trip_id}"
+            )
+
+        logger.info(f"Found {len(bol_list)} BOLs for Trip {trip_id}: {bol_list}. Starting parallel generation.")
+
+        # 3. Execute in Parallel using ThreadPool
+        results = []
+        with ThreadPoolExecutor(max_workers=10) as executor:
+            # Submit all tasks
+            future_to_bol = {
+                executor.submit(generate_single_dc_wrapper, event, bol, token_data): bol 
+                for bol in bol_list
+            }
+            
+            # Gather results as they complete
+            for future in as_completed(future_to_bol):
+                bol = future_to_bol[future]
+                try:
+                    data = future.result()
+                    results.append(data)
+                except Exception as exc:
+                    logger.error(f"BOL {bol} generated an exception: {exc}")
+                    results.append({'bolNo': bol, 'status': 'Failed', 'error': str(exc)})
+
+        # 4. Summarize Results
+        success_count = sum(1 for r in results if r['status'] == 'Success')
+        
+        response_data = {
+            "tripId": trip_id,
+            "totalBols": len(bol_list),
+            "successCount": success_count,
+            "failedCount": len(bol_list) - success_count,
+            "details": results
+        }
+        
+        res = {
+            "statusCode": 200,
+            "msg": "Processing Complete",
+            "result": response_data
+        }
+        return to_proxy_response(res)
+
+    except Exception as e:
+        logger.error(f"Error in bulk generation: {str(e)}", exc_info=True)
+        return error_response(
+            error="Failed", 
+            status_code=500, 
+            details=f"Failed to process bulk Delivery Challans: {str(e)}"
+        )

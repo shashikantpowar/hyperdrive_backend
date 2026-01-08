@@ -32,6 +32,7 @@ class Settings():
     AWS_REGION = os.environ.get("REGION", "ap-south-1")
     LOG_LEVEL = int(os.environ.get("LOG_LEVEL", "20"))
     ENV = os.environ.get("ENV", "local")
+    BASE_URL = os.environ.get("BASE_URL", "https://fleet.dev.more.in/")
 
     logger = logging.getLogger(__name__)
     logger.setLevel(LOG_LEVEL)
@@ -57,7 +58,7 @@ class Settings():
     DB_HOST = credentials["DB_HOST"]
     DB_PORT = credentials["DB_PORT"]
     DB_NAME = credentials["DB_NAME"]
-    MASTER_SCHEMA = "master" if ENV == "PROD" else "master_dev"
+    MASTER_SCHEMA = "master"
     OPEN_AI_KEY = credentials["OPENAI_API_KEY"]
     GOOGLE_MAPS_API_KEY = credentials["GOOGLE_MAPS_API_KEY"]
     GOOGLE_API_KEY = credentials["GOOGLE_API_KEY"]
@@ -73,11 +74,16 @@ class Settings():
     DOCUVERSE_API_KEY = credentials["DOCUVERSE_API_KEY"]
     # DOCUVERSE_API_KEY ="qs-RrWH5tJsmOw_X3a69I2nRTqQaBDceMR2YjiV8SVrm1md7d9MZUX7Bnenm0iMgRNgQRojp4X5FMa3XVTkNWzL-5Zw9Lgzyruq70W_UDIKY96k"
     SSO_PUBLIC_KEY_URI = credentials["SSO_PUBLIC_KEY_URI"]
-    SSO_AUDIENCE = os.environ.get("SSO_AUDIENCE","fleet_uat")
-    APPLICATION_NAME = "hyperdrive_prod" if ENV == "PROD" else "hyperdrive_uat"
-
+    APP_SERVICE_ACCOUNT = credentials["APP_SERVICE_ACCOUNT"]
+    ADMIN_EMAIL = "ganesh.raut@moreretail.in"
+    CHAT_SCOPE = ["https://www.googleapis.com/auth/chat.bot"]
+    DIR_SCOPE  = ["https://www.googleapis.com/auth/admin.directory.user.readonly"]
     IDIFY_API_ENDPOINT = credentials["IDIFY_API_ENDPOINT"]
     IDFY_API_KEY = credentials["IDFY_API_KEY"] 
     IDFY_ACCOUNT_ID = credentials["IDFY_ACCOUNT_ID"]
+    FIREBASE_SERVICE_ACCOUNT = credentials.get("FIREBASE_SERVICE_ACCOUNT")
+    
+    SSO_AUDIENCE = os.environ.get("SSO_AUDIENCE","fleet_uat")
+    APPLICATION_NAME = "hyperdrive_prod" if ENV == "PROD" else "hyperdrive_uat"
 
 secrets = Settings()

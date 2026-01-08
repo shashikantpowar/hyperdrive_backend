@@ -9,6 +9,9 @@ from datetime import datetime
 import logging
 import jwt
 from aws_lambda_powertools.utilities.validation import SchemaValidationError, validate
+from concurrent.futures import ThreadPoolExecutor
+from sqlalchemy import text
+import pandas as pd
 from config import *
 import schemas
 import get_trips
@@ -21,8 +24,14 @@ import tax_invoice
 import wms_trips
 import intermediate_stop_apis
 from auth import is_authorized
-from utils.constants import TOKEN_EXPIRED,INVALID_TOKEN,SOMETHING_WENT_WRONG
+from utils.constants import TOKEN_EXPIRED,INVALID_TOKEN,SOMETHING_WENT_WRONG,SUCCESS
 from more_sso import auth_required, init_sso_config, root_auth_required
+from utils.http_response import *
+from utils.funcs import *
+from modules.breakdown.handler import update_trip_breakdown_vehicle, create_brkdown_trip
+from modules.padlock.handler import assign_padlock, open_padlock, update_padlock_status, un_assign_padlock
+import update_trips
+import webhook_handler
 
 init_sso_config(
  public_key_uri=MORE_SSO_PUBLIC_KEY_URI,
@@ -42,69 +51,51 @@ logger.addHandler(handler)
 session = boto3.session.Session()
 s3 = boto3.resource('s3')
 
-logger.info("all imports done")
-
-def response(status_code, result, msg="success"):
-    """Standard response format."""
-    return {
-        "statusCode": status_code,
-        "msg": msg,
-        "result": result
-    }
-    
-def _error_response(message, status_code, detail=None):
-    """Standardized error response format."""
-    return {
-        'statusCode': status_code,
-        'msg': message,
-        'result': detail
-        }
-
-
-def get_payload(event):
-    """
-    Parse and return the JSON payload from the event's body,
-    handling both proxy ('body') and non-proxy ('body-json') integrations.
-    """
+# Helper to run a generation function and extract the clean result
+def _execute_and_extract(func, event, token_data):
     try:
-        # Check for proxy integration first
-        if 'body' in event and event['body']:
-            return json.loads(event['body'])
-        # Fallback to non-proxy integration
-        elif 'body-json' in event:
-            return event['body-json']
-        else:
-            return {}
+        response = func(event, token_data=token_data)
+        
+        # If response is a proxy response (dict with 'body' string), parse it
+        if isinstance(response, dict) and 'body' in response:
+            body = json.loads(response['body'])
+            return body.get('result', {})
+        
+        # If response is a raw dict
+        return response.get('result', {})
     except Exception as e:
-        raise ValueError(f"Error parsing JSON body: {str(e)}")
+        logger.error(f"Error in parallel execution: {str(e)}")
+        return {"error": str(e), "status": "Failed"}
 
-
-def main(event, context):
+def main(event, context=None):
     logger.info("Event received: %s", event)
-    raw_path = event["context"]["resource-path"]
+    raw_path = event.get("resource")
     # Extract token from headers
     print("auth****")
-    print(event.get('params').get('header').get('Authorization'))
-    token_data = is_authorized(event.get('params').get('header').get('Authorization'))
+    print(event.get("headers").get("Authorization"))
+    token_data = is_authorized(event.get("headers").get("Authorization"))
     print(token_data)
     if not token_data and raw_path not in WMS_PATHS:
-            return _error_response(status_code=401, message=INVALID_TOKEN)
+            #return _error_response(status_code=401, message=INVALID_TOKEN)
+            res = {
+                "status_code":401,
+                "message": INVALID_TOKEN
+            }
+            return to_proxy_response(res)
 
     logger.info("Routing path: %s", raw_path)
 
     try:
-        if raw_path == '/v1/trips': # rename to get_new_projects
+        if raw_path == '/v1/trips/tripsList':
             #return get_trips.handle_get_created_trips(event)
             try:
-                #query_params = event.get('queryStringParameters', {}) or {}
-                #user_id = auth_res['user_info']['user_id']
                 query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
-                user_id = 'admin_user'
+                user_id = token_data.get('employee_id') if token_data else 'system'
                 # Extract parameters with defaults
                 params = {
                     "page": int(query_params.get("page", 1)),
                     "page_size": int(query_params.get("page_size", 20)),
-                    "order": query_params.get("order", "desc").lower(),
+                    "sortOrder": query_params.get("sortOrder", "desc").lower(),
                     "user": user_id,
                     "trip_date": query_params.get("trip_date", ""),
                     "origin": query_params.get("origin", ""),
@@ -114,54 +105,39 @@ def main(event, context):
 
                 # Validate using AWS Lambda Powertools
                 validate(event=params, schema=schemas.TRIPS)
-                return get_trips.handle_get_created_trips(event)
+                return get_trips.handle_get_created_trips(event, token_data=token_data)
 
             except SchemaValidationError as exception:
-                return _error_response(message=str(exception), status_code=500)
+                return error_response(error="Failed", details=str(exception), status_code=500)
             except Exception as exception:
-                return _error_response(message=str(exception), status_code=500)
+                return error_response(error="Failed", details=str(exception), status_code=500)
 
-        if raw_path == '/v1/trips/presigned_url':
+        if raw_path == '/v1/trips/presignedUrl':
             payload = get_payload(event)
             validate(event=payload, schema=schemas.PRE_SIGNED_URL_POST)
-            return generate_s3_urls.pre_signed_url_post(payload)
+            return generate_s3_urls.pre_signed_url_post(event, token_data=token_data)
 
-        if raw_path == '/v1/trips/vehicle_list':
+        if raw_path == '/v1/trips/vehicleList':
             #payload = get_payload(event)
             #validate(event=payload, schema=schemas.GET_AVAILABLE_VEHICLES)
-            return get_trips.get_available_vehicles(event)
+            return get_trips.get_available_vehicles(event, token_data=token_data)
 
-        if raw_path == '/v1/trips/vehicle_details':
-            query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
-            params = {
-            "fleet_id": int(query_params.get("fleet_id"))
-            }
-            validate(event=params, schema=schemas.VEHICLE_DETAILS)
-            return get_trips.get_vehicle_details(event)
+        if raw_path == '/v1/trips/vehicleDetails':
+            return get_trips.get_vehicle_details(event, token_data=token_data)
         
-        if raw_path == '/v1/trips/rate_details':
+        if raw_path == '/v1/trips/rateDetails':
             query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
             params = {
             "rateId": int(query_params.get("rateId"))
             }
             validate(event=params, schema=schemas.RATE_DETAILS)
-            return get_trips.get_rate_details(event)
+            return get_trips.get_rate_details(event, token_data=token_data)
         
-        if raw_path == '/v1/trips/route_details':
-            query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
-            params = {
-            "routeId": int(query_params.get("routeId"))
-            }
-            validate(event=params, schema=schemas.ROUTE_DETAILS)
-            return get_trips.get_route_details(event)
+        if raw_path == '/v1/trips/routeDetails':
+            return get_trips.get_route_details(event, token_data=token_data)
 
-        if raw_path == '/v1/trips/trip_route':
-            query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
-            params = {
-            "trip_id": int(query_params.get("trip_id"))
-            }
-            validate(event=params, schema=schemas.TRIP_ROUTE)
-            return get_trips.get_trip_route(event)
+        if raw_path == '/v1/trips/tripRoute':
+            return get_trips.get_trip_route(event, token_data=token_data)
 
         if raw_path == '/v1/locations':
             query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
@@ -169,24 +145,25 @@ def main(event, context):
                 "loc_type": query_params.get("loc_type")
             }
             validate(event=params, schema=schemas.GET_LOCATIONS)
-            return location_apis.get_locations(event)
+            return location_apis.get_locations(event, token_data=token_data)
 
-        if raw_path == '/v1/trips/mark_non_ops':
+        if raw_path == '/v1/trips/markNonOps':
+            print("inside marknonops route")
             payload = get_payload(event)
-            req_type = payload.get('type')
+            req_type = payload.get("type")
             if req_type == 'route':
                 validate(event=payload, schema=schemas.MARK_NON_OPS_ROUTE)
-                return get_trips.mark_non_ops_route(event, token_data=token_data)
+                return update_trips.mark_non_ops_route(event, token_data=token_data)
             else:
                 validate(event=payload, schema=schemas.MARK_NON_OPS_TRIP)
-                return get_trips.mark_non_ops_trip(event, token_data=token_data)
+                return update_trips.mark_non_ops_trip(event, token_data=token_data)
 
-        if raw_path == '/v1/trips/assign_vehicle':
+        if raw_path == '/v1/trips/assignVehicle':
             payload = get_payload(event)
             validate(event=payload, schema=schemas.ASSIGN_VEHICLE)
-            return get_trips.assign_vehicle(event, token_data=token_data)
+            return update_trips.assign_vehicle(event, token_data=token_data)
 
-        if raw_path == '/v1/update_s3_key':
+        if raw_path == '/v1/updateS3Key':
             payload = get_payload(event)
             validate(event=payload, schema=schemas.UPDATE_S3_KEY)
             return generate_s3_urls.update_s3_key(event, token_data=token_data)
@@ -197,7 +174,7 @@ def main(event, context):
                 "searchKey": query_params.get("searchKey", "")
             }
             validate(event=params, schema=schemas.GET_LOCS)
-            return ad_hoc_trips.get_locs(event)
+            return ad_hoc_trips.get_locs(event, token_data=token_data)
 
         if raw_path == '/v1/ad_hoc_trips/contracts':
             query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
@@ -205,18 +182,18 @@ def main(event, context):
                 "freightMethod": query_params.get("freightMethod", "")
             }
             validate(event=params, schema=schemas.GET_CONTRACTS)
-            return ad_hoc_trips.get_contracts(event)
+            return ad_hoc_trips.get_contracts(event, token_data=token_data)
 
         if raw_path == '/v1/ad_hoc_trips/rates':
             #payload = get_payload(event)
-            return ad_hoc_trips.get_rates(event)
+            return ad_hoc_trips.get_rates(event, token_data=token_data)
 
         if raw_path == '/v1/ad_hoc_trips/vehicles':
             #payload = get_payload(event)
             #validate(event=payload, schema=schemas.ASSIGN_VEHICLE)
             return ad_hoc_trips.get_vehicles()
         
-        if raw_path == '/v1/ad_hoc_trips/check_loc_in_trips':
+        if raw_path == '/v1/ad_hoc_trips/checkLocInTrips':
             # payload = get_payload(event)
             # validate(event=payload, schema=schemas.CHECK_LOC_IN_TRIPS)
             query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
@@ -224,57 +201,62 @@ def main(event, context):
             "locCode": int(query_params.get("locCode"))
             }
             validate(event=params, schema=schemas.CHECK_LOC_IN_TRIPS)
-            return ad_hoc_trips.check_loc_in_trips(event)
+            return ad_hoc_trips.check_loc_in_trips(event, token_data=token_data)
 
-        if raw_path == '/v1/ad_hoc_trips/create_ad_hoc_trip':
+        if raw_path == '/v1/ad_hoc_trips/createAdHocTrip':
             payload = get_payload(event)
             validate(event=payload, schema=schemas.CREATE_AD_HOC_TRIP)
-            return ad_hoc_trips.handle_ad_hoc_trip_create(event)
+            return ad_hoc_trips.handle_ad_hoc_trip_create(event, token_data=token_data)
         
-        if raw_path == '/v1/trips/get_trip_vehicle_details':
+        if raw_path == '/v1/trips/getTripVehicleDetails':
             query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
             params = {
             "tripId": int(query_params.get("tripId"))
             }
             validate(event=params, schema=schemas.GET_AVAILABLE_VEHICLES)
-            return get_trips.get_trip_vehicle_details(event)
+            return get_trips.get_trip_vehicle_details(event, token_data=token_data)
 
-        if raw_path == '/v1/trips/trip_progress_details':
+        if raw_path == '/v1/trips/tripProgressDetails':
             query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
             params = {
             "tripId": int(query_params.get("tripId"))
             }
             validate(event=params, schema=schemas.TRIP_PROGRESS_DETAILS)
-            return get_trips.trip_progress_details(event)
+            return get_trips.trip_progress_details(event, token_data=token_data)
         
-        if raw_path == '/v1/trips/propose_updated_distance':
+        if raw_path == '/v1/trips/proposeUpdatedDistance':
             payload = get_payload(event)
             validate(event=payload, schema=schemas.PROPOSE_UPDATED_DISTANCE)
-            return get_trips.propose_updated_distance(event, token_data=token_data)
+            return update_trips.propose_updated_distance(event, token_data=token_data)
 
-        if raw_path == '/v1/trips/update_trip_track':
+        if raw_path == '/v1/trips/updateTripTrack':
             payload = get_payload(event)
             validate(event=payload, schema=schemas.UPDATE_TRIP_TRACK)
-            return get_trips.update_trip_track(event)
-        
-        if raw_path == '/v1/trips/update_trip_status':
+            return update_trips.update_trip_track(event, token_data=token_data)
+
+        if raw_path == '/v1/trips/updateTripStatus':
             payload = get_payload(event)
             validate(event=payload, schema=schemas.UPDATE_TRIP_STATUS)
-            return get_trips.update_trip_status(event)
+            return update_trips.update_trip_status(event, token_data=token_data)
 
-        if raw_path == '/v1/trips/doc_generation':
+        if raw_path == '/v1/trips/docGeneration':
             query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
             params = {
             "bolNo": int(query_params.get("bolNo")),
-            "docType": query_params.get("docType")
+            "docType": query_params.get("docType"),
+            "mode": query_params.get("mode")
             }
             validate(event=params, schema=schemas.DOC_GENERATION)
             if params.get("docType") == "invoice":
-                return tax_invoice.generate_tax_invoice(event)
+                return tax_invoice.generate_tax_invoice(event, token_data=token_data)
             elif params.get("docType") == "challan":
-                return delivery_challan.generate_challan(event)
+                return delivery_challan.generate_challan(event, token_data=token_data)
             elif params.get("docType") == "ewaybill":
-                return eway_bill.generate_ewaybill(event)
+                if params.get("mode") == "manual":
+                    manual_payload = {"loc": query_params.get("loc"), "trip_id": query_params.get("tripId")}
+                    return eway_bill.generate_manual_ewaybill(manual_payload)                                    
+                else:
+                    return eway_bill.generate_ewaybill(event, token_data=token_data)
 
         if raw_path == '/v1/trips/wms_trips':
             query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
@@ -283,17 +265,25 @@ def main(event, context):
             }
             validate(event=params, schema=schemas.WMS_TRIPS)
             return wms_trips.get_trips(event)
+        
+        if raw_path == '/v1/trips/wms_trip_validate':
+            query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
+            params = {
+            "tripId": int(query_params.get("tripId"))
+            }
+            validate(event=params, schema=schemas.WMS_TRIP_VALIDATE)
+            return wms_trips.wms_trip_validate(event)
 
-        if raw_path == '/v1/trips/check_loc_shipment':
+        if raw_path == '/v1/trips/checkLocShipment':
             query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
             params = {
             "locCode": int(query_params.get("locCode")),
             "tripId": int(query_params.get("tripId"))
             }
             validate(event=params, schema=schemas.CHECK_LOC_SHIPMENT)
-            return intermediate_stop_apis.check_loc_shipment(event)
+            return intermediate_stop_apis.check_loc_shipment(event, token_data=token_data)
 
-        if raw_path == '/v1/trips/check_geo_fencing':
+        if raw_path == '/v1/trips/checkGeoFencing':
             query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
             params = {
             "locCode": int(query_params.get("locCode")),
@@ -301,41 +291,251 @@ def main(event, context):
             "userLongitude": float(query_params.get("userLongitude"))
             }
             validate(event=params, schema=schemas.CHECK_GEO_FENCING)
-            return intermediate_stop_apis.check_geo_fencing(event)
+            return intermediate_stop_apis.check_geo_fencing(event, token_data=token_data)
 
-        if raw_path == '/v1/trips/end_trip':
+        if raw_path == '/v1/trips/endTrip':
             payload = get_payload(event)
             validate(event=payload, schema=schemas.END_TRIP)
-            return get_trips.end_trip(event, token_data=token_data)
-
-        if raw_path == '/v1/trips/doc_gen_status':
-            query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
-            params = {
-            "tripId": int(query_params.get("tripId"))
-            }
-            validate(event=params, schema=schemas.DOC_GEN_STATUS)
-            return get_trips.doc_gen_status(event, token_data=token_data)
+            body = event.get("body")
+            json_body = json.loads(body) if body else {}
+            payload = {camel_to_snake_case(k): v for k, v in json_body.items()}            
+            response = get_trips.end_trip(payload, token_data=token_data)
+            return to_proxy_response(response)
         
-        if raw_path == '/v1/trips/is_doc_gen_required':
-            query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
-            params = {
-            "tripId": query_params.get("tripId"),
-            "locCode": query_params.get("locCode")
-            }
-            validate(event=params, schema=schemas.IS_DOC_GEN_REQUIRED)
+        if raw_path == '/v1/trips/isDocGenRequired':
             return get_trips.is_doc_gen_required(event, token_data=token_data)
+        
+        if raw_path == '/v1/trips/deleteTripImage':
+            return generate_s3_urls.delete_trip_image(event, token_data=token_data)
+
+        if raw_path == '/v1/trips/fmsVendorList':
+            return get_trips.fms_vendor_list(event, token_data=token_data)
+
+        if raw_path == '/v1/trips/contracts':
+            return get_trips.contracts(event, token_data=token_data)
+
+        if raw_path == '/v1/trips/updateTripBreakdownVehicle':
+            body = event.get("body")
+            json_body = json.loads(body) if body else {}
+            payload = {camel_to_snake_case(k): v for k, v in json_body.items()}            
+            response = update_trip_breakdown_vehicle(event=payload, token_data=token_data)
+            return to_proxy_response(response)
+        
+        if raw_path == '/v1/trips/updateSequence':
+            payload = get_payload(event)
+            validate(event=payload, schema=schemas.UPDATE_TRIP_SEQUENCE)
+            return update_trips.update_trip_stop_sequence(event, token_data=token_data)
+        
+        # if raw_path == '/v1/trips/docGeneration/bulk':
+        #     payload = get_payload(event)
+        #     req_type = payload.get("documentType")
+        #     mode = payload.get("mode")
+        #     # Case 1: Generate All Documents
+        #     if req_type == "all":
+        #         logger.info("Starting parallel generation for ALL document types.")
+                
+        #         with ThreadPoolExecutor(max_workers=3) as executor:
+        #             # Submit tasks
+        #             future_ewb = executor.submit(_execute_and_extract, eway_bill.generate_bulk_ewaybills, event, token_data)
+        #             future_tax = executor.submit(_execute_and_extract, tax_invoice.generate_bulk_tax_invoices, event, token_data)
+        #             future_dc = executor.submit(_execute_and_extract, delivery_challan.generate_bulk_dcs, event, token_data)
+                    
+        #             # Gather results
+        #             results = {
+        #                 "ewayBill": future_ewb.result(),
+        #                 "taxInvoice": future_tax.result(),
+        #                 "deliveryChallan": future_dc.result()
+        #             }
+                
+        #         return to_proxy_response({
+        #             "statusCode": 200,
+        #             "msg": "Bulk Generation Complete",
+        #             "result": results
+        #         })
+        #     # Case 2: Specific Document Types
+        #     if req_type == "ewayBill":
+        #         if mode == "manual":
+        #             manual_payload = {"loc": payload.get("fromLoc"), "trip_id": payload.get("tripId")}
+        #             return eway_bill.generate_manual_ewaybill(manual_payload)                
+        #         return eway_bill.generate_bulk_ewaybills(event, token_data=token_data)
+        #     elif req_type == "taxInvoice":
+        #         return tax_invoice.generate_bulk_tax_invoices(event, token_data=token_data)
+        #     elif req_type == "deliveryChallan":
+        #         return delivery_challan.generate_bulk_dcs(event, token_data=token_data)
+        #     else:
+        #         return error_response(error="Failed", details="Invalid document type", status_code=400)
+
+        if raw_path == '/v1/trips/docGeneration/bulk':
+            payload = get_payload(event)
+            req_type = payload.get("documentType")
+            mode = payload.get("mode")
+            trip_id = payload.get('tripId')
+            from_loc = payload.get('fromLoc')
+            
+            # Case 1: Generate All Documents
+            if req_type == "all":
+                logger.info("Starting parallel generation for ALL document types.")
+                
+                # First, determine which documents to generate based on GSTIN
+                try:
+                    # Get BOL list and check GSTIN conditions
+                    bol_sql = text(f"""
+                        SELECT DISTINCT s.bol_no, sl.gstin as seller_gstin, bl.gstin as buyer_gstin
+                        FROM {TRAN_SCHEMA}.shipment s
+                        LEFT JOIN master.loc sl ON s.from_loc = sl.loc
+                        LEFT JOIN master.loc bl ON s.to_loc = bl.loc
+                        WHERE s.trip_id = :trip_id
+                        AND s.from_loc = :from_loc
+                        AND s.bol_no IS NOT NULL
+                    """)
+                    
+                    with postgres_c.begin() as connection:
+                        bol_df = pd.read_sql(bol_sql, con=connection, params={
+                            'trip_id': str(trip_id), 
+                            'from_loc': from_loc
+                        })
+                    
+                    if bol_df.empty:
+                        return error_response(
+                            error="Failed", 
+                            status_code=404, 
+                            details=f"No shipments found for Trip ID {trip_id}"
+                        )
+                    
+                    # Check if GSTINs are same or different
+                    # Assuming all BOLs in a trip have same from_loc and to_loc
+                    seller_gstin = bol_df['seller_gstin'].iloc[0]
+                    buyer_gstin = bol_df['buyer_gstin'].iloc[0]
+                    
+                    same_gstin = (seller_gstin == buyer_gstin)
+                    
+                    logger.info(f"Trip {trip_id}: Seller GSTIN={seller_gstin}, Buyer GSTIN={buyer_gstin}, Same={same_gstin}")
+                    
+                    # Prepare futures dictionary
+                    futures = {}
+                    
+                    with ThreadPoolExecutor(max_workers=3) as executor:
+                        # Always generate E-way bill
+                        futures['ewayBill'] = executor.submit(
+                            _execute_and_extract, 
+                            eway_bill.generate_bulk_ewaybills, 
+                            event, 
+                            token_data
+                        )
+                        
+                        # Conditionally generate Tax Invoice OR Delivery Challan
+                        if same_gstin:
+                            # Same GSTIN -> Generate Delivery Challan only
+                            logger.info("Same GSTIN detected - generating Delivery Challan")
+                            futures['deliveryChallan'] = executor.submit(
+                                _execute_and_extract, 
+                                delivery_challan.generate_bulk_dcs, 
+                                event, 
+                                token_data
+                            )
+                        else:
+                            # Different GSTIN -> Generate Tax Invoice only
+                            logger.info("Different GSTIN detected - generating Tax Invoice")
+                            futures['taxInvoice'] = executor.submit(
+                                _execute_and_extract, 
+                                tax_invoice.generate_bulk_tax_invoices, 
+                                event, 
+                                token_data
+                            )
+                        
+                        # Gather results
+                        results = {key: future.result() for key, future in futures.items()}
+                    
+                    return to_proxy_response({
+                        "statusCode": 200,
+                        "msg": "Bulk Generation Complete",
+                        "result": results,
+                        "metadata": {
+                            "sameGstin": same_gstin,
+                            "generatedDocuments": list(results.keys())
+                        }
+                    })
+                    
+                except Exception as e:
+                    logger.error(f"Error in bulk document generation: {str(e)}", exc_info=True)
+                    return error_response(
+                        error="Failed", 
+                        status_code=500, 
+                        details=f"Failed to process bulk documents: {str(e)}"
+                    )
+        
+        if raw_path == '/v1/trips/webhook/status':
+            payload = get_payload(event)
+            validate(event=payload, schema=schemas.TRIP_STATUS_WEBHOOK)
+            return webhook_handler.handle_trip_status_webhook(event, token_data=token_data)
+
+        if raw_path == '/v1/trips/assignPadlock':
+            body = event.get("body")
+            json_body = json.loads(body) if body else {}
+            payload = {camel_to_snake_case(k): v for k, v in json_body.items()}            
+            response = assign_padlock(event=payload, token_data=token_data)
+            return to_proxy_response(response)
+
+        if raw_path == '/v1/trips/unassignPadlock':
+            body = event.get("body")
+            json_body = json.loads(body) if body else {}
+            payload = {camel_to_snake_case(k): v for k, v in json_body.items()}            
+            response = un_assign_padlock(event=payload, token_data=token_data)
+            return to_proxy_response(response)
+
+        if raw_path == '/v1/trips/openPadlock':
+            body = event.get("body")
+            json_body = json.loads(body) if body else {}
+            payload = {camel_to_snake_case(k): v for k, v in json_body.items()}            
+            response = open_padlock(event=payload, token_data=token_data)
+            return to_proxy_response(response)
+
+        if raw_path == '/v1/trips/updatePadlockStatus':
+            body = event.get("body")
+            json_body = json.loads(body) if body else {}
+            payload = {camel_to_snake_case(k): v for k, v in json_body.items()}            
+            response = update_padlock_status(event=payload, token_data=token_data)
+            return to_proxy_response(response)
+        
+        if raw_path == '/v1/trips/locInTripValidation':
+            query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
+            loc_codes_str = query_params.get("locCodes")
+            source = query_params.get("source")
+            try:
+                loc_codes = json.loads(loc_codes_str)
+            except (json.JSONDecodeError, TypeError):
+                loc_codes = []
+            params = {
+                "tripId": int(query_params.get("tripId")),
+                "locCodes": loc_codes,
+                "source": source
+            }
+            validate(event=params, schema=schemas.LOC_IN_TRIP_VALIDATION)
+            if source == 'wmsplus':
+                return webhook_handler.validate_locs_in_trip_wms(event)
+            elif source == 'simplus':
+                return webhook_handler.validate_locs_in_trip(event)
+
+
+        if raw_path == '/v1/trips/createBrkdownTrip':
+            body = event.get("body")
+            json_body = json.loads(body) if body else {}
+            payload = {camel_to_snake_case(k): v for k, v in json_body.items()}            
+            auth_token = event.get("headers", {}).get("Authorization")
+            response = create_brkdown_trip(event=payload, token_data=token_data, auth_token=auth_token)
+            return to_proxy_response(response)
 
         else:
-            return response(404, "Endpoint not found", "error")
+            return error_response(status_code=404, details="Endpoint not found", error="Failed")
 
     except SchemaValidationError as e:
         logger.error("Schema validation failed: %s", str(e))
-        return response(400, str(e), "error")
+        return error_response(status_code=400, details=str(e), error="Failed")
 
     except ValueError as e:
         logger.error("Invalid payload: %s", str(e))
-        return response(400, str(e), "error")
+        return error_response(status_code=400, details=str(e), error="Failed")
 
     except Exception as e:
         logger.exception("Unhandled exception")
-        return response(500, str(e), "error")
+        return error_response(status_code=400, details=str(e), error="Failed")

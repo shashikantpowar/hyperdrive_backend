@@ -7,7 +7,7 @@ import boto3
 import requests
 from sqlalchemy.exc import IntegrityError
 from modules.approval.service import ApprovalService
-from datetime import datetime, date
+from datetime import datetime, date, timezone, timedelta
 
 
 class FleetNotFound(Exception):
@@ -212,19 +212,22 @@ class FleetService:
             except Exception:
                 return None
 
-        permit_upto = parse_date(payload.get("permit_valid_upto"))
-        pucc_upto = parse_date(payload.get("pucc_upto"))
-        insurance_upto = parse_date(payload.get("insurance_upto"))
-
-        # Deactivate if any are expired or missing
-        if (
-            (permit_upto and permit_upto <= today)
-            or (pucc_upto and pucc_upto <= today)
-            or (insurance_upto and insurance_upto <= today)
-        ):
+        if (not permit_upto) or (not pucc_upto) or (not insurance_upto):
             payload["is_active"] = False
-        else:
-            payload["is_active"] = True
+        else:    
+            permit_upto = parse_date(payload.get("permit_valid_upto"))
+            pucc_upto = parse_date(payload.get("pucc_upto"))
+            insurance_upto = parse_date(payload.get("insurance_upto"))
+
+            # Deactivate if any are expired or missing
+            if (
+                (permit_upto and permit_upto <= today)
+                or (pucc_upto and pucc_upto <= today)
+                or (insurance_upto and insurance_upto <= today)
+            ):
+                payload["is_active"] = False
+            else:
+                payload["is_active"] = True
 
         gross = float(data.get("vehicle_gross_weight", 0))
         print("🐍 File: fleet/service.py | Line: 200 | create ~ gross",gross)
@@ -235,21 +238,47 @@ class FleetService:
 
         if gross <= 0 or unladen <= 0 or payload_wt <= 0:
             raise PayloadDifference
-        gross = gross / 1000
-        unladen = unladen / 1000
+
+        gross_ton = gross / 1000.0
+        unladen_ton = unladen / 1000.0
+
+        print("🐍 gross_ton", gross_ton)
+        print("🐍 unladen_ton", unladen_ton)
+        
         diff = gross - unladen
         print("🐍 File: fleet/service.py | Line: 210 | create ~ diff",diff)
-        if diff <= 0:
-            raise PayloadDifference
+        capacity_ton = gross_ton - unladen_ton
+        print("🐍 capacity_ton", capacity_ton)        
+        if capacity_ton <= 0:
+            raise PayloadDifference        
+        # if diff <= 0:
+        #     raise PayloadDifference
 
-        min_allowed = diff * 0.75
-        print("🐍 File: fleet/service.py | Line: 215 | create ~ min_allowed",min_allowed)
-        max_allowed = diff * 1.25
-        print("🐍 File: fleet/service.py | Line: 217 | create ~ max_allowed",max_allowed)
+        # min_allowed = diff * 0.75
+        # print("🐍 File: fleet/service.py | Line: 215 | create ~ min_allowed",min_allowed)
+        # max_allowed = diff * 1.25
+        # print("🐍 File: fleet/service.py | Line: 217 | create ~ max_allowed",max_allowed)
+
+        min_allowed = capacity_ton * 0.75
+        print("🐍 File: fleet/service.py | Line: 260 | parse_date ~ min_allowed",min_allowed)
+        max_allowed = capacity_ton * 1.25
+        print("🐍 File: fleet/service.py | Line: 262 | parse_date ~ max_allowed",max_allowed)
 
         if not (min_allowed <= payload_wt <= max_allowed):
             raise PayloadDifference
-    
+
+        volume_cft = float(payload.get("volume_cft", 0))
+        payload_vol = float(payload.get("payload_vol", 0))
+
+        if volume_cft <= 0 or payload_vol <= 0:
+            raise PayloadDifference
+
+        min_vol_allowed = volume_cft * 0.75
+        max_vol_allowed = volume_cft * 1.25
+
+        if not (min_vol_allowed <= payload_vol <= max_vol_allowed):
+            raise PayloadDifference
+
         doc_id = None
         if not s3_file_name:
             raise Exception("RC document missing — please upload before fleet creation.")
@@ -408,7 +437,7 @@ class FleetService:
                     UPDATE {secrets.SCHEMA}.fleet_mast
                     SET is_active = :is_active,
                         updated_by = :updated_by,
-                        updated_at = NOW()
+                        updated_at = timezone('Asia/Kolkata', NOW())
                     WHERE fleet_id = :fleet_id
                 """)
                 self.c.execute(
@@ -446,7 +475,7 @@ class FleetService:
         return {"status": "pending", "fleetId": fleet_id, "diff": diff_dict}, 202
     
     def list(self, params, limit=10, offset=1, search=""):
-        where = ["approval_status = 'approved' "]
+        where = ["fm.approval_status in ('approved','Approved') "]
         query_params = {}
 
         # --- Filters ---
@@ -466,13 +495,53 @@ class FleetService:
             where.append("fm.is_active = :is_active")
             query_params["is_active"] = is_active.lower() == "true"
 
-        if freight_method := params.get("freight_method"):
-            join_contract_sql = f"INNER JOIN {secrets.SCHEMA}.contract_mast cm ON cm.vendor_id = fm.vendor_id"
-            where.append("cm.freight_method = :freight_method")
-            query_params["freight_method"] = freight_method
-        else:
-            join_contract_sql = ""
+        # if freight_method := params.get("freight_method"):
+        #     join_contract_sql = f"INNER JOIN {secrets.SCHEMA}.contract_mast cm ON cm.vendor_id = fm.vendor_id"
+        #     where.append("cm.freight_method = :freight_method")
+        #     query_params["freight_method"] = freight_method
+        # else:
+        join_contract_sql = ""
 
+        if fleet_id := params.get("fleet_id"):
+            where.append("fm.fleet_id = :fleet_id")
+            query_params["fleet_id"] = fleet_id
+            limit = 1
+            offset = 1            
+        
+        contract_id = params.get("contract_id")
+        print("🐍 File: fleet/service.py | Line: 506 | list ~ contract_id",contract_id)
+        freight_method = params.get("freight_method")
+        mgpkm_cte_sql = ""
+
+        if contract_id:
+
+            query_params["contract_id"] = contract_id
+            if freight_method == "MGPKM":
+                where.append(f"fm.fleet_id IN (select DISTINCT pri_fleet_id from {secrets.SCHEMA}.rate_mast rm where contract_id = :contract_id)")
+            elif freight_method in ["PKM", "FR"]:
+                where.append(f"fm.fleet_id NOT IN (select DISTINCT pri_fleet_id from {secrets.SCHEMA}.rate_mast rm where pri_fleet_id is not null)")                
+
+
+        if params.get("trip_id"):
+            tid_param = params.get("trip_id")
+            where.append(f"""
+                NOT EXISTS (
+                    SELECT 1 
+                    FROM {secrets.SCHEMA}.trip t 
+                    WHERE t.vehicle_id = fm.fleet_id 
+                      AND t.is_active = TRUE
+                      AND t.trip_status NOT IN ('Ended', 'NonOps')
+                      AND t.trip_id != :trip_id_param
+                )
+                AND fm.is_active = true 
+                    AND fm.permit_valid_upto::date >= :valid_upto 
+                    AND fm.pucc_upto >= :valid_upto 
+                    AND fm.insurance_upto >= :valid_upto
+                    AND fm.is_gps_enabled = TRUE
+                    AND fm.approval_status in ('Approved','approved')
+            """)
+            query_params["trip_id_param"] = tid_param
+            query_params["valid_upto"] = datetime.now(timezone(timedelta(hours=5, minutes=30))).strftime("%Y-%m-%d")
         # always left-join vehicle_attributes for enrichment
         join_attrs_sql = f"""
             LEFT JOIN {secrets.SCHEMA}.vehicle_attributes va
@@ -532,7 +601,7 @@ class FleetService:
                         WHERE aq.entity_id = fm.fleet_id 
                         AND LOWER(aq.status) = 'pending'
                     ) THEN 'pending'
-                    ELSE COALESCE(fm.approval_status, 'approved')
+                    ELSE COALESCE(fm.approval_status, 'Approved')
                 END AS approval_status
 
                 -- (va.vehicle_details::jsonb -> 'data' ->> 'registration_authority') AS registration_authority,
@@ -546,7 +615,6 @@ class FleetService:
             ORDER BY {order_sql}
             LIMIT :limit OFFSET :offset
         """)   
-        print(q)     
         query_params.update({"limit": limit, "offset": (offset - 1) * limit})
 
         # --- Count query ---
@@ -560,6 +628,8 @@ class FleetService:
 
         # --- Fetch results ---
         rows = self.c.execute(q, query_params).mappings().all()
+        # print("🐍 File: fleet/service.py | Line: 604 | list ~ query_params",query_params)
+        # print("🐍 File: fleet/service.py | Line: 604 | list ~ q",q)
         fleet_list = [{snake_to_camel_case(k): v for k, v in dict(r).items()} for r in rows]
 
         result = {"fleetList": fleet_list, "count": int(total)}
@@ -583,7 +653,7 @@ class FleetService:
     #     }).mappings().first()
 
     #     if not row:
-    #         raise FleetNotFound(f"Fleet ID {fleet_id} not found.")
     #     self.c.commit()
 
     #     return {snake_to_camel_case(k): v for k, v in row.items()}, 200
+

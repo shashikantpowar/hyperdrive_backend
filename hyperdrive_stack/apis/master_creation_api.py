@@ -40,7 +40,8 @@ class MasterCreationApi(Construct):
             request_parameters={
                 "method.request.querystring.page": False,
                 "method.request.querystring.pageSize": False,
-                "method.request.querystring.search": False
+                "method.request.querystring.search": False,
+                "method.request.querystring.activeContracts": False
             },
             method_responses=method_response
         )
@@ -173,7 +174,8 @@ class MasterCreationApi(Construct):
                 "method.request.querystring.effectiveTo": False,
                 "method.request.querystring.sortBy": False,
                 "method.request.querystring.sortOrder": False,
-                "method.request.querystring.isActive": False
+                "method.request.querystring.isActive": False,
+                "method.request.querystring.rateId": False
             },
             method_responses=method_response
         )
@@ -221,7 +223,10 @@ class MasterCreationApi(Construct):
                 "method.request.querystring.vehicleType": False,
                 "method.request.querystring.isActive": False,
                 "method.request.querystring.sortBy": False,
-                "method.request.querystring.sortOrder": False
+                "method.request.querystring.sortOrder": False,
+                "method.request.querystring.contractId": False,
+                "method.request.querystring.frieghtMethod": False,
+                "method.request.querystring.fleetId": False
             },
             method_responses=method_response
         )
@@ -320,5 +325,88 @@ class GeneralApplicationApi(Construct):
             "GET",
             master_lambda_integration,
             request_validator=request_validator,
+            method_responses=method_response
+        )
+
+        upload_documents = version.add_resource("uploadDocuments")
+        upload_documents.add_method(
+            "POST",
+            master_lambda_integration,
+            request_validator=request_validator,
+            request_models={"application/json": models["upload_documents_model"]},
+            method_responses=method_response
+        )
+
+        register_device_token = version.add_resource("registerDeviceToken")
+        register_device_token.add_method(
+            "POST",
+            master_lambda_integration,
+            request_validator=request_validator,
+            request_models={"application/json": models["register_device_token_model"]},
+            method_responses=method_response,
+            request_parameters={
+                "method.request.querystring.page": False,
+                "method.request.querystring.pageSize": False,
+                "method.request.querystring.unreadOnly": False,
+            }
+        )
+
+        notifcations = version.add_resource("listNotifications")
+        notifcations.add_method(
+            "GET",
+            master_lambda_integration,
+            request_validator=request_validator,
+            method_responses=method_response
+        )
+
+        mark_notification_read = version.add_resource("markNotificationRead")
+        mark_notification_read.add_method(
+            "POST",
+            master_lambda_integration,
+            request_validator=request_validator,
+            request_models={"application/json": models["mark_notification_read_model"]},
+            method_responses=method_response
+        )
+
+        create_padlock_master = version.add_resource("createPadlock")
+        create_padlock_master.add_method(
+            "POST",
+            master_lambda_integration,
+            request_validator=request_validator,
+            request_models={"application/json": models["create_padlock_master_model"]},
+            method_responses=method_response
+        )        
+
+
+class TripsApiExtended(Construct):
+    def __init__(self, scope: Construct, id: str, *, rest_api: apigw.RestApi, api_v1_resource: apigw.IResource, request_validator: apigw.RequestValidator, master_lambda: _lambda.Function):
+        super().__init__(scope, id)
+
+        master_lambda_integration = create_proxy_integration(master_lambda)
+        method_response = create_method_response()
+
+        # Create models once and store them
+        models = master_creation_models(self, rest_api)
+
+        version = api_v1_resource
+                
+        adhoc_trips = version.add_resource("adHocTrips")
+
+
+        preview_ad_hoc = adhoc_trips.add_resource("previewAdHoc")
+        preview_ad_hoc.add_method(
+            "POST",
+            master_lambda_integration,
+            request_validator=request_validator,
+            request_models={"application/json": models["preview_adhoc_model"]},
+            method_responses=method_response
+        )
+
+        create_ad_hoc = adhoc_trips.add_resource("createAdHoc")
+        create_ad_hoc.add_method(
+            "POST",
+            master_lambda_integration,
+            request_validator=request_validator,
+            request_models={"application/json": models["create_adhoc_model"]},
             method_responses=method_response
         )

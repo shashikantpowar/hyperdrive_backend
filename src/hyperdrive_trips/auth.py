@@ -4,7 +4,7 @@ from typing import Dict, List, Optional, Tuple, Set
 import logging
 from sqlalchemy import text
 from config import *
-
+from utils.http_response import *
 
 # Setup logger
 logger = logging.getLogger(__name__)
@@ -156,6 +156,13 @@ def is_user_authorized_for_trip(connection, trip_id: int, allowed_locations: lis
     if allowed_locations is None:
         return True
 
+    # Convert allowed_locations to integers since ssm.loc is an integer column
+    try:
+        allowed_loc_ints = [int(loc) for loc in allowed_locations]
+    except (ValueError, TypeError) as e:
+        logger.error(f"Invalid location format in allowed_locations: {allowed_locations}, error: {e}")
+        return False
+
     # If they are a location-specific user, they must have at least one stop in common.
     # SECURE: This query is parameterized and uses plain text.
     auth_sql = text(f"""
@@ -169,8 +176,59 @@ def is_user_authorized_for_trip(connection, trip_id: int, allowed_locations: lis
 
     auth_result = connection.execute(
         auth_sql,
-        {'trip_id': trip_id, 'allowed_locations': allowed_locations}
+        {'trip_id': trip_id, 'allowed_locations': allowed_loc_ints}
     ).fetchone()
 
     # Returns True if a matching record was found, False otherwise
     return auth_result is not None
+
+def _as_bool(x):
+    """Normalize truthy/falsy values like 'true', 'yes', 1, etc."""
+    if isinstance(x, bool):
+        return x
+    if isinstance(x, str):
+        return x.strip().lower() in ("1", "true", "yes", "y", "on")
+    if isinstance(x, (int, float)):
+        return bool(x)
+    return False
+
+def require_scope_or_location(required_scopes, module=""):
+
+    req = _norm_scopes(required_scopes)
+
+    def deco(fn):
+        @wraps(fn)
+        def wrap(*args, **kwargs):
+            token_data = kwargs.get("token_data") or {}
+            perm = token_data.get("permissions") or {}
+            print("🐍 File: hyperdrive_trips/auth.py | Line: 197 | wrap ~ perm",perm)
+
+            if _as_bool(perm.get("allAccess")):
+                return fn(*args, **kwargs, _is_global=True, _allowed_locations=None)
+
+            resources = _norm_scopes(perm.get("resources"))
+            print("🐍 File: hyperdrive_trips/auth.py | Line: 203 | wrap ~ resources",resources)
+            location_permissions = perm.get("locationPermissions") or {}
+            print("🐍 File: hyperdrive_trips/auth.py | Line: 205 | wrap ~ location_permissions",location_permissions)
+
+            matched_locations = set()
+            for loc, scopes in location_permissions.items():
+                if not scopes:
+                    continue
+                loc_scopes = _norm_scopes(scopes)
+                if req & loc_scopes:
+                    matched_locations.add(str(loc))
+
+            if matched_locations:
+                return fn(*args, **kwargs, _is_global=False, _allowed_locations=list(matched_locations))
+
+            if req & resources:
+                return fn(*args, **kwargs, _is_global=True, _allowed_locations=None)
+
+            return error_response(
+                status_code=403,
+                error=f"Forbidden: missing any of {list(req)} in {module}"
+            )
+
+        return wrap
+    return deco

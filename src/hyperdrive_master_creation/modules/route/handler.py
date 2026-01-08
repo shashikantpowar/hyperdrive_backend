@@ -1,4 +1,4 @@
-from .service import RouteService, RouteAlreadyExist, RouteNameAlreadyExist
+from .service import RouteService, RouteAlreadyExist, RouteNameAlreadyExist, SameRouteError, InvalidRoute, ConsecutiveStopsError
 from app_config.session import session_scope
 from datetime import datetime
 from utils.http_response import error_response, success_response
@@ -33,7 +33,23 @@ def create_route(**kwargs):
     token_data = kwargs.get("token_data")
     payload = kwargs.get("payload") or {}
     user_id = token_data.get("employee_id")
+    allowed = kwargs.get("_allowed_locations")
+    
     try:
+        stops = payload.get("stops", [])
+        if not stops or len(stops) < 2:
+            return error_response(
+                status_code=400,
+                error="At least two stops are required to create a route."
+            )
+            
+        if allowed is not None:
+             allowed_set = set(map(str, allowed))
+             
+             stops_str = set(map(str, stops))
+             if not (stops_str & allowed_set):
+                  return error_response(status_code=403, error="Forbidden: You do not have permission to create routes for these locations.")
+
         start_date = datetime.strptime(payload.get("effective_from"), "%Y-%m-%d").date()
         end_date = datetime.strptime(payload.get("effective_to"), "%Y-%m-%d").date()
 
@@ -43,12 +59,6 @@ def create_route(**kwargs):
                 error="Invalid date range. Start date cannot be after end date."
             )
 
-        stops = payload.get("stops", [])
-        if not stops or len(stops) < 2:
-            return error_response(
-                status_code=400,
-                error="At least two stops are required to create a route."
-            )
         route_name = payload.get("route_name").strip()
         with session_scope() as s:
             if route_name:
@@ -87,6 +97,15 @@ def create_route(**kwargs):
     except RouteAlreadyExist as e:
         return error_response(status_code=400, error= f"Route with same or subset of stores already exists.")
     
+    except SameRouteError as e:
+        return error_response(status_code=400, error= f"For a 2-stop route, Source and sink cannot be the same.")
+
+    except InvalidRoute as e:
+        return error_response(status_code=400, error= f"At least two stops are required to create a route.")
+
+    except ConsecutiveStopsError as e:
+        return error_response(status_code=400, error="Consecutive duplicate stops are not allowed.")
+
     except Exception as e:
         print("🐍 File: route/handler.py | create_route | Exception:", e)
         traceback.print_exc()
@@ -104,19 +123,6 @@ def create_route(**kwargs):
 def list_routes(**kwargs):
     """
     List all routes with filters, pagination, and sorting.
-
-    Query params:
-      - pageSize: int (default 10)
-      - page: int (default 1)
-      - search: str (search by route_name)
-      - contractId: int
-      - freightMethod: str
-      - dcCity: str
-      - isActive: bool
-      - startDate: str (YYYY-MM-DD)
-      - endDate: str (YYYY-MM-DD)
-      - sortBy: str (any column)
-      - sortOrder: str ('asc' / 'desc')
     """
     params = (kwargs.get("params") or {})
     limit = int(params.get("pageSize", 10))
@@ -129,6 +135,7 @@ def list_routes(**kwargs):
             dc_city_list_payload = get_dc_cities_for_locations(s, allowed_locations)
             if dc_city_list_payload:
                 params["dc_city_list"] = dc_city_list_payload
+                        
             svc = RouteService(s, user_id)
             res, msg, status_code = svc.list(params, limit, offset, search)
             return success_response(status_code=status_code, msg=msg, result=res)
@@ -143,11 +150,32 @@ def update_route(**kwargs):
     token_data = kwargs.get("token_data")
     payload = kwargs.get("payload")
     user_id = token_data.get("employee_id")
+    allowed = kwargs.get("_allowed_locations")
+
     if not payload or not payload.get("route_id"):
         return error_response(status_code=400, error="Missing 'route_id' in payload.")
 
     try:
         with session_scope() as s:
+            
+            if allowed is not None:
+                 route_stops_q = text(f"""
+                      SELECT loc 
+                      FROM {secrets.SCHEMA}.store_sequence_mast 
+                      WHERE route_id = :rid
+                 """)
+                 current_stops = set(str(row["loc"]) for row in s.execute(route_stops_q, {"rid": payload["route_id"]}).mappings().all())
+                 
+                 allowed_set = set(map(str, allowed))
+                 if not (current_stops & allowed_set):
+                      return error_response(status_code=403, error="Forbidden: You do not have permission to update this route.")
+            
+            if "stops" in payload and allowed is not None:
+                 new_stops = set(map(str, payload["stops"]))
+                 allowed_set = set(map(str, allowed))
+                 if not (new_stops & allowed_set):
+                       return error_response(status_code=403, error="Forbidden: You do not have permission for the new stops.")
+
 
             if "route_name" in payload and payload.get("route_name").strip():
                 new_name = payload["route_name"].strip()
@@ -192,6 +220,9 @@ def update_route(**kwargs):
                 status_code=409,
                 error="Update failed: Another active route already exists for the overlapping date range."
             )
+        if isinstance(e, ConsecutiveStopsError):
+             return error_response(status_code=400, error="Consecutive duplicate stops are not allowed")
+             
         return error_response(status_code=500, error="Unexpected error while updating route.")
 
 def format_duration(minutes: float) -> str:
@@ -258,6 +289,25 @@ def _fetch_google_distance(from_lat: float, from_lon: float, to_lat: float, to_l
 
     return km, minutes, data
 
+def _cache_all_stop_combinations(s, stops: list[int]):
+    """
+    For all pairs (i, j), i != j
+    compute & store distance in distance_matrix.
+    """
+    n = len(stops)
+
+    for i in range(n):
+        for j in range(n):
+            if i == j:
+                continue
+            
+            from_loc = int(stops[i])
+            to_loc   = int(stops[j])
+            try:
+                _get_or_fetch_distance(s, from_loc, to_loc)
+            except Exception as e:
+                print(f"⚠️ Error caching {from_loc}->{to_loc}: {e}")
+                continue
 
 def _get_or_fetch_distance(s, from_loc: int, to_loc: int) -> tuple[float, int]:
 
@@ -331,6 +381,10 @@ def calculate_route_estimates(**kwargs):
         if not stops or len(stops) < 2:
             return error_response(status_code=400, error="At least two stops are required")
 
+        with session_scope() as s:
+            _cache_all_stop_combinations(s, stops)
+            s.commit()
+
         total_km = 0.0
         total_min = 0
         stop_results = []
@@ -344,13 +398,7 @@ def calculate_route_estimates(**kwargs):
                 from_loc = int(stops[i - 1])
                 to_loc   = int(stops[i])
 
-                try:
-                    distance_km, duration_min = _get_or_fetch_distance(s, from_loc, to_loc)
-                except Exception as fetch_err:
-                    # If Google fails / lat-lon missing, fall back gracefully for that leg
-                    print(f"⚠️ Fetch failed for {from_loc}->{to_loc}: {fetch_err}")
-                    distance_km, duration_min = 0.0, 0
-
+                distance_km, duration_min = _get_or_fetch_distance(s, from_loc, to_loc)
                 total_km  += distance_km
                 total_min += duration_min
 
@@ -360,7 +408,6 @@ def calculate_route_estimates(**kwargs):
                     "timePrev": int(round(duration_min)),
                 })
 
-            # Persist any upserts made by _get_or_fetch_distance
             s.commit()
 
         result = {

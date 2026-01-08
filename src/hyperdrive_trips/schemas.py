@@ -11,7 +11,7 @@ TRIPS = {
             "minimum": 1,
             "maximum": 100
         },
-        "order": {
+        "sortOrder": {
             "type": "string",
             "enum": ["asc", "desc"]
         },
@@ -44,7 +44,7 @@ PRE_SIGNED_URL_POST={
   "properties": {
     "photo_type": {
       "type": "string",
-      "enum": ["preload", "postload"]
+      "enum": ["preload", "postload", "padlock", "proposedDistance", "lockedPadlock"]
     },
     "trip_id": {
       "type": "number"
@@ -122,7 +122,7 @@ MARK_NON_OPS_ROUTE={
     "sequenceOrder": {
       "type": "number"
     },
-    "storeId": {
+    "stopCode": {
       "type": "number"
     },
     "nonopsReason": {
@@ -138,7 +138,7 @@ MARK_NON_OPS_ROUTE={
       "type": "boolean"
     }
   },
-  "required": [ "tripId", "sequenceOrder", "storeId", "type", "isActive"]
+  "required": [ "tripId", "sequenceOrder", "stopCode", "type", "isActive"]
 }
 
 MARK_NON_OPS_TRIP={
@@ -151,7 +151,7 @@ MARK_NON_OPS_TRIP={
     "sequenceOrder": {
       "type": "number"
     },
-    "storeId": {
+    "stopCode": {
       "type": "number"
     },
     "nonopsReason": {
@@ -179,9 +179,15 @@ ASSIGN_VEHICLE={
     },
     "vehicleId": {
       "type": "number"
+    },
+    "vendorId": {
+      "type": "number"
+    },
+    "contractId": {
+      "type": "number"
     }
   },
-  "required": [ "tripId", "vehicleId"]
+  "required": [ "tripId", "vehicleId", "vendorId", "contractId"]
 }
 
 UPDATE_S3_KEY={
@@ -196,7 +202,7 @@ UPDATE_S3_KEY={
     },
     "photoType": {
       "type": "string",
-      "enum": ["preload", "postload"]
+      "enum": ["preload", "postload", "padlock", "proposedDistance"]
     }
   },
   "required": [ "tripId", "s3Key", "photoType"]
@@ -401,7 +407,7 @@ UPDATE_TRIP_TRACK={
       "enum": ["dispatched", "arrived"]
     }
   },
-  "required": [ "tripId", "storeId", "status"]
+  "required": [ "tripId", "status"]
 }
 
 UPDATE_TRIP_STATUS={
@@ -428,7 +434,10 @@ DOC_GENERATION={
     },
     "docType": {
       "type": "string"
-    }
+    },
+    "mode": {
+      "type": "string"
+    }    
   },
   "required": [ "bolNo", "docType"]
 }
@@ -480,7 +489,10 @@ END_TRIP={
   "properties": {
     "tripId": {
       "type": "number"
-    }
+    },
+    "delayReason": {
+      "type": "string"
+    } 
   },
   "required": ["tripId"]
 }
@@ -508,4 +520,101 @@ IS_DOC_GEN_REQUIRED={
     }
   },
   "required": ["tripId", "locCode"]
+}
+
+SUPPLIER_CONTRACTS={
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "vendorId": {
+      "type": "number"
+    }
+  },
+  "required": ["vendorId"]
+}
+
+DELETE_TRIP_IMAGE={
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "tripId": {
+      "type": "number"
+    },
+    "photoType": {
+      "type": "string",
+      "enum": ["preload", "postload", "padlock", 'proposedDistance']
+    }
+  },
+  "required": ["tripId", "photoType"]
+}
+
+UPDATE_TRIP_SEQUENCE = {
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "tripId": {
+      "type": "number"
+    },
+    "stopUpdates": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "properties": {
+          "stopCode": {"type": "number"},
+          "currentSequence": {"type": "number"},
+          "newSequence": {"type": "number"}
+        },
+        "required": ["stopCode", "currentSequence", "newSequence"]
+      }
+    }
+  },
+  "required": ["tripId", "stopUpdates"]
+}
+
+TRIP_STATUS_WEBHOOK = {
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "tripId": {
+      "type": "number"
+    },
+    "newStatus": {
+      "type": "string",
+      "enum": ["R2D"] 
+    },
+    "source": {
+      "type": "string"
+    },
+    "fromLoc": {
+      "type": "number"
+    }
+  },
+  "required": ["tripId", "newStatus", "source", "fromLoc"]
+}
+
+LOC_IN_TRIP_VALIDATION = {
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "tripId": { "type": "integer" },
+    "locCodes": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "integer" }
+    },
+    "source": { "type": "string" }
+  },
+  "required": ["tripId", "locCodes", "source"]
+}
+
+WMS_TRIP_VALIDATE={
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "tripId": {
+      "type": "number"
+    }
+  },
+  "required": ["tripId"]
 }

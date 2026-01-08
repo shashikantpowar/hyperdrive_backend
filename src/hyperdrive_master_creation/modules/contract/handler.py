@@ -1,6 +1,6 @@
 from .service import ContractService
 from app_config.session import session_scope
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
 from utils.http_response import error_response, success_response
 from sqlalchemy import text
 from app_config.secrets import secrets
@@ -22,34 +22,39 @@ ALL_ENTITY_SCOPES = [
     VEHICLE_APPROVE, VEHICLE_VIEW, VEHICLE_WRITE, 
 ]
 
-def query_suppliers(session, *, vendor_id=None, limit=100, offset=0, search=""):
+def query_suppliers(session, *, active_contracts=False, vendor_id=None, limit=100, offset=0, search=""):
     """
     Pure data function — no HTTP formatting.
     Returns (rows, total) for suppliers that are FMS vendors.
     """
     where = ["is_fms_vendor = TRUE"]
     params = {"limit": int(limit), "offset": int(offset)}
-
+    join_contract_sql = ""
     if vendor_id is not None:
         where.append("supplier = :vendor_id")
         params["vendor_id"] = vendor_id
     if search:
         where.append("sup_name ILIKE :search")
         params["search"] = f"%{search}%" 
-    
+
+    if active_contracts:
+        join_contract_sql = f"INNER JOIN {secrets.SCHEMA}.contract_mast cm ON cm.vendor_id = s.supplier"
+        where.append("cm.is_active = TRUE and cm.approval_status in ('approved','Approved')")
     where_sql = " AND ".join(where)
 
     suppliers_sql = text(f"""
-        SELECT supplier, sup_name
-        FROM {secrets.MASTER_SCHEMA}.supplier
+        SELECT DISTINCT supplier, sup_name
+        FROM {secrets.MASTER_SCHEMA}.supplier s
+        {join_contract_sql}
         WHERE {where_sql}
         ORDER BY sup_name
         LIMIT :limit OFFSET :offset
     """)
 
     count_sql = text(f"""
-        SELECT COUNT(*)::bigint AS c
-        FROM {secrets.MASTER_SCHEMA}.supplier
+        SELECT COUNT(DISTINCT supplier)::bigint AS c
+        FROM {secrets.MASTER_SCHEMA}.supplier s
+        {join_contract_sql}
         WHERE {where_sql}
     """)
 
@@ -64,9 +69,9 @@ def supplier_list(**kwargs):
     limit = params.get("pageSize", 100)
     offset = params.get("page", 0)
     search = params.get("search", "")
-
+    active_contracts = params.get("active_contracts", False)
     with session_scope() as s:
-        rows, total = query_suppliers(s, vendor_id=vendor_id,limit=limit, offset=offset, search=search)
+        rows, total = query_suppliers(s, active_contracts=active_contracts, vendor_id=vendor_id,limit=limit, offset=offset, search=search)
 
         supplier_list_payload = [{
             "supplier": r["supplier"],
@@ -94,7 +99,6 @@ def contract_create(**kwargs):
     }
     """
     body = kwargs.get("payload")
-    print("🐍 File: contract/handler.py | Line: 18 | contract_create ~ body", body)
     vendor_id = body.get("vendor_id")
     freight_method = (body.get("freight_method") or "").upper()
     s3_file_name = body.get("s3_file_name")
@@ -127,7 +131,7 @@ def contract_create(**kwargs):
     if effective_to_date < effective_from_date:
         return success_response(status_code=400, msg="Effective To date cannot be earlier than Effective From date")
 
-    current_date = datetime.now().date()
+    current_date = datetime.now(timezone(timedelta(hours=5, minutes=30))).date()
     payload["is_active"] = effective_from_date <= current_date <= effective_to_date
 
     with session_scope() as s:
@@ -193,11 +197,10 @@ def contract_create(**kwargs):
 
         return success_response(status_code=status_code, msg=msg, result=res)
 
-# @require_scope_for_any_location(CONTRACT_VIEW)
 @require_scope_or_location([CONTRACT_VIEW, CONTRACT_WRITE],module="Contract Management")
 def list_contracts(**kwargs):
     params = (kwargs.get("params") or {})
-    limit = params.get("pageSize", 10)
+    limit = params.get("page_size", 10)
     offset = params.get("page", 0)
     search = params.get("search", "")
     user_id = kwargs.get("token_data").get("employee_id")
@@ -222,6 +225,7 @@ def update_contract(**kwargs):
     body = kwargs.get("payload", {})
     contract_id = body.get("contract_id")
     user_id = kwargs.get("token_data").get("employee_id")
+    allowed = kwargs.get("_allowed_locations")
 
     if not contract_id:
         return error_response(status_code=400, error="Missing 'contract_id' in payload.")
@@ -238,6 +242,24 @@ def update_contract(**kwargs):
         return error_response(status_code=400, error="Invalid date format. Expected YYYY-MM-DD.")
 
     with session_scope() as s:
+        fetch_current = s.execute(
+            text(f"SELECT dc_city FROM {secrets.SCHEMA}.contract_mast WHERE contract_id = :cid"),
+            {"cid": contract_id}
+        ).mappings().first()
+
+        if not fetch_current:
+             return error_response(status_code=404, error="Contract not found.")
+
+        if allowed is not None:
+             current_dc = fetch_current["dc_city"]
+             if str(current_dc) not in set(map(str, allowed)):
+                  return error_response(status_code=403, error=f"Forbidden: You do not have permission to update contracts for DC {current_dc}")
+        
+        if "dc_city" in body and allowed is not None:
+             new_dc = body["dc_city"]
+             if str(new_dc) not in set(map(str, allowed)):
+                  return error_response(status_code=403, error=f"Forbidden: You do not have permission to set DC to {new_dc}")
+
 
         if "contract_name" in body and body.get("contract_name").strip():
             new_name = body["contract_name"].strip()
@@ -314,7 +336,7 @@ def update_contract(**kwargs):
             # )
             return error_response(status_code=409, error=msg)
 
-        current_date = datetime.now().date()
+        current_date = datetime.now(timezone(timedelta(hours=5, minutes=30))).date()
         if eff_from_date and eff_to_date:
             body["is_active"] = eff_from_date <= current_date <= eff_to_date
         else:

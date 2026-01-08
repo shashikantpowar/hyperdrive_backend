@@ -1,13 +1,11 @@
-import boto3
-import json 
-from datetime import datetime
 import pandas as pd
 from sqlalchemy import text, insert, MetaData
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 import logging
 from config import *
-from util import snack_to_camel_case
+from utils.funcs import *
 import math
+from utils.http_response import *
 
 # Setup logger
 logger = logging.getLogger(__name__)
@@ -36,7 +34,7 @@ def _error_response(message, status_code, detail=None):
         }
 
 
-def get_locs(event):
+def get_locs(event, token_data=None):
     """
     Retrieves a list of active locations with optional filtering.
     """
@@ -75,15 +73,17 @@ def get_locs(event):
 
         logger.info(f"Successfully retrieved {len(response_data)} locations")
 
-        return {
+        res = {
             "statusCode": 200,
             "msg": "Success",
             "result": response_data
             }
+        
+        return to_proxy_response(res)
 
     except Exception as e:
         logger.error(f"Error retrieving locations: {str(e)}")
-        return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
+        return error_response(error="Failed", status_code=500, details=f"An unexpected error occurred: {str(e)}")
 
 
 def get_contracts(event):

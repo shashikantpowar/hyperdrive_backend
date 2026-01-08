@@ -43,6 +43,13 @@ HANDLER_MAP = {
     "process"                       :   "modules.approval.handler",
     "sidebar"                       :   "modules.sidebar.summary",
     "refresh_vehicle_status"        :   "modules.fleet.handler",
+    "upload_documents"              :   "modules.external.handler",
+    "create_ad_hoc"                 :   "modules.adhoc.handler",
+    "preview_ad_hoc"                :   "modules.adhoc.handler",
+    "register_device_token"         :   "modules.notifications.handler",
+    "list_notifications"            :   "modules.notifications.handler",
+    "mark_notification_read"        :   "modules.notifications.handler",
+    "create_padlock"                :   "modules.padlock.handler"
 }
 
 
@@ -132,3 +139,5 @@ def main(event, context=None):
     except Exception as err:
         logger.exception(err)
         return error_response(status_code=500, error=SOMETHING_WENT_WRONG)
+
+

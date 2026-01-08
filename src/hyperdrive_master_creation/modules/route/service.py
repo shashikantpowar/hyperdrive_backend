@@ -5,7 +5,7 @@ from typing import Any, Dict, List, Optional
 from sqlalchemy import text
 from sqlalchemy.engine import Row, Connection
 from sqlalchemy.exc import IntegrityError
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
 from app_config.secrets import secrets
 from utils.helper import snake_to_camel_case, camel_to_snake_case, compute_diff_dict
 import boto3
@@ -13,14 +13,25 @@ import json
 from typing import Dict, Any, Tuple, List
 import traceback
 from modules.approval.service import ApprovalService
+
 class RouteNotFound(Exception):
     pass
 
 class RouteAlreadyExist(Exception):
     pass
 
+class InvalidRoute(Exception):
+    pass
+
+class SameRouteError(Exception):
+    pass
+
 class RouteNameAlreadyExist(Exception):
     pass
+
+class ConsecutiveStopsError(Exception):
+    pass
+
 class RouteService:
     def __init__(self, conn: Connection, owner_user_id: int):
         self.c = conn
@@ -36,12 +47,20 @@ class RouteService:
         stops = payload.get("stops", [])
 
         if not stops or len(stops) < 2:
-            raise Exception("At least two stops are required to create a route.")
+            raise InvalidRoute
 
         ordered_locs = [self._as_int_loc(s) for s in stops]
+        
+        for i in range(len(ordered_locs) - 1):
+            if ordered_locs[i] == ordered_locs[i+1]:
+                raise ConsecutiveStopsError
+
         new_store_set = set(ordered_locs)
         # new_stores = {int(stop["loc"]) if isinstance(stop, dict) else int(stop) for stop in stops}
         new_seq = ordered_locs
+        
+        if len(new_seq) == 2 and new_seq[0] == new_seq[-1]:
+            raise SameRouteError
 
         eff_from = datetime.strptime(payload["effective_from"], "%Y-%m-%d").date() if payload.get("effective_from") else None
         eff_to   = datetime.strptime(payload["effective_to"],   "%Y-%m-%d").date() if payload.get("effective_to")   else None
@@ -60,19 +79,14 @@ class RouteService:
         print("🐍 File: route/service.py | Line: 59 | create ~ existing_routes",existing_routes)
 
         for r in existing_routes:
-            existing_stores = set(r["store_seq"] or [])
-            if not existing_stores:
+            existing_seq = list(r["store_seq"] or [])
+            if not existing_seq:
                 continue
             
             overlap = not (eff_to < r["eff_from"] or eff_from > r["eff_to"])
-            existing_seq = list(r["store_seq"] or [])
-            exact_match = (new_seq == existing_seq)
-
-            # same_or_subset = new_store_set.issubset(existing_stores) or new_store_set == existing_stores
-            # same_window = (eff_from == r["eff_from"]) and (eff_to == r["eff_to"])
-            # print("🐍 File: route/service.py | Line: 61 | create ~ same_window",same_window)
-            if overlap and exact_match:
-                print("⚠️ Overlapping route found:", r["route_id"])
+            
+            if overlap and set(new_seq) == set(existing_seq) and len(new_seq) == len(existing_seq):
+                print(f"⚠️ Overlapping route set found: {r['route_id']} with stops {existing_seq}")
                 raise RouteAlreadyExist
             # if new_stores.issubset(existing_stores) or new_stores == existing_stores:
             #     raise RouteAlreadyExist
@@ -92,11 +106,11 @@ class RouteService:
             INSERT INTO {secrets.SCHEMA}.route_mast
                 (route_name, est_km, toll_cost, frequency,
                 effective_from, effective_to,
-                is_active, created_by,  updated_by, source_loc, sink_dest, est_time)
+                is_active, created_by,  updated_by, source_loc, sink_dest, est_time, created_at, updated_at)
             VALUES
                 (:route_name, :est_km, :toll_cost, :frequency,
                 :effective_from, :effective_to,
-                TRUE, :created_by, :updated_by, :source_loc, :sink_dest, :est_time)
+                TRUE, :created_by, :updated_by, :source_loc, :sink_dest, :est_time, timezone('Asia/Kolkata', NOW()), timezone('Asia/Kolkata', NOW()))
             RETURNING route_id, route_name, est_km::float, toll_cost::float,
                     frequency, effective_from::varchar, effective_to::varchar,
                     is_active, source_loc, sink_dest, est_time,
@@ -178,7 +192,7 @@ class RouteService:
         search: str = ""
     ) -> Tuple[List[Dict[str, Any]], str, int]:
 
-        where = ["approval_status = 'approved' "]
+        where = ["approval_status in ('approved','Approved') "]
         query_params = {}
 
         contract_id = params.get("contract_id")
@@ -339,7 +353,7 @@ class RouteService:
                     rm.route_id, rm.route_name, est_km, toll_cost::float, frequency,
                     rm.effective_from::varchar, rm.effective_to::varchar,
                     rm.is_active, rm.created_at::varchar, rm.updated_at::varchar,
-                    rm.updated_by, rm.freight_method, est_time, rm.created_by,
+                    rm.updated_by, est_time, rm.created_by,
                     CASE 
                         WHEN EXISTS (
                             SELECT 1 
@@ -347,7 +361,7 @@ class RouteService:
                             WHERE aq.entity_id = rm.route_id 
                             AND LOWER(aq.status) = 'pending'
                         ) THEN 'pending'
-                        ELSE COALESCE(rm.approval_status, 'approved')
+                        ELSE COALESCE(rm.approval_status, 'Approved')
                     END AS approval_status                    
                 FROM {secrets.SCHEMA}.route_mast rm
                 {route_filter_join}
@@ -455,6 +469,11 @@ class RouteService:
 
         stops = payload.get("stops", [])
         if stops:
+            ordered_locs = [self._as_int_loc(s) for s in stops]
+            for i in range(len(ordered_locs) - 1):
+                if ordered_locs[i] == ordered_locs[i+1]:
+                    raise ConsecutiveStopsError
+
             payload["source_loc"] = stops[0]["loc"]
             payload["sink_dest"] = stops[-1]["loc"]
 
@@ -469,7 +488,7 @@ class RouteService:
         if set_cols:
             upd_sql = text(f"""
                 UPDATE {secrets.SCHEMA}.route_mast
-                SET {set_cols}, updated_at = NOW(), updated_by = :updated_by
+                SET {set_cols}, updated_at = timezone('Asia/Kolkata', NOW()), updated_by = :updated_by
                 WHERE route_id = :rid
             """)
             params = {**payload, "updated_by": payload["updated_by"], "rid": route_id}

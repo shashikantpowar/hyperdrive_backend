@@ -5,7 +5,8 @@ import pandas as pd
 from sqlalchemy import text
 import logging
 from config import *
-from util import snack_to_camel_case
+from utils.funcs import *
+from utils.http_response import *
 
 # Setup logger
 logger = logging.getLogger(__name__)
@@ -14,15 +15,6 @@ handler = logging.StreamHandler()
 formatter = logging.Formatter('%(asctime)s - %(levelname)s - %(message)s')
 handler.setFormatter(formatter)
 logger.addHandler(handler)
-
-
-def _error_response(message, status_code, detail=None):
-    """Standardized error response format."""
-    return {
-        'statusCode': status_code,
-        'msg': message,
-        'result': detail
-        }
 
 def get_trips(event):
     """
@@ -35,7 +27,7 @@ def get_trips(event):
         
         params = {}
         # Initial condition: must be an active trip status
-        where_clauses = ["m.trip_status = 'Created'"] 
+        where_clauses = ["m.trip_status = 'Assigned'"]
 
         # Apply optional filters
         if loc:
@@ -53,6 +45,10 @@ def get_trips(event):
             t.trip_date,
             t.trip_start_time,
             t.trip_status,
+            t.is_active,
+            t.is_adhoc,
+            t.vehicle_id as fleet_id,
+            f.vehicle_num,
             ru.route_name,
             ru.source_loc AS source_loc_code,
             sl.loc_name AS source_loc_name,
@@ -60,18 +56,21 @@ def get_trips(event):
             dl.loc_name AS sink_loc_name,
             t.trip_locked_by,
             ad.name AS trip_locked_by_name,
-            COUNT(CASE WHEN tt.is_active IS TRUE THEN tt.loc END) AS stops_count,
+            COUNT(DISTINCT CASE WHEN (tt.is_active IS TRUE AND tt.loc_type='stop') THEN tt.loc END) AS stops_count,
             COUNT(CASE WHEN tt.is_active IS FALSE THEN tt.loc END) AS non_ops_count,
             (
                 SELECT json_agg(jsonb_build_object(
                     'locSeq', subtt.sequence_order,
                     'locCode', subtt.loc,
                     'locName', ml.loc_name,
-                    'isActive', subtt.is_active
+                    'isActive', subtt.is_active,
+                    'locType', subtt.loc_type,
+                    'nonOpsReason', subtt.nonops_reason
                 ) ORDER BY subtt.sequence_order)
                 FROM {HYPERDRIVE_SCHEMA}.trip_track subtt
                 INNER JOIN master.loc ml ON subtt.loc = ml.loc
                 WHERE subtt.trip_id = t.trip_id
+                AND subtt.is_active = TRUE
             )::TEXT AS stops_details, 
             ARRAY_AGG(tt.loc ORDER BY tt.sequence_order) AS stops_codes
         FROM
@@ -82,12 +81,18 @@ def get_trips(event):
         LEFT JOIN {HYPERDRIVE_SCHEMA}.fleet_mast f ON (t.vehicle_id = f.fleet_id)
         LEFT JOIN master.ad ad ON (t.trip_locked_by = ad.employeeid)
         LEFT JOIN {HYPERDRIVE_SCHEMA}.trip_track tt ON (t.trip_id = tt.trip_id)
+        WHERE t.trip_date = (SELECT MAX(trip_date) FROM {HYPERDRIVE_SCHEMA}.trip) -- Update: Fetch trips only from current date
+        AND tt.is_active = TRUE
         GROUP BY
             t.trip_id,
             t.trip_reference,
             t.trip_date,
             t.trip_start_time,
             t.trip_status,
+            t.is_active,
+            t.is_adhoc,
+            t.vehicle_id,
+            f.vehicle_num,
             ru.route_name,
             ru.route_id,
             ru.source_loc,
@@ -98,8 +103,8 @@ def get_trips(event):
             ad.name,
             f.payload_wt
         )
-        select m.* from main_q m
-        where {where_clause_str}
+        SELECT m.* from main_q m
+        WHERE {where_clause_str}
         """
         trips_sql = text(final_sql)
 
@@ -110,7 +115,7 @@ def get_trips(event):
 
         if trips_df.empty:
             logger.warning("No active trips found based on criteria.")
-            return _error_response("No active trips found", 404)
+            return error_response(error="Failed", details="No active trips found", status_code=404)
 
         trips_df['trip_id'] = trips_df['trip_id'].astype(int)
         trips_df['trip_date'] = trips_df['trip_date'].apply(
@@ -133,12 +138,55 @@ def get_trips(event):
 
         logger.info(f"Successfully retrieved {len(response_data)} trips")
 
-        return {
+        res = {
             "statusCode": 200,
             "msg": "Success",
             "result": response_data
             }
+        return to_proxy_response(res)
 
     except Exception as e:
         logger.error(f"Error retrieving trips: {str(e)}")
-        return _error_response("Failed", 500, detail=f"An unexpected error occurred: {str(e)}")
+        return error_response(error="Failed", status_code=500, details=f"An unexpected error occurred: {str(e)}")
+    
+def wms_trip_validate(event):
+    """
+    Validates if a trip exists and is active based on trip ID.
+    """
+    try:
+        query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
+
+        trip_id = query_params.get("tripId")
+        if not trip_id:
+            return error_response(error="Failed", details="tripId parameter is required", status_code=400)
+
+        sql = text(f"""
+        SELECT COUNT(*) AS trip_count
+        FROM {HYPERDRIVE_SCHEMA}.trip
+        WHERE trip_id = :trip_id AND is_active IS TRUE
+        """)
+
+        params = {'trip_id': trip_id}
+
+        logger.info(f"Validating WMS trip with trip_id: {trip_id}")
+
+        with postgres_c.begin() as connection:
+            result = connection.execute(sql, params).fetchone()
+
+        trip_exists = result[0] > 0  # Changed from result['trip_count']
+
+        logger.info(f"WMS trip validation result for trip_id {trip_id}: {trip_exists}")
+
+        res = {
+            "statusCode": 200,
+            "msg": "Success",
+            "result": {
+                "tripId": trip_id,
+                "isActive": trip_exists
+            }
+        }
+        return to_proxy_response(res)
+
+    except Exception as e:
+        logger.error(f"Error validating WMS trip: {str(e)}")
+        return error_response(error="Failed", status_code=500, details=f"An unexpected error occurred: {str(e)}")

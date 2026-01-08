@@ -4,12 +4,13 @@ from aws_cdk import (
     Stack,
     aws_ec2 as ec2,
     aws_lambda as _lambda,
+    aws_efs as efs,
     aws_iam as iam,
     aws_apigateway as apigw,
     CfnOutput
 )
 
-from .apis import MasterCreationApi, TripsApi, LocationsApi, AdhocTripsApi, S3MappingApi, ApprovalApi, GeneralApplicationApi
+from .apis import MasterCreationApi, TripsApi, LocationsApi, AdhocTripsApi, S3MappingApi, ApprovalApi, GeneralApplicationApi, TripsApiExtended
 from .models import master_creation_api_models, trips_api_models, locations_api_models, s3_mapping_models, ad_hoc_trips_api_models
 from constructs import Construct
 
@@ -24,6 +25,9 @@ class HyperdriveUatStack(Stack):
         more_sso_layer_arn = self.node.try_get_context("more_sso_layer_arn")
         aws_lambda_powertools_layer_arn = self.node.try_get_context("aws_lambda_powertools_layer_arn")
         hyperdrive_layer_arn = self.node.try_get_context("hyperdrive_layer_arn")
+        
+        efs_id = self.node.try_get_context("efs_id")
+        efs_ap_id = self.node.try_get_context("efs_ap_id")
 
         vpc = ec2.Vpc.from_vpc_attributes(self, "MRL-Analytics-Prod-VPC", vpc_id=vpc_id, availability_zones=cdk.Fn.get_azs(),
                                           private_subnet_ids=["subnet-0aaa819c4ade8271f", "subnet-0385a23b0e90ecdb3"])
@@ -57,6 +61,7 @@ class HyperdriveUatStack(Stack):
                 "JWT_SECRET_KEY": "hyperdrive",
                 "VERIFY_GPS_DEVICE_STATUS": "TRUE",
                 "HYPERDRIVE_BUCKET": "more-hyperdrive",
+                "BASE_URL": "https://fleet.dev.more.in/"
                 "SSO_AUDIENCE": "fleet_uat",
                 "HYPERDRIVE_FOLDER": "hyperdrive_uat",
                 "DOCUVERSE_API_URL" : "https://dev.internal.api.more.in/doc/"
@@ -68,6 +73,22 @@ class HyperdriveUatStack(Stack):
         cdk.Tags.of(hyperdrive_master_creation_uat_lambda).add("Owner", "Anurag/Vikas/Rahul")
         cdk.Tags.of(hyperdrive_master_creation_uat_lambda).add("Project", "Hyperdrive")
 
+        # --- EFS Configuration (Imported) ---
+        if efs_id and efs_ap_id:
+
+            file_system = efs.FileSystem.from_file_system_attributes(self, "ImportedEfs",
+                file_system_id=efs_id,
+                security_group=security_grp
+            )
+            
+            access_point = efs.AccessPoint.from_access_point_attributes(self, "ImportedAp",
+                access_point_id=efs_ap_id,
+                file_system=file_system
+            )
+        else:
+            file_system = None
+            access_point = None
+
         hyperdrive_trips_uat_lambda = _lambda.Function(
             self,
             "hyperdrive_trips_uat",
@@ -77,23 +98,31 @@ class HyperdriveUatStack(Stack):
             architecture=_lambda.Architecture.ARM_64,
             handler="lambda_function.main",
             description="Hyperdrive Trips UAT Lambda",
-            memory_size=256,
+            memory_size=512,
             timeout=cdk.Duration.seconds(500),
             vpc=vpc,
             layers=[hyperdrive_layer],
             role=hyperdrive_uat_lambda_role,
             security_groups=[security_grp],
+            filesystem=_lambda.FileSystem.from_efs_access_point(access_point, "/mnt/hyperdrive") if access_point else None,
             environment={
                 "SECRET_NAME": "hyperdrive_uat",
                 "HYPERDRIVE_SCHEMA": "hyperdrive_dev",
+                "TRAN_SCHEMA": "tran_dev",
                 "REGION": "ap-south-1",
                 "JWT_SECRET_KEY": "hyperdrive",
                 "S3_BUCKET": "more-hyperdrive",
                 "S3_FOLDER": "hyperdrive_uat",
                 "APP_NAME": "hyperdrive_trips_uat",
                 "WMS_SCHEMA": "wmsplus_dev",
-                "MORE_SSO_PUBLIC_KEY_URI": "ea308b8b-4356-490d-bef9-f328abead6e1",
-                "MORE_SSO_AUDIENCE": "fleet_uat"
+                "MORE_SSO_AUDIENCE": "fleet_uat",
+                "ENV": "UAT",
+                "SUPERTAX_LAMBDA": "supertax",
+                "TRAN_SCHEMA": "tran_dev",
+                "WMS_SCHEMA": "wmsplus_dev",
+                "SSP_SCHEMA": "ssp_dev",
+                "SUPERTAX_URL": "https://dev.internal.api.more.in/ssp/ssp_supertax_uat",
+                "SUPERTAX_CALL_ENV": "fleet_uat"
             }
         )
 
@@ -219,7 +248,14 @@ class HyperdriveUatStack(Stack):
             api_v1_resource=api_v1_resource,
             request_validator=api_request_validator,
             master_lambda=hyperdrive_master_creation_uat_lambda
-        )        
+        )     
+
+        TripsApiExtended(self, "TripsApiExtended",
+            rest_api=hyperdrive_uat_api,
+            api_v1_resource=api_v1_resource,
+            request_validator=api_request_validator,
+            master_lambda=hyperdrive_master_creation_uat_lambda
+        )     
 
         CfnOutput(self, "ApiGatewayEndpoint", description="API Gateway Endpoint for Hyperdrive UAT/PROD Lambda", value=hyperdrive_uat_api.url)
         

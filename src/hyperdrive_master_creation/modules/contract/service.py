@@ -40,11 +40,11 @@ class ContractService:
             INSERT INTO {secrets.SCHEMA}.contract_mast
                 (vendor_id, contract_name, freight_method, contract_details,
                 effective_from, effective_to,
-                is_active, updated_by, created_by, dc_city)
+                is_active, updated_by, created_by, dc_city, created_at, updated_at)
             VALUES
                 (:vendor_id, :contract_name, :freight_method, :contract_details,
                 :effective_from, :effective_to,
-                :is_active, :updated_by, :created_by, :dc_city)
+                :is_active, :updated_by, :created_by, :dc_city, timezone('Asia/Kolkata', NOW()), timezone('Asia/Kolkata', NOW()))
             RETURNING contract_id, contract_name, vendor_id, freight_method, contract_details,
                     approval_date::varchar, effective_from::varchar, effective_to::varchar,
                     is_active, dc_city, created_at::varchar, updated_at::varchar, created_by
@@ -128,7 +128,7 @@ class ContractService:
     ) -> Dict[str, Any]:
 
         # where = ["effective_to >= CURRENT_DATE"]
-        where = ["approval_status = 'approved' "]
+        where = ["approval_status in ('approved','Approved') "]
         vendor_id  = params.get("vendor_id")
         freight_type  = params.get("freight_type")
         dc_city = params.get("dc_city")
@@ -159,8 +159,9 @@ class ContractService:
             params["search"] = f"%{search}%" 
 
         if freight_type:
-            where.append("freight_method = :freight_type")
-            params["freight_type"] = freight_type
+            where.append("freight_method in :freight_type")
+            freight_method = freight_type.split(",")
+            params["freight_type"] = tuple(freight_method)
 
         if dc_city:
             where.append("dc_city = :dc_city")
@@ -188,7 +189,7 @@ class ContractService:
                             WHERE aq.entity_id = cm.contract_id 
                             AND LOWER(aq.status) = 'pending'
                         ) THEN 'pending'
-                        ELSE COALESCE(cm.approval_status, 'approved')
+                        ELSE COALESCE(cm.approval_status,'Approved')
                     END AS approval_status
             FROM {secrets.SCHEMA}.contract_mast cm
             INNER JOIN {secrets.MASTER_SCHEMA}.supplier ms on ms.supplier = cm.vendor_id
@@ -198,7 +199,7 @@ class ContractService:
         """)
         # params.update({"limit": limit, "offset": offset})
         if int(offset) > 0:
-            offset = (int(offset) - 1) * limit
+            offset = (int(offset) - 1) * int(limit)
         params.update({"limit": limit, "offset": offset})
 
         c = text(f"SELECT COUNT(*) AS c FROM {secrets.SCHEMA}.contract_mast WHERE {where_sql}")
@@ -274,7 +275,7 @@ class ContractService:
         if set_cols:
             upd_sql = text(f"""
                 UPDATE {secrets.SCHEMA}.contract_mast
-                SET {set_cols}, updated_at = NOW(), updated_by = :updated_by
+                SET {set_cols}, updated_at = timezone('Asia/Kolkata', NOW()), updated_by = :updated_by
                 WHERE contract_id = :cid
             """)
             params = {**body, "updated_by": body["updated_by"], "cid": contract_id}
@@ -307,3 +308,107 @@ class ContractService:
             print(f"✅ Approval raised for contract ID {contract_id}, skipping immediate DB update.")
             return approval_res, 202
         return remaining_update, 200
+
+    # def update(self, contract_id: int, body: Dict[str, Any]) -> Dict[str, Any]:
+    #     body["updated_by"] = str(self.owner_user_id)
+
+    #     fields = {
+    #         "vendor_id": body.get("vendor_id"),
+    #         "freight_method": (body.get("freight_method") or "").upper() if body.get("freight_method") else None,
+    #         "contract_details": body.get("contract_details"),
+    #         "effective_from": body.get("effective_from"),
+    #         "effective_to": body.get("effective_to"),
+    #         "is_active": body.get("is_active"),
+    #         "contract_name": body.get("contract_name"),
+    #         "dc_city": body.get("dc_city"),
+    #     }
+
+    #     set_parts, params = [], {"id": contract_id, "updated_by": body["updated_by"]}
+    #     for col, val in fields.items():
+    #         if val is not None:
+    #             set_parts.append(f"{col} = :{col}")
+    #             params[col] = val
+
+    #     if not set_parts and not body.get("s3_file_name"):
+    #         return self.get(contract_id)
+
+    #     set_parts.append("updated_at = timezone('Asia/Kolkata', NOW())")
+    #     set_parts.append("updated_by = :updated_by")
+    #     set_sql = ", ".join(set_parts)
+
+    #     try:
+    #         sql = text(f"""
+    #             UPDATE {secrets.SCHEMA}.contract_mast
+    #             SET {set_sql}
+    #             WHERE contract_id = :id
+    #             RETURNING contract_id, contract_name, vendor_id, freight_method, contract_details,
+    #                     approval_date::varchar, effective_from::varchar, effective_to::varchar,
+    #                     is_active, dc_city, created_at::varchar, updated_at::varchar
+    #         """)
+    #         row = self.c.execute(sql, params).mappings().first()
+    #         if not row:
+    #             raise ContractNotFound(f"Contract ID {contract_id} not found.")
+
+    #         contract = {snake_to_camel_case(k): v for k, v in row.items()}
+
+    #         s3_file_name = body.get("s3_file_name")
+    #         if s3_file_name:
+    #             print(f"📂 File received for contract update: {s3_file_name}")
+    #             source_bucket = secrets.HYPERDRIVE_BUCKET
+    #             source_key = f"hyperdrive_uat/master/{s3_file_name}"
+
+    #             # Detect content type
+    #             content_type = get_content_type_from_s3(source_bucket, source_key)
+    #             print("🧾 Content type detected:", content_type)
+
+    #             # Generate presigned POST
+    #             dest_post_data = pre_signed_post(payload={"key": s3_file_name, "content_type": content_type})
+    #             try:
+    #                 push_file_from_a_to_b(source_bucket, source_key, dest_post_data)
+    #                 print("✅ File successfully pushed to destination bucket.")
+    #             except Exception as e:
+    #                 self.c.rollback()
+    #                 print(f"🚨 File push failed: {e}")
+    #                 raise Exception("Upload to destination bucket failed; transaction rolled back.")
+
+    #             payload_res = invoke_docuverse_api(s3_file_name)
+    #             print("🐍 File: contract/service.py | update | Docuverse response:", payload_res)
+
+    #             try:
+    #                 body_data = payload_res.get("body")
+    #                 if isinstance(body_data, str):
+    #                     body_data = json.loads(body_data)
+    #                 doc_id = body_data.get("result", {}).get("doc_id", [None])[0]
+    #             except Exception:
+    #                 doc_id = None
+
+    #             if payload_res.get("statusCode") == 200 and doc_id:
+    #                 upd_q = text(f"""
+    #                     UPDATE {secrets.SCHEMA}.contract_mast
+    #                     SET doc_id = :doc_id, updated_at = timezone('Asia/Kolkata', NOW()), updated_by = :updated_by
+    #                     WHERE contract_id = :contract_id
+    #                 """)
+    #                 self.c.execute(upd_q, {
+    #                     "doc_id": doc_id,
+    #                     "contract_id": contract_id,
+    #                     "updated_by": body["updated_by"]
+    #                 })
+    #                 contract["docId"] = doc_id
+    #                 print(f"📄 Updated contract {contract_id} with new doc_id {doc_id}")
+    #             else:
+    #                 print("⚠️ Docuverse registration failed; skipping doc_id update.")
+    #                 contract["docId"] = None
+
+    #         # Commit once at the end (ensures atomicity)
+    #         self.c.commit()
+    #         return contract, 200
+
+    #     except IntegrityError as e:
+    #         self.c.rollback()
+    #         if 'uniq_vendor_freight_dc_active_contract' in str(e.orig):
+    #             return None, 409
+    #         raise
+    #     except Exception as e:
+    #         self.c.rollback()
+    #         print("❌ Exception during contract update:", e)
+    #         raise

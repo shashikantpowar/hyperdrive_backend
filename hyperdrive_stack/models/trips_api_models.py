@@ -17,7 +17,7 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
             required=["trip_id", "photo_type", "content_type"],
             properties={
                 "trip_id": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
-                "photo_type": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, enum=["preload", "postload"]),
+                "photo_type": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, enum=["preload", "postload", "padlock", "proposedDistance", "lockedPadlock"]),
                 "content_type": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING)
             }
         )
@@ -33,7 +33,7 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
             properties={
                 "tripId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
                 "sequenceOrder": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
-                "storeId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "stopCode": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
                 "nonopsReason": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
                 "nonopsDetails": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
                 "isActive": apigw.JsonSchema(type=apigw.JsonSchemaType.BOOLEAN),
@@ -51,7 +51,9 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
             required=["tripId", "vehicleId"],
             properties={
                 "tripId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
-                "vehicleId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER)
+                "vehicleId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "vendorId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "contractId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER)
             }
         )
     )
@@ -77,11 +79,14 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
         content_type="application/json",
         schema=apigw.JsonSchema(
             type=apigw.JsonSchemaType.OBJECT,
-            required=["tripId", "storeId", "status"],
+            required=["tripId", "trackId", "status"],
             properties={
                 "tripId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
                 "storeId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
-                "status": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, enum=["dispatched", "arrived"])
+                "status": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, enum=["dispatched", "arrived"]),
+                "trackId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "photoType": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, enum=["preload", "postload", "padlock", "proposedDistance","lockedPadlock"]),
+                "s3Key": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING)                
             }
         )
     )
@@ -108,11 +113,186 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
             type=apigw.JsonSchemaType.OBJECT,
             required=["tripId"],
             properties={
+                "tripId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "delayReason": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING)
+            }
+        )
+    )
+
+    update_trip_breakdown_vehicle_model = apigw.Model(
+        scope, "updateTripBreakdownVehicle",
+        rest_api=rest_api,
+        content_type="application/json",
+        schema=apigw.JsonSchema(
+            type=apigw.JsonSchemaType.OBJECT,
+            required=["tripId", "vehicleId", "contractId", "action"],
+            properties={
+                "tripId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "vehicleId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "action": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, enum=["assign", "remove"])
+            }
+        )
+    )
+    
+    update_sequence_model = apigw.Model(
+        scope, "UpdateSequenceModel",
+        rest_api=rest_api,
+        content_type="application/json",
+        schema=apigw.JsonSchema(
+            type=apigw.JsonSchemaType.OBJECT,
+            required=["tripId", "stopUpdates"],
+            properties={
+                "tripId": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER),
+                "stopUpdates": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.ARRAY,
+                    min_items=1,
+                    items=apigw.JsonSchema(
+                        type=apigw.JsonSchemaType.OBJECT,
+                        required=["stopCode", "currentSequence", "newSequence"],
+                        properties={
+                            "stopCode": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER),
+                            "currentSequence": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER),
+                            "newSequence": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER)
+                        }
+                    )
+                )
+            }
+        )
+    )
+    
+    assign_padlock_model = apigw.Model(
+        scope, "assignPadlockModel",
+        rest_api=rest_api,
+        content_type="application/json",
+        schema=apigw.JsonSchema(
+            type=apigw.JsonSchemaType.OBJECT,
+            required=["assetId", "tripId"],
+            properties={
+                "tripId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "assetId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+            }
+        )
+    )
+
+    unassign_padlock_model = apigw.Model(
+        scope, "unassignPadlockModel",
+        rest_api=rest_api,
+        content_type="application/json",
+        schema=apigw.JsonSchema(
+            type=apigw.JsonSchemaType.OBJECT,
+            required=["tripId"],
+            properties={
                 "tripId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER)
             }
         )
     )
 
+    open_padlock_model = apigw.Model(
+        scope, "openPadlockModel",
+        rest_api=rest_api,
+        content_type="application/json",
+        schema=apigw.JsonSchema(
+            type=apigw.JsonSchemaType.OBJECT,
+            required=["tripId"],
+            properties={
+                "loc": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "tripId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "lat": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "lng": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "trackId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER)
+            }
+        )
+    )
+
+    update_padlock_status_model = apigw.Model(
+        scope, "updatePadlockStatusModel",
+        rest_api=rest_api,
+        content_type="application/json",
+        schema=apigw.JsonSchema(
+            type=apigw.JsonSchemaType.OBJECT,
+            required=["tripId", "sdkResponse", "status"],
+            properties={
+                "loc": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "trackId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "tripId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "sdkResponse": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "status": apigw.JsonSchema(type=apigw.JsonSchemaType.BOOLEAN),
+                "batteryPercentage": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER)
+            }
+        )
+    )
+    
+    trip_status_webhook_model = apigw.Model(
+        scope, "TripStatusWebhookModel",
+        rest_api=rest_api,
+        content_type="application/json",
+        schema=apigw.JsonSchema(
+            type=apigw.JsonSchemaType.OBJECT,
+            required=["tripId", "newStatus"],
+            properties={
+                "tripId": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER),
+                "newStatus": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "source": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "fromLoc": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER)
+            }
+        )
+    )
+
+    create_brkdown_trip_model = apigw.Model(
+        scope, "createBrkdownTrip",
+        rest_api=rest_api,
+        content_type="application/json",
+        schema=apigw.JsonSchema(
+            type=apigw.JsonSchemaType.OBJECT,
+            required=["tripId","vehicleId","coveredKms"],
+            properties={
+                "tripId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "vehicleId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "coveredKms": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER)
+            }
+        )
+    )
+    
+    doc_gen_model = apigw.Model(
+        scope, "docGenModel",
+        rest_api=rest_api,
+        content_type="application/json",
+        schema=apigw.JsonSchema(
+            type=apigw.JsonSchemaType.OBJECT,
+            required=["tripId", "documentType"],
+            properties={
+                "tripId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "fromLoc": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "documentType": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, enum=["deliveryChallan", "ewayBill", "taxInvoice", "all"]),
+                "mode": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING)
+            }
+        )
+    )
+    
+    doc_gen_status_webhook_model = apigw.Model(
+        scope, "DocGenStatusWebhookModel",
+        rest_api=rest_api,
+        content_type="application/json",
+        schema=apigw.JsonSchema(
+            type=apigw.JsonSchemaType.OBJECT,
+            required=["tripId", "bolNo", "documentType"],
+            properties={
+                "tripId": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER),
+                "bolNo": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "documentType": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, enum=["deliveryChallan", "ewayBill", "taxInvoice"]),
+                "irnNo": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "ewayBillNo": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "ewayBillPath": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "ewayBillDate": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "deliveryChallanPath": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "taxInvoicePath": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "ewayBillStatus": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "dcStatus": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "taxInvoiceStatus": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING)
+            }
+        )
+    )
+    
     return {
         "presigned_url": presigned_url_model,
         "mark_non_ops": mark_non_ops_model,
@@ -120,5 +300,15 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
         "propose_updated_distance": propose_updated_distance_model,
         "update_trip_track": update_trip_track_model,
         "update_trip_status": update_trip_status_model,
-        "end_trip": end_trip_model
+        "end_trip": end_trip_model,
+        "update_trip_breakdown_vehicle_model": update_trip_breakdown_vehicle_model,
+        "update_sequence": update_sequence_model,
+        "assign_padlock_model": assign_padlock_model,
+        "open_padlock_model": open_padlock_model,
+        "update_padlock_status_model": update_padlock_status_model,
+        "trip_status_webhook": trip_status_webhook_model,
+        "create_brkdown_trip_model": create_brkdown_trip_model,
+        "doc_gen_model": doc_gen_model,
+        "doc_gen_status_webhook_model": doc_gen_status_webhook_model,
+        "unassign_padlock_model": unassign_padlock_model
     }

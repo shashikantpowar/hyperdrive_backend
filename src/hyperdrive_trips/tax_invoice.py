@@ -1,13 +1,13 @@
 import json
 import pandas as pd
-import boto3
-import logging
-import boto3
-import json 
-import pandas as pd
 import logging
 from config import *
 from sqlalchemy import text
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from utils.funcs import *
+from utils.http_response import *
+import requests
+from datetime import datetime
 
 # Setup logger
 logger = logging.getLogger(__name__)
@@ -17,63 +17,11 @@ formatter = logging.Formatter('%(asctime)s - %(levelname)s - %(message)s')
 handler.setFormatter(formatter)
 logger.addHandler(handler)
 
-# --- Step 1: Initialize Lambda client ---
-lambda_client = boto3.client('lambda', region_name='ap-south-1')
-
-def _error_response(message, status_code, detail=None):
-    """Standardized error response format."""
-    return {
-        'statusCode': status_code,
-        'msg': message,
-        'result': detail
-    }
-
-def update_table(response_payload, bol_no):
-    """
-    UPSERTs (Update or Insert) the e-way bill path into the trip_documents table.
-    It handles both creation of a new record and updating an existing one.
-    """
-    irn_no = response_payload.get('irn')
-    tax_invoice_path = response_payload.get('file_location')
-    
-    upsert_query = text("""
-        INSERT INTO hyperdrive_dev.trip_documents (
-            bol_no,
-            irn_no,
-            tax_invoice_path
-        ) VALUES (
-            :bol_no,
-            :irn_no,
-            :tax_invoice_path
-        )
-        ON CONFLICT (bol_no) DO UPDATE
-        SET
-            irn_no = EXCLUDED.irn_no,
-            tax_invoice_path = EXCLUDED.tax_invoice_path
-    """)
-
-    with postgres_c.begin() as connection:
-        try:
-            connection.execute(
-                upsert_query,
-                {"tax_invoice_path": tax_invoice_path, "bol_no": bol_no, "irn_no": irn_no}
-            )
-            logger.info(f"UPSERT IRN and Tax Invoice complete for BOL No: {bol_no}. Path: {tax_invoice_path}")
-        except Exception as e:
-            logger.error(f"Failed to execute UPSERT for BOL No {bol_no}: {str(e)}", exc_info=True)
-            return _error_response("Database UPSERT failed.", 500, detail=str(e))
-        
-    return {'statusCode': 200,
-        'msg': 'success',
-        'result': response_payload
-    }
-
-
 def generate_pdf_payload(bol_no):
 
     with postgres_c.begin() as connection:
         # 1. SECURE QUERY: Item and Shipment Details
-        rms_sql = text("""
+        rms_sql = text(f"""
             SELECT
                 s.item, i.item_desc, i.hsn, i.uom, ROUND(s.unit_cost,2) AS rate,
                 s.expected_qty AS qty,
@@ -83,7 +31,7 @@ def generate_pdf_payload(bol_no):
                 ROUND(COALESCE(gst.igst, 0) * s.unit_cost * s.expected_qty / 100,2) AS igst_amt,
                 ROUND(s.unit_cost * s.expected_qty + COALESCE(gst.igst, 0) * s.unit_cost * s.expected_qty / 100,2) AS total_val,
                 s.from_loc, s.to_loc, COALESCE(s.invoice_date, CURRENT_DATE)::DATE AS invoice_date, s.order_no
-            FROM tran.shipment s
+            FROM {TRAN_SCHEMA}.shipment s
             LEFT JOIN master.item i ON s.item = i.item
             LEFT JOIN master.gst gst ON i.tax_cat = gst.tax_cat
                 AND i.hsn = gst.hsn AND gst.from_taxpayer_type = 'R' AND gst.to_taxpayer_type = 'R'
@@ -93,7 +41,7 @@ def generate_pdf_payload(bol_no):
         items_df = pd.read_sql(rms_sql, con=connection, params={'bol_no_param': bol_no})
         
         if items_df.empty:
-            return _error_response(f"Data not available for BOL No. {bol_no}", 404)
+            return error_response(error='Failed', details=f"Data not available for BOL No. {bol_no}", status_code=404)
         
         # Prepare location parameters
         from_loc_code = int(items_df["from_loc"].iloc[0])
@@ -135,7 +83,7 @@ def generate_pdf_payload(bol_no):
             "total_invoice_val": total_invoice_val,
             "invoice_date": invoice_date,
             "tax_invoice_no": bol_no,
-            "to_no": to_no,
+            "request_id": bol_no,
             
             "floc_state": from_loc_df["floc_state"].iloc[0],
             "floc_code": from_loc_df["floc_code"].iloc[0],
@@ -162,19 +110,20 @@ def generate_pdf_payload(bol_no):
     return pdf_data
     
 
-def generate_tax_invoice(event, claims=None):
+def generate_tax_invoice(event, token_data=None, auth=None):
 
     query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
     bol_no = query_params.get('bolNo')
+    auth = auth
     
     try:
         pdf_data = generate_pdf_payload(bol_no)
-        rms_query = f"""select shipment,bol_no, ship_date::date,to_loc,from_loc, item,unit_cost,expected_qty from tran.shipment where bol_no = '{bol_no}' and expected_qty <> '0'"""
+        rms_query = f"""select shipment,bol_no, ship_date::date,to_loc,from_loc, item,unit_cost,expected_qty from {TRAN_SCHEMA}.shipment where bol_no = '{bol_no}' and expected_qty <> '0'"""
 
         with postgres_c.begin() as connection:
             df = pd.read_sql(rms_query, con=connection)
             if len(df) == 0:
-                return _error_response(f"Data not available for bol_no {bol_no}", 404)
+                return error_response(error='Failed', details=f"Data not available for bol_no {bol_no}", status_code=404)
             df.columns = df.columns.str.upper()
             df.rename(columns = {'EXPECTED_QTY':'QTY_EXPECTED'}, inplace = True)
 
@@ -187,7 +136,10 @@ def generate_tax_invoice(event, claims=None):
         with postgres_c.begin() as connection:
             seller_df = pd.read_sql_query(seller_details,con=connection)
             buyer_df = pd.read_sql_query(buyer_details,con=connection)
-  
+
+        if seller_df['seller_gstin'].values[0] == buyer_df['gstin'].values[0]:
+            return error_response(error='Failed', details=f"Tax invoice generation is not required for bol_no {bol_no} as buyer and seller GSTINs are the same {seller_loc}: {seller_df['seller_gstin'].values[0]}, {buyer_loc}: {buyer_df['gstin'].values[0]}", status_code=404)
+
         seller_df.rename(columns = {'from_loc':'FROM_LOC'}, inplace = True)
         buyer_df.rename(columns = {'to_loc':'TO_LOC'}, inplace = True)
 
@@ -295,8 +247,9 @@ def generate_tax_invoice(event, claims=None):
 
         invoice_payload = {
         "action": "generate_tax_invoice",
-        "user_id": int(419287), #Update with dynamic user id before production
-        "module_name": "hyperdrive_uat",
+        "user_id": token_data.get('domain_id') if token_data else 'system',
+        "module_name": SUPERTAX_URL_ENV,
+        "doc_type": "INV",
         "pdf_data": pdf_data,
         "stax_payload": {
             "invoices": [{
@@ -314,19 +267,196 @@ def generate_tax_invoice(event, claims=None):
         }
         }
 
-        response = lambda_client.invoke(
-        FunctionName=f'{SUPERTAX_LAMBDA}',
-        InvocationType='RequestResponse', 
-        Payload=json.dumps(invoice_payload, indent=4, default=str)
-        )
-        response_payload = response['Payload'].read().decode('utf-8')
-        response_payload = json.loads(response_payload)
+        # Sanitize the entire payload
+        invoice_payload = sanitize_for_json(invoice_payload)
+        
+        # --- LOG REQUEST BEFORE API CALL ---
+        user_id = token_data.get('domain_id') if token_data else 'system'
+        service = 'generate_tax'
+        source = 'supertax'
+        log_id = log_supertax_request(service, source, user_id, invoice_payload, postgres_c)
 
-        if response_payload.get('status') == 'success':
-            return update_table(response_payload, bol_no)
+        print("before supertax api call")
+        start_time = datetime.now()
+        res = requests.post(SUPERTAX_URL, json=invoice_payload, headers={"x-api-key": SUPERTAX_API_KEY})
+        logger.info(f"invocation of Supertax initiated for tax_invoice generation for BOL {bol_no}")
+        print("response****")
+        # Calculate response time
+        end_time = datetime.now()
+        response_time_ms = int((end_time - start_time).total_seconds() * 1000)
+        
+        # Parse response
+        try:
+            response_data = res.json()
+        except ValueError:
+            response_data = {"error": "Invalid JSON response", "text": res.text}
+        
+        # --- LOG RESPONSE AFTER API CALL ---
+        if log_id:
+            log_supertax_response(
+                log_id=log_id,
+                response_payload=response_data,
+                response_time_stamp=end_time,
+                postgres_c=postgres_c
+            )
+        
+        logger.info(f"Supertax API response for BOL {bol_no}: status={res.status_code}, time={response_time_ms}ms")
+        
+        # Return based on status
+        if response_data.get('status') == 'POSTED' or response_data.get('status') == 'PENDING' or response_data.get('status') == 'SUCCESS':
+            return {
+                'status': 'Success',
+                'bolNo': bol_no,
+                'data': response_data
+            }
         else:
-            return _error_response("Failed to generate tax invoice", 500, response_payload)
+            return {
+                'status': 'Failed',
+                'bolNo': bol_no,
+                'error': error_message,
+                'statusCode': res.status_code
+            }
 
     except Exception as e:
         logger.exception("Error generating tax invoice")
-        return _error_response("Failed to generate tax invoice", 500, str(e))
+        return error_response("Failed to generate tax invoice", 500, str(e))
+
+def generate_single_tax_invoice_wrapper(event, bol_no, token_data):
+    """
+    Helper function to adapt the existing logic for threading.
+    It creates a mock event and passes the user_id in claims.
+    """
+    try:
+        # Construct a synthetic event
+        mock_event = {
+            'queryStringParameters': {'bolNo': str(bol_no)},
+            # We don't need to mock complex auth context here if we pass claims explicitly below
+            'params': {'querystring': {'bolNo': str(bol_no)}} 
+        }
+        
+        # Construct mock claims
+        #mock_claims = {'employee_id': user_id}
+        auth = event.get("headers").get("Authorization")
+        
+        # Call the existing function
+        # IMPORTANT: generate_tax_invoice must be able to handle the 'claims' argument
+        result = generate_tax_invoice(mock_event, token_data, auth)
+        
+        # Check result status
+        status = 'PENDING' if result.get('status') == 'Success' else 'Failed'
+        
+        return {
+            'bolNo': bol_no,
+            'status': status,
+            'url': None
+            #'details': result
+        }
+        #return result
+    except Exception as e:
+        logger.error(f"Thread error for BOL {bol_no}: {str(e)}")
+        return {
+            'bolNo': bol_no,
+            'status': 'Failed',
+            'error': str(e)
+        }
+
+def generate_bulk_tax_invoices(event, token_data=None):
+    """
+    Generates Tax Invoices for all shipments in a trip concurrently.
+    """
+    try:
+        # 1. Parse Input
+        # Support both proxy (body) and non-proxy (queryStringParameters) inputs
+        trip_id = None
+        if 'body' in event:
+            try:
+                body = json.loads(event.get('body', '{}'))
+                trip_id = body.get('tripId')
+                from_loc = body.get('fromLoc')
+            except:
+                pass
+        
+        if not trip_id:
+             # Fallback to query params
+             query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
+             trip_id = query_params.get('tripId')
+             from_loc = query_params.get('fromLoc')
+
+        if not trip_id:
+            return error_response(
+                error="Failed", 
+                status_code=400, 
+                details="Missing required parameter: tripId"
+            )
+
+        # Use employee_id from token_data
+        user_id = token_data.get('domain_id') if token_data else 'unknown'
+
+        # 2. Get Distinct BOLs for the Trip
+        bol_sql = text(f"""
+            SELECT DISTINCT bol_no
+            FROM {TRAN_SCHEMA}.shipment
+            WHERE trip_id = :trip_id
+            AND from_loc = :from_loc
+            AND bol_no IS NOT NULL
+        """)
+        
+        with postgres_c.begin() as connection:
+            bol_df = pd.read_sql(bol_sql, con=connection, params={'trip_id': str(trip_id), 'from_loc': from_loc})
+        
+        bol_list = bol_df['bol_no'].tolist()
+        
+        if not bol_list:
+            return error_response(
+                error="Failed", 
+                status_code=404, 
+                details=f"No shipments found for Trip ID {trip_id}"
+            )
+
+        logger.info(f"Found {len(bol_list)} BOLs for Trip {trip_id}: {bol_list}. Starting parallel generation.")
+
+        # 3. Execute in Parallel using ThreadPool
+        results = []
+        # max_workers=10 is usually safe for Lambda IO-bound tasks
+        with ThreadPoolExecutor(max_workers=10) as executor:
+            # Submit all tasks
+            future_to_bol = {
+                executor.submit(generate_single_tax_invoice_wrapper, event, bol, token_data): bol
+                for bol in bol_list
+            }
+            
+            # Gather results as they complete
+            for future in as_completed(future_to_bol):
+                bol = future_to_bol[future]
+                try:
+                    data = future.result()
+                    results.append(data)
+                except Exception as exc:
+                    logger.error(f"BOL {bol} generated an exception: {exc}")
+                    results.append({'bolNo': bol, 'status': 'Failed', 'error': str(exc)})
+
+        # 4. Summarize Results
+        success_count = sum(1 for r in results if r['status'] == 'Success')
+        
+        response_data = {
+            "tripId": trip_id,
+            "totalBols": len(bol_list),
+            "successCount": success_count,
+            "failedCount": len(bol_list) - success_count,
+            "details": results
+        }
+        
+        res = {
+            "statusCode": 200,
+            "msg": "Processing Complete",
+            "result": response_data
+        }
+        return to_proxy_response(res)
+
+    except Exception as e:
+        logger.error(f"Error in bulk generation: {str(e)}", exc_info=True)
+        return error_response(
+            error="Failed", 
+            status_code=500, 
+            details=f"Failed to process bulk e-way bills: {str(e)}"
+        )
