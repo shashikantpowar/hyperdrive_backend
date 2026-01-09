@@ -16,18 +16,18 @@ class AdhocTripsApi(Construct):
         
         version = api_v1_resource
         
-        ad_hoc_trips_resource = version.add_resource("ad_hoc_trips")
+        # ad_hoc_trips_resource = version.add_resource("ad_hoc_trips")
 
-        ad_hoc_contracts_resource = ad_hoc_trips_resource.add_resource("contracts")
-        ad_hoc_contracts_resource.add_method(
-            "GET",
-            trips_lambda_integration,
-            request_validator=request_validator,
-            request_parameters={
-                "method.request.querystring.freightMethod": True
-            },
-            method_responses=method_response
-        )
+        # ad_hoc_contracts_resource = ad_hoc_trips_resource.add_resource("contracts")
+        # ad_hoc_contracts_resource.add_method(
+        #     "GET",
+        #     trips_lambda_integration,
+        #     request_validator=request_validator,
+        #     request_parameters={
+        #         "method.request.querystring.freightMethod": True
+        #     },
+        #     method_responses=method_response
+        # )
 
         # ad_hoc_rates = ad_hoc_trips_resource.add_resource("rates")
         # ad_hoc_rates.add_method(

@@ -26,7 +26,8 @@ APPROVAL_SCOPE_TO_ENTITY = {
     "rate_write": "rate",
     "contract_write": "contract",
     "route_write": "route",
-    "veh_write": "fleet"
+    "veh_write": "fleet",
+    "trip_approve": "trip"
 }
 
 
@@ -35,6 +36,7 @@ APPROVAL_MAPPINGS = {
     "rate_approve": "rate",
     "veh_approve": "fleet",
     "route_approve": "route",
+    "trip_approve": "trip"
 }
 
 def get_approver_entities_from_token(token: dict) -> set[str]:

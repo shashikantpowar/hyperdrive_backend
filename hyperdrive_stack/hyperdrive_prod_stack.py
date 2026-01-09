@@ -10,7 +10,7 @@ from aws_cdk import (
     CfnOutput
 )
 
-from .apis import MasterCreationApi, TripsApi, LocationsApi, S3MappingApi, ApprovalApi, GeneralApplicationApi, TripsApiExtended
+from .apis import MasterCreationApi, TripsApi, LocationsApi, S3MappingApi, ApprovalApi, GeneralApplicationApi, TripsApiExtended, AdhocTripsApi
 from .models import master_creation_api_models, trips_api_models, locations_api_models, s3_mapping_models, ad_hoc_trips_api_models
 from constructs import Construct
 
@@ -110,7 +110,7 @@ class HyperdriveProdStack(Stack):
                 "REGION": "ap-south-1",
                 "JWT_SECRET_KEY": "hyperdrive",
                 "S3_BUCKET": "more-hyperdrive",
-                "S3_FOLDER": "hyperdrive",
+                "S3_FOLDER": "hyperdrive_prod",
                 "APP_NAME": "hyperdrive_trips_prod",
                 "MORE_SSO_AUDIENCE": "fleet",
                 "ENV": "PROD",
@@ -241,6 +241,12 @@ class HyperdriveProdStack(Stack):
             master_lambda=hyperdrive_master_creation_lambda
         )    
 
+        AdhocTripsApi(self, "AdhocTripsApi",
+            rest_api=hyperdrive_uat_api,
+            api_v1_resource=api_v1_resource,
+            request_validator=api_request_validator,
+            trips_lambda=hyperdrive_trips_uat_lambda
+        )
         TripsApiExtended(self, "TripsApiExtended",
             rest_api=hyperdrive_prod_api,
             api_v1_resource=api_v1_resource,
