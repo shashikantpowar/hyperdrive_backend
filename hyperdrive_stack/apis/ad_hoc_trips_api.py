@@ -16,7 +16,7 @@ class AdhocTripsApi(Construct):
         
         version = api_v1_resource
         
-        # ad_hoc_trips_resource = version.add_resource("ad_hoc_trips")
+        ad_hoc_trips_resource = version.add_resource("ad_hoc_trips")
 
         # ad_hoc_contracts_resource = ad_hoc_trips_resource.add_resource("contracts")
         # ad_hoc_contracts_resource.add_method(
