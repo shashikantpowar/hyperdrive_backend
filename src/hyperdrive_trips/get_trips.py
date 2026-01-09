@@ -1324,7 +1324,7 @@ def end_trip(payload, token_data=None, _allowed_locations=None):
                 m_cost = trip_res.get('manual_rev_cost')
                 app_status = trip_res.get('manual_rev_km_approval')
                 
-                if app_status.lower() == 'pending':
+                if app_status and app_status.lower() == 'pending':
                     logger.info(f"Raising approval for Trip {trip_id} (Status: {app_status})")
                     
                     approval_svc = ApprovalService(connection, user_id)
