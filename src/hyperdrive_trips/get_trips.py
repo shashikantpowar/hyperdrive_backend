@@ -120,7 +120,7 @@ def handle_get_created_trips(event, token_data=None, _is_global=False, _allowed_
                         {WMS_SCHEMA}.dispatch d
                         LEFT JOIN master.item i ON d.item = i.item
                     WHERE
-                        d.create_date::date > CURRENT_DATE - 30
+                        d.create_date::date > CURRENT_DATE - 1
                     GROUP BY
                         1
                 ),

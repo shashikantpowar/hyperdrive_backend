@@ -10,7 +10,7 @@ from aws_cdk import (
     CfnOutput
 )
 
-from .apis import MasterCreationApi, TripsApi, LocationsApi, AdhocTripsApi, S3MappingApi, ApprovalApi, GeneralApplicationApi
+from .apis import MasterCreationApi, TripsApi, LocationsApi, S3MappingApi, ApprovalApi, GeneralApplicationApi, TripsApiExtended, AdhocTripsApi
 from .models import master_creation_api_models, trips_api_models, locations_api_models, s3_mapping_models, ad_hoc_trips_api_models
 from constructs import Construct
 
@@ -110,7 +110,7 @@ class HyperdriveProdStack(Stack):
                 "REGION": "ap-south-1",
                 "JWT_SECRET_KEY": "hyperdrive",
                 "S3_BUCKET": "more-hyperdrive",
-                "S3_FOLDER": "hyperdrive",
+                "S3_FOLDER": "hyperdrive_prod",
                 "APP_NAME": "hyperdrive_trips_prod",
                 "MORE_SSO_AUDIENCE": "fleet",
                 "ENV": "PROD",
@@ -118,7 +118,7 @@ class HyperdriveProdStack(Stack):
                 "TRAN_SCHEMA": "tran",
                 "WMS_SCHEMA": "wms",
                 "SSP_SCHEMA": "ssp_prod",
-                "SUPERTAX_URL": "https://prod.internal.api.more.in/ssp/ssp_supertax_prod",
+                "SUPERTAX_URL": "https://internal.api.more.in/ssp/ssp_supertax_prod",
                 "SUPERTAX_CALL_ENV": "fleet_prod"
             }
         )
@@ -219,12 +219,6 @@ class HyperdriveProdStack(Stack):
             trips_lambda=hyperdrive_trips_lambda
         )
 
-        AdhocTripsApi(self, "AdhocTripsApi",
-            rest_api=hyperdrive_prod_api,
-            api_v1_resource=api_v1_resource,
-            request_validator=api_request_validator,
-            trips_lambda=hyperdrive_trips_lambda
-        )
 
         S3MappingApi(self, "S3MappingApi",
             rest_api=hyperdrive_prod_api,
@@ -245,7 +239,20 @@ class HyperdriveProdStack(Stack):
             api_v1_resource=api_v1_resource,
             request_validator=api_request_validator,
             master_lambda=hyperdrive_master_creation_lambda
-        )        
+        )    
+
+        AdhocTripsApi(self, "AdhocTripsApi",
+            rest_api=hyperdrive_prod_api,
+            api_v1_resource=api_v1_resource,
+            request_validator=api_request_validator,
+            trips_lambda=hyperdrive_trips_lambda
+        )
+        TripsApiExtended(self, "TripsApiExtended",
+            rest_api=hyperdrive_prod_api,
+            api_v1_resource=api_v1_resource,
+            request_validator=api_request_validator,
+            master_lambda=hyperdrive_master_creation_lambda
+        )            
 
         CfnOutput(self, "ApiGatewayEndpoint", description="API Gateway Endpoint for Hyperdrive PROD Lambda", value=hyperdrive_prod_api.url)
         
