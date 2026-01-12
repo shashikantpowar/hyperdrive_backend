@@ -954,6 +954,7 @@ def generate_bulk_ewaybills_partb(event, token_data=None):
             continue
         
         ewaybill_list.append({
+            "request_id": row['request_id'],
             "ewaybill_no": str(row['ewb_no']),
             "vehicle_no": new_vehicle_no,
             "from_place": from_place,
@@ -972,9 +973,8 @@ def generate_bulk_ewaybills_partb(event, token_data=None):
         payload = {
             "action": "update_ewb_partb",
             "user_id": user_id,
-            "module_name": "fleet",
+            "module_name": "fleet_prod",
             "doc_type": "EWB PartB",
-            "request_id": bol_no,
             "ewb_partb_payload": {
                 "ewaybill": [ewb]
             }
