@@ -212,13 +212,13 @@ class FleetService:
             except Exception:
                 return None
 
+        permit_upto = parse_date(payload.get("permit_valid_upto"))
+        pucc_upto = parse_date(payload.get("pucc_upto"))
+        insurance_upto = parse_date(payload.get("insurance_upto"))
+
         if (not permit_upto) or (not pucc_upto) or (not insurance_upto):
             payload["is_active"] = False
         else:    
-            permit_upto = parse_date(payload.get("permit_valid_upto"))
-            pucc_upto = parse_date(payload.get("pucc_upto"))
-            insurance_upto = parse_date(payload.get("insurance_upto"))
-
             # Deactivate if any are expired or missing
             if (
                 (permit_upto and permit_upto <= today)

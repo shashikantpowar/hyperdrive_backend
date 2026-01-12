@@ -120,7 +120,7 @@ def handle_get_created_trips(event, token_data=None, _is_global=False, _allowed_
                         {WMS_SCHEMA}.dispatch d
                         LEFT JOIN master.item i ON d.item = i.item
                     WHERE
-                        d.create_date::date > CURRENT_DATE - 30
+                        d.create_date::date > CURRENT_DATE - 1
                     GROUP BY
                         1
                 ),
@@ -1324,7 +1324,7 @@ def end_trip(payload, token_data=None, _allowed_locations=None):
                 m_cost = trip_res.get('manual_rev_cost')
                 app_status = trip_res.get('manual_rev_km_approval')
                 
-                if app_status.lower() == 'pending':
+                if app_status and app_status.lower() == 'pending':
                     logger.info(f"Raising approval for Trip {trip_id} (Status: {app_status})")
                     
                     approval_svc = ApprovalService(connection, user_id)
