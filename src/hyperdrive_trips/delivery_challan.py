@@ -151,10 +151,6 @@ def generate_challan(event, token_data=None, auth=None):
         except ValueError:
             response_data = {"error": "Invalid JSON response", "text": res.text}
         
-        # Determine processing status
-        processing_status = 'SUCCESS' if res.status_code == 200 else 'FAILED'
-        error_message = None if res.status_code == 200 else response_data.get('error', res.text)
-        
         # --- LOG RESPONSE AFTER API CALL ---
         if log_id:
             log_supertax_response(
@@ -178,8 +174,7 @@ def generate_challan(event, token_data=None, auth=None):
             return {
                 'status': 'Failed',
                 'bolNo': bol_no,
-                'error': error_message,
-                'statusCode': res.status_code
+                'statusCode': 500
             }
         
 
