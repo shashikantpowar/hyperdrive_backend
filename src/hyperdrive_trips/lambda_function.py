@@ -467,7 +467,7 @@ def main(event, context=None):
         if raw_path == '/v1/trips/webhook/status':
             payload = get_payload(event)
             validate(event=payload, schema=schemas.TRIP_STATUS_WEBHOOK)
-            return webhook_handler.handle_trip_status_webhook(event, token_data=token_data)
+            return webhook_handler.handle_trip_status_webhook(event)
 
         if raw_path == '/v1/trips/assignPadlock':
             body = event.get("body")
