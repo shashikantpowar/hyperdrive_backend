@@ -313,8 +313,7 @@ def generate_tax_invoice(event, token_data=None, auth=None):
             return {
                 'status': 'Failed',
                 'bolNo': bol_no,
-                'error': error_message,
-                'statusCode': res.status_code
+                'statusCode': 500
             }
 
     except Exception as e:
