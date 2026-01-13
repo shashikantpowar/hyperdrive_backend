@@ -454,6 +454,42 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
                 sloc.loc_name AS source_loc_name,
                 sloc.latitude AS source_loc_latitude,
                 sloc.longitude AS source_loc_longitude,
+                COALESCE(
+                    (   SELECT (sloc.latitude = ssml.latitude
+                                AND sloc.longitude = ssml.longitude)
+                        FROM {HYPERDRIVE_SCHEMA}.trip_track tt
+                        LEFT JOIN master.loc ssml ON tt.loc = ssml.loc
+                        WHERE tt.trip_id = t.trip_id 
+                        AND tt.loc_type IN ('stop', 'breakdown')
+                        ORDER BY tt.sequence_order ASC
+                        LIMIT 1
+                    ), 
+                    FALSE
+                ) AS is_co_loc,
+                (
+                        SELECT COALESCE(json_agg(DISTINCT loc_code), '[]'::json)
+                        FROM (
+                            -- 1. Get the Source Location Code (only if a match exists)
+                            SELECT sloc.loc AS loc_code
+                            FROM {HYPERDRIVE_SCHEMA}.trip_track tt
+                            LEFT JOIN master.loc ssml ON tt.loc = ssml.loc
+                            WHERE tt.trip_id = t.trip_id
+                            AND tt.loc_type IN ('stop', 'breakdown')
+                            AND ssml.latitude = sloc.latitude
+                            AND ssml.longitude = sloc.longitude
+                            
+                            UNION
+                            
+                            -- 2. Get the Matching Stop Location Codes
+                            SELECT tt.loc AS loc_code
+                            FROM {HYPERDRIVE_SCHEMA}.trip_track tt
+                            LEFT JOIN master.loc ssml ON tt.loc = ssml.loc
+                            WHERE tt.trip_id = t.trip_id
+                            AND tt.loc_type IN ('stop', 'breakdown')
+                            AND ssml.latitude = sloc.latitude
+                            AND ssml.longitude = sloc.longitude
+                        ) flat_matches
+                    ) AS colocs,
                 cm.dc_city AS dc_name,
                 kloc.loc AS sink_loc_code,
                 kloc.loc_name AS sink_loc_name,
