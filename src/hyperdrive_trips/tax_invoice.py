@@ -50,7 +50,7 @@ def generate_pdf_payload(bol_no):
         # 2. SECURE QUERY: From Location Details
         from_loc_details_sql = text("""
             SELECT bill_state AS floc_state, loc AS floc_code, loc_name AS floc_name, bill_contact_name AS fcontact_name,
-            bill_addr AS f_addr1, concat(bill_city,',',bill_state,',',bill_country,'-',bill_pincode) AS f_addr2,
+            replace(bill_addr, E'\n', '') AS f_addr1, concat(bill_city,',',bill_state,',',bill_country,'-',bill_pincode) AS f_addr2,
             bill_city AS f_bill_city, bill_state AS f_bill_state, bill_pincode AS f_bill_pincode,
             gstin AS f_gstin
             FROM master.loc WHERE loc = :floc_code
@@ -60,7 +60,7 @@ def generate_pdf_payload(bol_no):
         # 3. SECURE QUERY: To Location Details
         to_loc_details_sql = text("""
             SELECT loc AS tloc_code, loc_name AS tloc_name, ship_contact_name AS tcontact_name,
-            ship_addr AS to_addr1, concat(ship_city,',',ship_state,',',ship_country,'-',ship_pincode) AS to_addr2,
+            replace(ship_addr, E'\n', '') AS to_addr1, concat(ship_city,',',ship_state,',',ship_country,'-',ship_pincode) AS to_addr2,
             ship_city AS t_ship_city, ship_state AS t_ship_state, ship_pincode AS t_ship_pincode,
             gstin AS t_gstin
             FROM master.loc WHERE loc = :tloc_code
@@ -130,8 +130,8 @@ def generate_tax_invoice(event, token_data=None, auth=None):
         seller_loc = int(df['FROM_LOC'][0])
         buyer_loc = int(df['TO_LOC'][0])
 
-        seller_details = f"""select gstin as seller_gstin,gst_region as seller_gst_region,bill_addr as seller_bill_addr ,bill_city as seller_bill_city ,bill_pincode as seller_bill_pincode,loc as FROM_LOC,taxpayer_type,bill_state as State,'8108138000' as Ph, 'contactus@moreretail.in' as Em, loc_name as TrdNm from master.loc where loc = '{seller_loc}' """
-        buyer_details = f"""select gstin,gst_region,bill_addr,bill_city,bill_pincode, loc as TO_LOC,taxpayer_type, bill_state as State,'8108138000' as Ph, 'contactus@moreretail.in' as Em, loc_name as TrdNm from master.loc where loc = '{buyer_loc}' """
+        seller_details = f"""select gstin as seller_gstin,gst_region as seller_gst_region,replace(bill_addr, E'\n', '') as seller_bill_addr ,bill_city as seller_bill_city ,bill_pincode as seller_bill_pincode,loc as FROM_LOC,taxpayer_type,bill_state as State,'8108138000' as Ph, 'contactus@moreretail.in' as Em, loc_name as TrdNm from master.loc where loc = '{seller_loc}' """
+        buyer_details = f"""select gstin,gst_region,replace(bill_addr, E'\n', '') as bill_addr,bill_city,bill_pincode, loc as TO_LOC,taxpayer_type, bill_state as State,'8108138000' as Ph, 'contactus@moreretail.in' as Em, loc_name as TrdNm from master.loc where loc = '{buyer_loc}' """
 
         with postgres_c.begin() as connection:
             seller_df = pd.read_sql_query(seller_details,con=connection)
