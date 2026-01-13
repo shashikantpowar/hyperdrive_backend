@@ -50,9 +50,9 @@ def generate_challan(event, token_data=None, auth=None):
             # Prepare location parameters
             from_loc_code = int(items_df["from_loc"].iloc[0])
             to_loc_code = int(items_df["to_loc"].iloc[0])
-            
-            seller_details = f"""select gstin as seller_gstin,gst_region as seller_gst_region,bill_addr as seller_bill_addr ,bill_city as seller_bill_city ,bill_pincode as seller_bill_pincode,loc as FROM_LOC,taxpayer_type,bill_state as State,'8108138000' as Ph, 'contactus@moreretail.in' as Em, loc_name as TrdNm from master.loc where loc = '{from_loc_code}' """
-            buyer_details = f"""select gstin,gst_region,bill_addr,bill_city,bill_pincode, loc as TO_LOC,taxpayer_type, bill_state as State,'8108138000' as Ph, 'contactus@moreretail.in' as Em, loc_name as TrdNm from master.loc where loc = '{to_loc_code}' """
+
+            seller_details = f"""select gstin as seller_gstin,gst_region as seller_gst_region,replace(bill_addr, E'\n', '') as seller_bill_addr ,bill_city as seller_bill_city ,bill_pincode as seller_bill_pincode,loc as FROM_LOC,taxpayer_type,bill_state as State,'8108138000' as Ph, 'contactus@moreretail.in' as Em, loc_name as TrdNm from master.loc where loc = '{from_loc_code}' """
+            buyer_details = f"""select gstin,gst_region,replace(bill_addr, E'\n', '') as bill_addr,bill_city,bill_pincode, loc as TO_LOC,taxpayer_type, bill_state as State,'8108138000' as Ph, 'contactus@moreretail.in' as Em, loc_name as TrdNm from master.loc where loc = '{to_loc_code}' """
 
             seller_df = pd.read_sql_query(seller_details,con=connection)
             buyer_df = pd.read_sql_query(buyer_details,con=connection)
@@ -63,7 +63,7 @@ def generate_challan(event, token_data=None, auth=None):
             # 2. SECURE QUERY: From Location Details
             from_loc_details_sql = text("""
                 SELECT bill_state AS floc_state, loc AS floc_code, loc_name AS floc_name, bill_contact_name AS fcontact_name,
-                bill_addr AS f_addr1, concat(bill_city,',',bill_state,',',bill_country,'-',bill_pincode) AS f_addr2,
+                replace(bill_addr, E'\n', '') AS f_addr1, concat(bill_city,',',bill_state,',',bill_country,'-',bill_pincode) AS f_addr2,
                 bill_city AS f_bill_city, bill_state AS f_bill_state, bill_pincode AS f_bill_pincode,
                 gstin AS f_gstin
                 FROM master.loc WHERE loc = :floc_code
@@ -73,7 +73,7 @@ def generate_challan(event, token_data=None, auth=None):
             # 3. SECURE QUERY: To Location Details
             to_loc_details_sql = text("""
                 SELECT loc AS tloc_code, loc_name AS tloc_name, ship_contact_name AS tcontact_name,
-                ship_addr AS to_addr1, concat(ship_city,',',ship_state,',',ship_country,'-',ship_pincode) AS to_addr2,
+                replace(ship_addr, E'\n', '') AS to_addr1, concat(ship_city,',',ship_state,',',ship_country,'-',ship_pincode) AS to_addr2,
                 ship_city AS t_ship_city, ship_state AS t_ship_state, ship_pincode AS t_ship_pincode,
                 gstin AS t_gstin
                 FROM master.loc WHERE loc = :tloc_code
@@ -151,10 +151,6 @@ def generate_challan(event, token_data=None, auth=None):
         except ValueError:
             response_data = {"error": "Invalid JSON response", "text": res.text}
         
-        # Determine processing status
-        processing_status = 'SUCCESS' if res.status_code == 200 else 'FAILED'
-        error_message = None if res.status_code == 200 else response_data.get('error', res.text)
-        
         # --- LOG RESPONSE AFTER API CALL ---
         if log_id:
             log_supertax_response(
@@ -178,8 +174,7 @@ def generate_challan(event, token_data=None, auth=None):
             return {
                 'status': 'Failed',
                 'bolNo': bol_no,
-                'error': error_message,
-                'statusCode': res.status_code
+                'statusCode': 500
             }
         
 
@@ -254,7 +249,7 @@ def generate_bulk_dcs(event, token_data=None):
             SELECT DISTINCT bol_no
             FROM {TRAN_SCHEMA}.shipment
             WHERE trip_id = :trip_id
-            AND from_loc = :from_loc
+            AND from_loc = ANY(:from_loc)
             AND bol_no IS NOT NULL
         """)
         

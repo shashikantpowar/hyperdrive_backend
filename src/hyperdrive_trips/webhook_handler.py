@@ -9,7 +9,125 @@ from utils.funcs import *
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
 
-def handle_trip_status_webhook(event, token_data=None):
+
+def _validate_location(connection, trip_id, from_loc):
+    """
+    Validates that the location is part of the trip's route.
+    Returns True if valid, False otherwise.
+    """
+    validation_sql = text(f"""
+        SELECT 1 
+        FROM {HYPERDRIVE_SCHEMA}.trip_track 
+        WHERE trip_id = :trip_id 
+        AND loc = :from_loc
+        LIMIT 1
+    """)
+    
+    result = connection.execute(
+        validation_sql, 
+        {'trip_id': trip_id, 'from_loc': from_loc}
+    ).fetchone()
+    
+    return result is not None
+
+
+def _validate_r2d_transition(connection, trip_id):
+    """
+    Validates that trip is eligible for R2D status transition.
+    Returns error_response if validation fails, None if valid.
+    """
+    validation_sql = text(f"""
+        SELECT trip_status, vehicle_id
+        FROM {HYPERDRIVE_SCHEMA}.trip
+        WHERE trip_id = :trip_id
+    """)
+
+    row = connection.execute(validation_sql, {'trip_id': trip_id}).fetchone()
+
+    if not row:
+        return error_response(f"Trip {trip_id} not found", 404)
+
+    current_status, vehicle_id = row
+
+    if current_status != "Assigned":
+        logger.warning(f"Webhook failed: Trip {trip_id} is not in 'Assigned' state for R2D transition.")
+        return error_response(
+            f"Invalid trip status: Trip {trip_id} is not in 'Assigned' state for R2D transition.",
+            400
+        )
+    
+    if vehicle_id is None:
+        logger.warning(f"Webhook failed: Trip {trip_id} does not have vehicle assigned for R2D transition.")
+        return error_response(
+            f"Invalid trip: Trip {trip_id} does not have vehicle assigned for R2D transition.",
+            400
+        )
+    
+    return None
+
+
+def _update_status_column(connection, trip_id, status, source, column_name):
+    """
+    Updates the specified status column (wms_status or simplus_status).
+    Returns the result of the execute operation.
+    """
+    update_sql = text(f"""
+        UPDATE {HYPERDRIVE_SCHEMA}.trip
+        SET 
+            {column_name} = :status,
+            updated_by = :source,
+            updated_at = timezone('Asia/Kolkata', NOW())
+        WHERE trip_id = :trip_id
+    """)
+    
+    return connection.execute(update_sql, {
+        'trip_id': trip_id,
+        'status': status,
+        'source': source
+    })
+
+
+def _update_main_trip_status_if_both_r2d(connection, trip_id, current_source):
+    """
+    Checks if both wms_status and simplus_status are 'R2D'.
+    If so, updates the main trip_status to 'R2D'.
+    """
+    # Determine which status to check (the opposite of what was just updated)
+    other_status_column = 'simplus_status' if current_source == 'wms' else 'wms_status'
+    
+    check_sql = text(f"""
+        SELECT {other_status_column}
+        FROM {HYPERDRIVE_SCHEMA}.trip
+        WHERE trip_id = :trip_id
+    """)
+
+    row = connection.execute(check_sql, {'trip_id': trip_id}).fetchone()
+
+    if not row:
+        logger.error(f"Trip {trip_id} not found when checking cross-status")
+        return
+
+    other_status = row[0]
+    
+    # If the other system also has R2D status, update main trip_status
+    if other_status == 'R2D':
+        logger.info(f"Both systems report R2D for trip {trip_id}. Updating main trip_status to R2D.")
+        
+        update_main_status_sql = text(f"""
+            UPDATE {HYPERDRIVE_SCHEMA}.trip
+            SET trip_status = 'R2D'
+            WHERE trip_id = :trip_id
+            AND trip_status != 'R2D'
+        """)
+        
+        result = connection.execute(update_main_status_sql, {'trip_id': trip_id})
+        
+        if result.rowcount > 0:
+            logger.info(f"Successfully updated main trip_status to R2D for trip {trip_id}")
+        else:
+            logger.info(f"Trip {trip_id} trip_status was already R2D or not found")
+            
+def handle_trip_status_webhook(event):
     """
     Webhook handler to update trip status.
     Validates that the provided from_loc is part of the trip's route.
@@ -25,85 +143,40 @@ def handle_trip_status_webhook(event, token_data=None):
         # 1. Input Validation
         if not all([trip_id, new_status, from_loc]):
             return error_response("Missing required parameters: tripId, newStatus, or fromLoc", 400)
+        
+        # Validate source parameter
+        if source not in ['wms', 'simplus']:
+            return error_response(f"Invalid source: {source}. Must be 'wms' or 'simplus'", 400)
 
-        logger.info(f"Webhook received: Updating trip {trip_id} to status '{new_status}' for location {from_loc}")
+        logger.info(f"Webhook received: Updating trip {trip_id} to status '{new_status}' for location {from_loc} from source '{source}'")
 
         # 2. Perform operations in a transaction
         with postgres_c.begin() as connection:
-            validation_sql = text(f"""
-                SELECT 1 
-                FROM {HYPERDRIVE_SCHEMA}.trip_track 
-                WHERE trip_id = :trip_id 
-                AND loc = :from_loc
-                LIMIT 1
-            """)
-            
-            is_valid_loc = connection.execute(
-                validation_sql, 
-                {'trip_id': trip_id, 'from_loc': from_loc}
-            ).fetchone()
-
-            if not is_valid_loc:
+            # Validate location is part of trip route
+            if not _validate_location(connection, trip_id, from_loc):
                 logger.warning(f"Webhook failed: Location {from_loc} is not part of trip {trip_id}")
                 return error_response(
                     f"Invalid fromLoc: Location {from_loc} is not associated with trip {trip_id}", 
                     400
                 )
 
-            if new_status == "R2D" :
-                # Additional validation for R2D status update
-                R2D_val_sql = text(f"""
-                    SELECT trip_status, vehicle_id
-                    FROM {HYPERDRIVE_SCHEMA}.trip
-                    WHERE trip_id = :trip_id
-                """)
+            # Additional validation for R2D status
+            if new_status == "R2D":
+                validation_error = _validate_r2d_transition(connection, trip_id)
+                if validation_error:
+                    return validation_error
 
-                current_status_row = connection.execute(
-                    R2D_val_sql,
-                    {'trip_id': trip_id}
-                ).fetchone()
-
-                if not current_status_row:
-                     return error_response(f"Trip {trip_id} not found", 404)
-
-                current_status = current_status_row[0]
-                vehicle_id = current_status_row[1]
-
-                if current_status != "Assigned":
-                    logger.warning(f"Webhook failed: Trip {trip_id} is not in 'Assigned' state for R2D transition.")
-                    return error_response(
-                        f"Invalid trip status: Trip {trip_id} is not in 'Assigned' state for R2D transition.",
-                        400
-                    )
-                if vehicle_id is None:
-                    logger.warning(f"Webhook failed: Trip {trip_id} does not have vehicle assigned for R2D transition.")
-                    return error_response(
-                        f"Invalid trip: Trip {trip_id} does not have vehicle assigned for R2D transition.",
-                        400
-                    )
-
-            # 3. Update Trip Status
-            update_sql = text(f"""
-                UPDATE {HYPERDRIVE_SCHEMA}.trip
-                SET 
-                    trip_status = :status,
-                    updated_by = :source,
-                    updated_at = timezone('Asia/Kolkata', NOW())
-                WHERE 
-                    trip_id = :trip_id
-            """)
-            
-            params = {
-                'trip_id': trip_id,
-                'status': new_status,
-                'source': source
-            }
-
-            result = connection.execute(update_sql, params)
+            # Update the appropriate status column based on source
+            status_column = 'wms_status' if source == 'wms' else 'simplus_status'
+            result = _update_status_column(connection, trip_id, new_status, source, status_column)
             
             if result.rowcount == 0:
                 logger.warning(f"Webhook failed: Trip ID {trip_id} not found for update.")
                 return error_response(f"Trip ID {trip_id} not found", 404)
+
+            # Check if both statuses are R2D, then update main trip_status
+            if new_status == 'R2D':
+                _update_main_trip_status_if_both_r2d(connection, trip_id, source)
 
         logger.info(f"Successfully updated trip {trip_id} via webhook.")
 
