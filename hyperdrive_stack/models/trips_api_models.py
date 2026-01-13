@@ -233,7 +233,7 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
                 "tripId": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER),
                 "newStatus": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
                 "source": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING), 
-                "fromLoc": apigw.JsonSchema(type=apigw.JsonSchemaType.ARRAY, items=apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER))
+                "fromLoc": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER)
             }
         )
     )
@@ -262,7 +262,7 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
             required=["tripId", "documentType"],
             properties={
                 "tripId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
-                "fromLoc": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "fromLoc": apigw.JsonSchema(type=apigw.JsonSchemaType.ARRAY, items=apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER)),
                 "documentType": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, enum=["deliveryChallan", "ewayBill", "taxInvoice", "all"]),
                 "mode": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING)
             }
