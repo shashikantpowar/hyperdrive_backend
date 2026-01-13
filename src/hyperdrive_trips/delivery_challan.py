@@ -249,7 +249,7 @@ def generate_bulk_dcs(event, token_data=None):
             SELECT DISTINCT bol_no
             FROM {TRAN_SCHEMA}.shipment
             WHERE trip_id = :trip_id
-            AND from_loc = :from_loc
+            AND from_loc = ANY(:from_loc)
             AND bol_no IS NOT NULL
         """)
         

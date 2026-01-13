@@ -385,7 +385,7 @@ def main(event, context=None):
                         LEFT JOIN master.loc sl ON s.from_loc = sl.loc
                         LEFT JOIN master.loc bl ON s.to_loc = bl.loc
                         WHERE s.trip_id = :trip_id
-                        AND s.from_loc = :from_loc
+                        AND s.from_loc = ANY(:from_loc)
                         AND s.bol_no IS NOT NULL
                     """)
                     
