@@ -289,22 +289,34 @@ def _fetch_google_distance(from_lat: float, from_lon: float, to_lat: float, to_l
 
     return km, minutes, data
 
-def _cache_all_stop_combinations(s, stops: list[int]):
+def _cache_all_stop_combinations(stops: list[int | dict]):
     """
     For all pairs (i, j), i != j
     compute & store distance in distance_matrix.
     """
-    n = len(stops)
+    clean_stops = []
+    seen = set()
+    for s in stops:
+        loc_id = int(s["loc"]) if isinstance(s, dict) else int(s)
+        if loc_id not in seen:
+            clean_stops.append(loc_id)
+            seen.add(loc_id)
+    
+    n = len(clean_stops)
+    if n < 2:
+        return
 
     for i in range(n):
         for j in range(n):
             if i == j:
                 continue
             
-            from_loc = int(stops[i])
-            to_loc   = int(stops[j])
+            from_loc = clean_stops[i]
+            to_loc   = clean_stops[j]
+            
             try:
-                _get_or_fetch_distance(s, from_loc, to_loc)
+                with session_scope() as s:
+                    _get_or_fetch_distance(s, from_loc, to_loc)
             except Exception as e:
                 print(f"⚠️ Error caching {from_loc}->{to_loc}: {e}")
                 continue
@@ -381,22 +393,22 @@ def calculate_route_estimates(**kwargs):
         if not stops or len(stops) < 2:
             return error_response(status_code=400, error="At least two stops are required")
 
-        with session_scope() as s:
-            _cache_all_stop_combinations(s, stops)
-            s.commit()
+        clean_stops = [int(s["loc"]) if isinstance(s, dict) else int(s) for s in stops]
+        
+        _cache_all_stop_combinations(stops)
 
         total_km = 0.0
         total_min = 0
         stop_results = []
 
         with session_scope() as s:
-            for i, loc_id in enumerate(stops):
+            for i, loc_id in enumerate(clean_stops):
                 if i == 0:
                     stop_results.append({"loc": str(loc_id), "distancePrev": 0, "timePrev": 0})
                     continue
 
-                from_loc = int(stops[i - 1])
-                to_loc   = int(stops[i])
+                from_loc = clean_stops[i - 1]
+                to_loc   = clean_stops[i]
 
                 distance_km, duration_min = _get_or_fetch_distance(s, from_loc, to_loc)
                 total_km  += distance_km
@@ -407,8 +419,6 @@ def calculate_route_estimates(**kwargs):
                     "distancePrev": round(distance_km, 2),
                     "timePrev": int(round(duration_min)),
                 })
-
-            s.commit()
 
         result = {
             "estimatedKm": round(total_km, 2),
