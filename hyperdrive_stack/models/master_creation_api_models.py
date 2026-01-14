@@ -533,8 +533,8 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
                     type=apigw.JsonSchemaType.INTEGER,
                     description="tripId"
                 ),
-                "action": apigw.JsonSchema(
-                    type=apigw.JsonSchemaType.ENUM,
+                "action": apigw.JsonSchema(                    
+                    type=apigw.JsonSchemaType.STRING,
                     enum=["add_stops"],
                     description="action"
                 )
