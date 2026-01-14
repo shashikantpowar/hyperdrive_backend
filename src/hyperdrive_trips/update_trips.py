@@ -513,6 +513,7 @@ def propose_updated_distance(event, token_data=None, _is_global=False, _allowed_
         trip_id = payload.get('tripId')
         updated_km = payload.get('updatedKm')
         reason = payload.get('reason')
+        toll_cost = payload.get('toll_cost')
 
         # Extract user ID from token data
         user_id = token_data.get('employee_id') if token_data else 'unknown'
@@ -526,10 +527,10 @@ def propose_updated_distance(event, token_data=None, _is_global=False, _allowed_
                         status_code=403,
                         details="Forbidden: You do not have permission to modify this trip."
                     )
-            # 2. Perform SELECT to get the current trip details
+
             trip_km_sql = text(f"""
             SELECT
-                COALESCE(t.actual_km,0) AS actual_km
+                COALESCE(t.actual_km,0) AS actual_km, t.route_id
             FROM
                 {HYPERDRIVE_SCHEMA}.trip t
             WHERE
@@ -542,19 +543,29 @@ def propose_updated_distance(event, token_data=None, _is_global=False, _allowed_
                 return error_response(error="Failed", details=f"Trip with ID {trip_id} not found or not in 'Ended' status.", status_code=404)
             
             actual_km = trip_km_df.iloc[0]['actual_km']
+            route_id = trip_km_df.iloc[0]['route_id']
 
-            # 3. Determine the approval status based on the business logic
+            if toll_cost:
+                toll_upsert_sql = text(f"""
+                    INSERT INTO {HYPERDRIVE_SCHEMA}.route_toll_mast (route_id, toll_cost, updated_at)
+                    VALUES (:route_id, :toll_cost, timezone('Asia/Kolkata', NOW()))
+                    ON CONFLICT (route_id) 
+                    DO UPDATE SET toll_cost = EXCLUDED.toll_cost, updated_at = EXCLUDED.updated_at
+                """)
+                connection.execute(toll_upsert_sql, {'route_id': route_id, 'toll_cost': toll_cost})
+
 
             proposed_cost_cal_sql = text(f"""
             SELECT
                 CASE
-                    WHEN cm.freight_method = 'FR' THEN rtm.trip_rate + rm.toll_cost
-                    WHEN cm.freight_method = 'PKM' THEN (:updated_km * rtm.per_km_rate) + rm.toll_cost
-                    ELSE ((rtm.mg_amount / rtm.min_guarantee_km) * :updated_km) + rm.toll_cost
+                    WHEN cm.freight_method = 'FR' THEN rtm.trip_rate + COALESCE(rtm2.toll_cost, rm.toll_cost, 0)
+                    WHEN cm.freight_method = 'PKM' THEN (:updated_km * rtm.per_km_rate) + COALESCE(rtm2.toll_cost, rm.toll_cost, 0)
+                    ELSE ((rtm.mg_amount / rtm.min_guarantee_km) * :updated_km) + COALESCE(rtm2.toll_cost, rm.toll_cost, 0)
                 END::FLOAT AS proposed_total_cost
             FROM
                 {HYPERDRIVE_SCHEMA}.trip tp
                 LEFT JOIN {HYPERDRIVE_SCHEMA}.route_mast rm ON rm.route_id = tp.route_id
+                LEFT JOIN {HYPERDRIVE_SCHEMA}.route_toll_mast rtm2 ON rtm2.route_id = tp.route_id
                 LEFT JOIN {HYPERDRIVE_SCHEMA}.rate_mast rtm ON rtm.rate_id = tp.rate_id
                 LEFT JOIN {HYPERDRIVE_SCHEMA}.contract_mast cm ON cm.contract_id = rtm.contract_id
             WHERE
@@ -617,7 +628,7 @@ def propose_updated_distance(event, token_data=None, _is_global=False, _allowed_
                 'trip_id': trip_id,
                 'updated_km': updated_km,
                 'reason': reason,
-                'approval_status': approval_status, # Use the correct ENUM value
+                'approval_status': approval_status,
                 'user_id': user_id,
                 'cost': proposed_total_cost
             }
