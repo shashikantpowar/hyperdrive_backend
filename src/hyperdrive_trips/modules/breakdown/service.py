@@ -45,7 +45,7 @@ class BreakdownProcess():
   
     def _get_contract(self, contract_id):
         q = text(f"""
-            SELECT contract_name, freight_method
+            SELECT contract_name, freight_method, vendor_id
             FROM {HYPERDRIVE_SCHEMA}.contract_mast 
             WHERE contract_id = :c and is_active = True and approval_status in ('approved','Approved')
         """)
@@ -308,6 +308,40 @@ class BreakdownProcess():
         except Exception as error:
             return lat, lng
 
+    def _get_or_create_fleet(self, vehicle_num, vendor_id):
+        if not vehicle_num:
+            raise Exception("Vehicle number is required for breakdown assignment")
+            
+        check_sql = text(f"""
+            SELECT fleet_id, is_active FROM {HYPERDRIVE_SCHEMA}.fleet_mast 
+            WHERE vehicle_num = :v LIMIT 1
+        """)
+        existing = self.session.execute(check_sql, {"v": vehicle_num}).mappings().fetchone()
+        
+        if existing:
+            if not existing['is_active']:
+                 update_sql = text(f"UPDATE {HYPERDRIVE_SCHEMA}.fleet_mast SET is_active = TRUE, updated_by = :u, updated_at = timezone('Asia/Kolkata', NOW()) WHERE fleet_id = :fid")
+                 self.session.execute(update_sql, {"u": self.user_id, "fid": existing['fleet_id']})
+            return existing['fleet_id']
+
+        insert_sql = text(f"""
+            INSERT INTO {HYPERDRIVE_SCHEMA}.fleet_mast
+            (vehicle_num, vendor_id, is_active, created_by, updated_by, 
+             vehicle_type, is_gps_enabled, approval_status, created_at, updated_at)
+            VALUES
+            (:v, :vid, TRUE, :u, :u, 
+             'Market Vehicle', FALSE, 'Approved', timezone('Asia/Kolkata', NOW()), timezone('Asia/Kolkata', NOW()))
+            RETURNING fleet_id
+        """)
+        
+        new_fleet = self.session.execute(insert_sql, {
+            "v": vehicle_num,
+            "vid": vendor_id,
+            "u": self.user_id
+        }).mappings().fetchone()
+        
+        return new_fleet['fleet_id']
+
     def haversine_distance(self, lat1, lon1, lat2, lon2):
         """
         Calculate the great circle distance between two points 
@@ -328,7 +362,7 @@ class BreakdownProcess():
         
         return r * c
 
-    def create_breakdown_trip(self, trip_id, vehicle_id, covered_kms=None):
+    def create_breakdown_trip(self, trip_id, vehicle_id, covered_kms=None, new_vehicle_number=None):
         
         trip = self._get_trip(trip_id)
         if not trip:
@@ -337,6 +371,21 @@ class BreakdownProcess():
         if self.allowed_locations:
             if trip.get("routes") and str(trip.get("routes")[0]) not in self.allowed_locations:
                  raise Exception("Permission denied for creating breakdown trip")
+
+        if not vehicle_id and new_vehicle_number:
+            contract_id = trip.get("contract_id")
+            if not contract_id:
+                raise Exception("Original trip has no contract_id, cannot determine vendor for new vehicle.")
+            
+            contract = self._get_contract(contract_id)
+            if not contract:
+                raise Exception("Contract not found for the trip.")
+                
+            vendor_id = contract.get("vendor_id")
+            if not vendor_id:
+                raise Exception("Vendor ID not found in contract.")
+                
+            vehicle_id = self._get_or_create_fleet(new_vehicle_number, vendor_id)
 
         tracks = self._get_all_trip_track(trip_id)
         if not tracks:
