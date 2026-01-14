@@ -326,10 +326,10 @@ class BreakdownProcess():
 
         insert_sql = text(f"""
             INSERT INTO {HYPERDRIVE_SCHEMA}.fleet_mast
-            (vehicle_num, vendor_id, is_active, created_by, updated_by, 
+            (vehicle_num, vendor_id, is_active, created_by, updated_by,  gps_device_number,
              vehicle_type, is_gps_enabled, approval_status, created_at, updated_at)
             VALUES
-            (:v, :vid, TRUE, :u, :u, 
+            (:v, :vid, TRUE, :u, :u, :gdn, 
              'Market Vehicle', FALSE, 'Approved', timezone('Asia/Kolkata', NOW()), timezone('Asia/Kolkata', NOW()))
             RETURNING fleet_id
         """)
@@ -337,7 +337,8 @@ class BreakdownProcess():
         new_fleet = self.session.execute(insert_sql, {
             "v": vehicle_num,
             "vid": vendor_id,
-            "u": self.user_id
+            "u": self.user_id,
+            "gdn": ""
         }).mappings().fetchone()
         
         return new_fleet['fleet_id']
@@ -365,6 +366,7 @@ class BreakdownProcess():
     def create_breakdown_trip(self, trip_id, vehicle_id, covered_kms=None, new_vehicle_number=None):
         
         trip = self._get_trip(trip_id)
+        print(trip, "TRIP")
         if not trip:
             raise Exception("Trip not found")
 
@@ -398,7 +400,6 @@ class BreakdownProcess():
 
         original_vehicle_id = trip["vehicle_id"]
         original_padlock_id = trip.get("padlock_id")
-        
         lat, lng = 0.0, 0.0
         if original_vehicle_id:
             fleet = self._get_fleet(original_vehicle_id) 
