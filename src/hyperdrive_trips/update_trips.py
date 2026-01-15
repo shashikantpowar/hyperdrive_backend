@@ -216,6 +216,7 @@ def update_trip_status(event, token_data, _is_global=False, _allowed_locations=N
 
         trip_id = payload.get('tripId')
         status = payload.get('status')
+        is_coloc = payload.get('isCoLoc', False)
         
         # Extract user_id for audit trail
         user_id = token_data.get('employee_id') if token_data else 'system'
@@ -255,6 +256,20 @@ def update_trip_status(event, token_data, _is_global=False, _allowed_locations=N
                     details="Cannot change status to 'InTransit': No vehicle assigned to this trip."
                 )
 
+            # check if it is really coloc trip dispatch
+            coloc_sql = text(f"""
+                SELECT DISTINCT l.latitude, l.longitude
+                FROM {HYPERDRIVE_SCHEMA}.trip_track tt
+                LEFT JOIN master.loc l ON tt.loc = l.loc
+                WHERE tt.trip_id = :trip_id
+                AND tt.sequence_order IN (1, 2)
+            """)
+
+            colo_num = connection.execute(coloc_sql, {'trip_id': trip_id}).fetchall()
+
+            if len(colo_num) != 1:
+                is_coloc = False
+                
             # 3. Perform the Update
             update_sql = text(f"""
                 UPDATE {HYPERDRIVE_SCHEMA}.trip
@@ -276,24 +291,46 @@ def update_trip_status(event, token_data, _is_global=False, _allowed_locations=N
 
             if status == 'InTransit':
                 # 4. Perform the Update for trip_track
-                update_tt_sql = text(f"""
+                if is_coloc:
+                    update_tt_sql = text(f"""
                     UPDATE {HYPERDRIVE_SCHEMA}.trip_track
                     SET
                         loc_arr_act = timezone('Asia/Kolkata', NOW()),
                         loc_dep_act = timezone('Asia/Kolkata', NOW()),
                         status = 'Completed',
+                        pl_open = CASE WHEN sequence_order = 2 THEN TRUE ELSE pl_open END,
                         updated_by = :user_id,
                         updated_at = timezone('Asia/Kolkata', NOW())
                     WHERE trip_id = :trip_id
-                    AND loc_type = 'source'
-                """)
+                    AND (loc_type = 'source' OR sequence_order = 2)
+                    """)
+                    
+                    params = {
+                        'trip_id': trip_id,
+                        'user_id': user_id
+                    }
 
-                params = {
-                    'trip_id': trip_id,
-                    'user_id': user_id
-                }
+                    connection.execute(update_tt_sql, params)
+                    
+                else:
+                    update_tt_sql = text(f"""
+                        UPDATE {HYPERDRIVE_SCHEMA}.trip_track
+                        SET
+                            loc_arr_act = timezone('Asia/Kolkata', NOW()),
+                            loc_dep_act = timezone('Asia/Kolkata', NOW()),
+                            status = 'Completed',
+                            updated_by = :user_id,
+                            updated_at = timezone('Asia/Kolkata', NOW())
+                        WHERE trip_id = :trip_id
+                        AND loc_type = 'source'
+                    """)
 
-                connection.execute(update_tt_sql, params)
+                    params = {
+                        'trip_id': trip_id,
+                        'user_id': user_id
+                    }
+
+                    connection.execute(update_tt_sql, params)
 
                 # 5. Calculate and Update Cost
                 cost_calc_sql = text(f"""
@@ -337,7 +374,8 @@ def update_trip_status(event, token_data, _is_global=False, _allowed_locations=N
             "result": {
                 "tripId": trip_id,
                 "tripStatus": status,
-                "updatedBy": user_id
+                "updatedBy": user_id,
+                "isColoc": is_coloc
             }
         }
         return to_proxy_response(res)
