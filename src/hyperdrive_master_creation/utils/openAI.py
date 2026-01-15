@@ -8,8 +8,11 @@ import re
 import json
 import re
 import google.generativeai as genai
+from app_config.session import session_scope
+from utils.helper import log_third_party_request, log_third_party_response
+from app_config.secrets import secrets
 
-def extract_rc_id_from_gemini(image_data, api_key, input_type="base64"):
+def extract_rc_id_from_gemini(image_data, api_key, input_type="base64", user_id=None):
     """
     Extracts the RC number from an image using Gemini OCR.
 
@@ -36,8 +39,21 @@ def extract_rc_id_from_gemini(image_data, api_key, input_type="base64"):
     """
 
     try:
+        log_id = None
+        req_payload = {"prompt": prompt, "input_type": input_type}
+        try:
+             with session_scope() as session:
+                log_id = log_third_party_request(session, "Gemini", "ExtractRC", user_id, req_payload)
+        except Exception:
+            pass
+
         response = model.generate_content([prompt] + parts)
         text = response.text.strip()
+        
+        if log_id:
+            with session_scope() as session:
+                log_third_party_response(session, log_id, {"text": text})
+
         print("🧠 Gemini raw response:", text)
 
         text = re.sub(r"^```(?:json)?", "", text.strip())
@@ -57,6 +73,9 @@ def extract_rc_id_from_gemini(image_data, api_key, input_type="base64"):
         print("Raw response:", text)
         return None
     except Exception as e:
+        if log_id:
+            with session_scope() as session:
+                log_third_party_response(session, log_id, {"error": str(e)})
         print(f"❌ Gemini OCR error: {e}")
         return None
 
