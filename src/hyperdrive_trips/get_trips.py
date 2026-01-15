@@ -1044,6 +1044,7 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
             t.trip_start_time::varchar,
             t.trip_end_time::varchar,
             t.vehicle_id,
+            t.manual_rev_km,
             supp.supplier as vendor_id,
             supp.sup_name as vendor_name,
             cm.contract_id as contract_id,
