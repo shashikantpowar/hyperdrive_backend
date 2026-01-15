@@ -70,6 +70,7 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
                 "updatedKm": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER),
                 "reason": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
                 "tollCost": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER)
+                "otherCharges": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER)
             }
         )
     )
