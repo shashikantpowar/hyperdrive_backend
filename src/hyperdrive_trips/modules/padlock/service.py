@@ -272,7 +272,8 @@ class PadlockProcess():
             """)
             row = self.session.execute(update_new_trip_q,{"t": trip_id,"u": str(self.user_id), "p": padlock_id}).mappings().fetchone()
             self.session.commit()
-            
+
+
             update_new_trip_q = text(f"""
                 UPDATE {HYPERDRIVE_SCHEMA}.trip_track 
                 SET loc_arr_act = timezone('Asia/Kolkata', NOW()),
@@ -280,7 +281,10 @@ class PadlockProcess():
                 updated_by = :u, updated_at = timezone('Asia/Kolkata', NOW())            
                 WHERE trip_id = :t AND loc_type = 'breakdown'
             """)
-            self.session.execute(update_new_trip_q,{"t": trip_id,"u": str(self.user_id)})
+            # self.session.execute(update_new_trip_q,{"t": trip_id,"u": str(self.user_id)})
+            if row and row.get("trip_id"):
+                self.session.execute(update_new_trip_q,{"t": row["trip_id"],"u": str(self.user_id)})            
+
             self.session.commit()
 
             result = {snack_to_camel_case(k): v for k, v in dict(row).items()} if row else {}

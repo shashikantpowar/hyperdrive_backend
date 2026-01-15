@@ -149,10 +149,10 @@ class BreakdownProcess():
             INSERT INTO {HYPERDRIVE_SCHEMA}.trip
             (trip_reference,  trip_status, is_active, 
             trip_date, trip_start_time, 
-            is_adhoc, trip_source, updated_by, trip_brkdwn_id)
+            is_adhoc, trip_source, updated_by, trip_brkdwn_id, dispatched_by)
             VALUES
             (:trip_reference, 'Created', TRUE,
-            :trip_date, :trip_start_time, TRUE, 'HD_Breakdown', :updated_by, :trip_id)
+            :trip_date, :trip_start_time, TRUE, 'HD_Breakdown', :updated_by, :trip_id, :updated_by)
             RETURNING trip_id, trip_reference, created_at
         """)
         return self.session.execute(sql, payload).mappings().first()
@@ -173,7 +173,10 @@ class BreakdownProcess():
         """)
         return self.session.execute(sql, payload).mappings().first()
     
-    def _insert_trip_track(self, row, new_trip_id, new_seq):
+    def _bulk_insert_trip_tracks(self, payloads):
+        if not payloads:
+            return
+
         sql = text(f"""
             INSERT INTO {HYPERDRIVE_SCHEMA}.trip_track
             (trip_id, loc, latitude, longitude, loc_arr_act, loc_dep_act,
@@ -184,7 +187,9 @@ class BreakdownProcess():
             timezone('Asia/Kolkata', NOW()), timezone('Asia/Kolkata', NOW()), :updated_by, :status, :is_active,
             :sequence_order, :loc_type, :pl_open, :is_doc_gen_req, :nonops_reason)
         """)
+        self.session.execute(sql, payloads)
 
+    def _insert_trip_track(self, row, new_trip_id, new_seq):
         payload = {
             "trip_id": new_trip_id,
             "loc": row.get("loc"),
@@ -201,8 +206,7 @@ class BreakdownProcess():
             "is_doc_gen_req": row.get("is_doc_gen_req"),
             "nonops_reason": row.get("nonops_reason"),
         }
-
-        self.session.execute(sql, payload)
+        self._bulk_insert_trip_tracks([payload])
 
     def _insert_breakdown_row(self, payload):
         sql = text(f"""
@@ -492,9 +496,29 @@ class BreakdownProcess():
         new_trip_id = new_trip["trip_id"]
 
         new_seq = 1
+        new_seq = 1
+        track_payloads = []
         for row in filtered_rows:
-            self._insert_trip_track(row, new_trip_id, new_seq)
+            p = {
+                "trip_id": new_trip_id,
+                "loc": row.get("loc"),
+                "latitude": row.get("latitude"),
+                "longitude": row.get("longitude"),
+                "loc_arr_act": row.get("loc_arr_act"),
+                "loc_dep_act": row.get("loc_dep_act"),
+                "updated_by": self.user_id,
+                "status": row.get("status"),
+                "is_active": row.get("is_active"),
+                "sequence_order": new_seq,
+                "loc_type": row.get("loc_type"),
+                "pl_open": row.get("pl_open"),
+                "is_doc_gen_req": row.get("is_doc_gen_req"),
+                "nonops_reason": row.get("nonops_reason"),
+            }
+            track_payloads.append(p)
             new_seq += 1
+        
+        self._bulk_insert_trip_tracks(track_payloads)
 
         # --- Cost Allocation Logic ---
         if trip.get("manual_rev_km") is not None and trip.get("manual_rev_km") != 0:
@@ -543,11 +567,18 @@ class BreakdownProcess():
                 ]
                 remaining_stops.sort(key=lambda x: x["sequence_order"])
                 
+                loc_codes = list(set([stop["loc"] for stop in remaining_stops if stop.get("loc")]))
+                loc_map = {}
+                if loc_codes:
+                    locs_q = text("SELECT loc, latitude, longitude FROM master.loc WHERE loc = ANY(:locs)")
+                    locs_res = self.session.execute(locs_q, {"locs": loc_codes}).fetchall()
+                    loc_map = {r[0]: (float(r[1]), float(r[2])) for r in locs_res if r[1] and r[2]}
+
                 current_lat, current_lng = lat, lng
                 for stop in remaining_stops:
-                    stop_loc_result = self.session.execute(loc_query, {'loc_code': stop["loc"]}).fetchone()
-                    if stop_loc_result:
-                        stop_lat, stop_lng = float(stop_loc_result[0]), float(stop_loc_result[1])
+                    coords = loc_map.get(stop["loc"])
+                    if coords:
+                        stop_lat, stop_lng = coords
                         distance_from_breakdown += self.haversine_distance(current_lat, current_lng, stop_lat, stop_lng)
                         current_lat, current_lng = stop_lat, stop_lng
 
