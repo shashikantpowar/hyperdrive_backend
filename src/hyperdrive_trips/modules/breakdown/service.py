@@ -447,7 +447,7 @@ class BreakdownProcess():
             "loc_type": "breakdown",
             "pl_open": False,
             "is_doc_gen_req": False,
-            "nonops_reason": "Vehicle Breakdown"
+            # "nonops_reason": "Vehicle Breakdown"
         }
 
         if insert_index is not None:

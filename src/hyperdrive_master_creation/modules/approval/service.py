@@ -882,7 +882,7 @@ class ApprovalService:
                         SET approver_id = :approver_id,
                             manual_rev_km_approval = :a,
                             manual_rev_km_approved_at = timezone('Asia/Kolkata', NOW()),
-                            tot_trip_cost = COALESCE(t.manual_rev_cost, 0) + COALESCE(rm.toll_cost, 0)
+                            tot_trip_cost = COALESCE(t.manual_rev_cost, 0) + COALESCE(t.toll_cost, rm.toll_cost, 0) + COALESCE(t.other_charges, 0)
                         FROM {secrets.SCHEMA}.route_mast rm
                         WHERE t.trip_id = :eid AND t.route_id = rm.route_id
                     """)

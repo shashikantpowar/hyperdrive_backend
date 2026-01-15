@@ -10,7 +10,8 @@ from utils.constants import (
 ROUTE_APPROVE, ROUTE_VIEW, ROUTE_WRITE,
 )
 from modules.auth.authentication import require_scope_or_location
-from utils.helper import get_dc_cities_for_locations
+from utils.helper import get_dc_cities_for_locations, log_third_party_request, log_third_party_response
+import json
 
 
 GOOGLE_MAPS_API_KEY = secrets.GOOGLE_MAPS_API_KEY
@@ -261,7 +262,7 @@ def _get_latlong_for_loc(s, loc_id: int) -> tuple[float, float]:
         raise ValueError(f"Unknown loc {loc_id} (missing coordinates)")
     return float(row["lat"]), float(row["lon"])
 
-def _fetch_google_distance(from_lat: float, from_lon: float, to_lat: float, to_lon: float) -> tuple[float, int, dict]:
+def _fetch_google_distance(session, from_lat: float, from_lon: float, to_lat: float, to_lon: float) -> tuple[float, int, dict]:
     """
     Calls Google Directions API and returns (distance_km, duration_min, raw_json).
     """
@@ -274,20 +275,29 @@ def _fetch_google_distance(from_lat: float, from_lon: float, to_lat: float, to_l
         "mode": "driving",
         "key": api_key,
     }
-    resp = requests.get(url, params=params, timeout=15)
-    resp.raise_for_status()
-    data = resp.json()
+    
+    log_id = log_third_party_request(session, 'GoogleMaps', 'route_handler', 'System', params)
 
-    if data.get("status") != "OK" or not data.get("routes"):
-        raise RuntimeError(f"Google Directions error: {data.get('status')}: {data.get('error_message')}")
+    try:
+        resp = requests.get(url, params=params, timeout=15)
+        resp.raise_for_status()
+        data = resp.json()
+        
+        if log_id: log_third_party_response(session, log_id, data)
 
-    leg = data["routes"][0]["legs"][0]
-    meters  = leg["distance"]["value"]
-    seconds = leg["duration"]["value"]
-    km = round(meters / 1000.0, 2)
-    minutes = round(seconds / 60.0)
+        if data.get("status") != "OK" or not data.get("routes"):
+            raise RuntimeError(f"Google Directions error: {data.get('status')}: {data.get('error_message')}")
 
-    return km, minutes, data
+        leg = data["routes"][0]["legs"][0]
+        meters  = leg["distance"]["value"]
+        seconds = leg["duration"]["value"]
+        km = round(meters / 1000.0, 2)
+        minutes = round(seconds / 60.0)
+
+        return km, minutes, data
+    except Exception as e:
+        if log_id: log_third_party_response(session, log_id, {"error": str(e)})
+        raise e
 
 def _cache_all_stop_combinations(stops: list[int | dict]):
     """
@@ -336,7 +346,7 @@ def _get_or_fetch_distance(s, from_loc: int, to_loc: int) -> tuple[float, int]:
     from_lat, from_lon = _get_latlong_for_loc(s, from_loc)
     to_lat, to_lon     = _get_latlong_for_loc(s, to_loc)
 
-    distance_km, duration_min, raw_json = _fetch_google_distance(from_lat, from_lon, to_lat, to_lon)
+    distance_km, duration_min, raw_json = _fetch_google_distance(s, from_lat, from_lon, to_lat, to_lon)
 
     upsert = text(f"""
         INSERT INTO {secrets.SCHEMA}.distance_matrix

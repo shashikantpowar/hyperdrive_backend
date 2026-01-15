@@ -1099,6 +1099,11 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
             t.actual_km,
             t.actual_cost,
             t.tot_trip_cost,
+            t.manual_rev_cost,
+            t.manual_rev_km,
+            t.toll_cost,
+            t.other_charges,
+            t.manual_rev_km_approval,
             t.padlock_id,
             CASE WHEN t.trip_brkdwn_id is not null THEN TRUE ELSE FALSE END AS is_breakdown_child_trip,
             t.trip_brkdwn_id,
@@ -1370,7 +1375,9 @@ def end_trip(payload, token_data=None, _allowed_locations=None):
                 manual_rev_km::float as manual_rev_km, 
                 manual_rev_km_reason, 
                 manual_rev_cost::float as manual_rev_cost,
-                manual_rev_km_approval 
+                manual_rev_km_approval,
+                toll_cost,
+                other_charges
             FROM {HYPERDRIVE_SCHEMA}.trip 
             WHERE trip_id = :trip_id 
             """)
@@ -1402,9 +1409,11 @@ def end_trip(payload, token_data=None, _allowed_locations=None):
                     
                     approval_svc = ApprovalService(connection, user_id)
                     approval_payload = {
-                        "final_km": m_km, 
+                        "manual_rev_km": m_km, 
                         "manual_rev_km_reason": trip_res.get('manual_rev_km_reason'), 
-                        "final_cost": m_cost, 
+                        "manual_rev_cost": m_cost, 
+                        "toll_cost": trip_res.get('toll_cost'),
+                        "other_charges": trip_res.get('other_charges'),
                         "image": image_array
                     }
                     

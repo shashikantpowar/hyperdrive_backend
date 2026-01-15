@@ -543,29 +543,21 @@ def propose_updated_distance(event, token_data=None, _is_global=False, _allowed_
                 return error_response(error="Failed", details=f"Trip with ID {trip_id} not found or not in 'Ended' status.", status_code=404)
             
             actual_km = trip_km_df.iloc[0]['actual_km']
-            route_id = trip_km_df.iloc[0]['route_id']
 
-            if toll_cost:
-                toll_upsert_sql = text(f"""
-                    INSERT INTO {HYPERDRIVE_SCHEMA}.route_toll_mast (route_id, toll_cost, updated_at)
-                    VALUES (:route_id, :toll_cost, timezone('Asia/Kolkata', NOW()))
-                    ON CONFLICT (route_id) 
-                    DO UPDATE SET toll_cost = EXCLUDED.toll_cost, updated_at = EXCLUDED.updated_at
-                """)
-                connection.execute(toll_upsert_sql, {'route_id': route_id, 'toll_cost': toll_cost})
-
+            # Use provided toll_cost or fallback to existing trip toll_cost or route toll_cost
+            toll_cost_val = toll_cost if toll_cost is not None else 0
+            other_charges_val = payload.get('other_charges') if payload.get('other_charges') is not None else 0
 
             proposed_cost_cal_sql = text(f"""
             SELECT
                 CASE
-                    WHEN cm.freight_method = 'FR' THEN rtm.trip_rate + COALESCE(rtm2.toll_cost, rm.toll_cost, 0)
-                    WHEN cm.freight_method = 'PKM' THEN (:updated_km * rtm.per_km_rate) + COALESCE(rtm2.toll_cost, rm.toll_cost, 0)
-                    ELSE ((rtm.mg_amount / rtm.min_guarantee_km) * :updated_km) + COALESCE(rtm2.toll_cost, rm.toll_cost, 0)
-                END::FLOAT AS proposed_total_cost
+                    WHEN cm.freight_method = 'FR' THEN rtm.trip_rate
+                    WHEN cm.freight_method = 'PKM' THEN (:updated_km * rtm.per_km_rate)
+                    ELSE ((rtm.mg_amount / rtm.min_guarantee_km) * :updated_km)
+                END::FLOAT AS proposed_freight_cost
             FROM
                 {HYPERDRIVE_SCHEMA}.trip tp
                 LEFT JOIN {HYPERDRIVE_SCHEMA}.route_mast rm ON rm.route_id = tp.route_id
-                LEFT JOIN {HYPERDRIVE_SCHEMA}.route_toll_mast rtm2 ON rtm2.route_id = tp.route_id
                 LEFT JOIN {HYPERDRIVE_SCHEMA}.rate_mast rtm ON rtm.rate_id = tp.rate_id
                 LEFT JOIN {HYPERDRIVE_SCHEMA}.contract_mast cm ON cm.contract_id = rtm.contract_id
             WHERE
@@ -573,9 +565,14 @@ def propose_updated_distance(event, token_data=None, _is_global=False, _allowed_
             """)
 
             # 3. FETCH the proposed cost
-            cost_result = pd.read_sql(proposed_cost_cal_sql, con=connection, params={'trip_id': trip_id, "updated_km": updated_km})
+            cost_result = pd.read_sql(proposed_cost_cal_sql, con=connection, params={
+                'trip_id': trip_id, 
+                "updated_km": updated_km,
+                "toll_cost": toll_cost_val,
+                "other_charges": other_charges_val
+            })
             print("🐍 File: hyperdrive_trips/get_trips.py | Line: 1681 | propose_updated_distance ~ cost_result",cost_result)
-            proposed_total_cost = float(cost_result.iloc[0]['proposed_total_cost'])
+            proposed_freight_cost = float(cost_result.iloc[0]['proposed_freight_cost'])
 
             if abs(updated_km - actual_km) < 100:
                 approval_status = 'Approved'
@@ -620,7 +617,9 @@ def propose_updated_distance(event, token_data=None, _is_global=False, _allowed_
                 manual_rev_km_approval = :approval_status,
                 manual_rev_cost = :cost,
                 updated_by = :user_id,
-                tot_trip_cost = CASE WHEN :approval_status = 'Approved' THEN :cost ELSE tot_trip_cost END
+                tot_trip_cost = CASE WHEN :approval_status = 'Approved' THEN (:cost + :toll_cost + :other_charges) ELSE tot_trip_cost END,
+                toll_cost = :toll_cost,
+                other_charges = :other_charges
             WHERE trip_id = :trip_id
             """)
 
@@ -630,7 +629,9 @@ def propose_updated_distance(event, token_data=None, _is_global=False, _allowed_
                 'reason': reason,
                 'approval_status': approval_status,
                 'user_id': user_id,
-                'cost': proposed_total_cost
+                'cost': proposed_freight_cost,
+                'toll_cost': toll_cost_val,
+                'other_charges': other_charges_val
             }
             print("5555")
             
