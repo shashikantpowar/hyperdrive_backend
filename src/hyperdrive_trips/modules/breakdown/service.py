@@ -149,10 +149,10 @@ class BreakdownProcess():
             INSERT INTO {HYPERDRIVE_SCHEMA}.trip
             (trip_reference,  trip_status, is_active, 
             trip_date, trip_start_time, 
-            is_adhoc, trip_source, updated_by, trip_brkdwn_id)
+            is_adhoc, trip_source, updated_by, trip_brkdwn_id, dispatched_by)
             VALUES
             (:trip_reference, 'Created', TRUE,
-            :trip_date, :trip_start_time, TRUE, 'HD_Breakdown', :updated_by, :trip_id)
+            :trip_date, :trip_start_time, TRUE, 'HD_Breakdown', :updated_by, :trip_id, :updated_by)
             RETURNING trip_id, trip_reference, created_at
         """)
         return self.session.execute(sql, payload).mappings().first()
