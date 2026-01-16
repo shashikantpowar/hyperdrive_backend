@@ -90,17 +90,6 @@ VEHICLE_DETAILS={
   "required": [ "fleet_id"]
 }
 
-RATE_DETAILS={
-  "$schema": "http://json-schema.org/draft-07/schema#",
-  "type": "object",
-  "properties": {
-    "rateId": {
-      "type": "number"
-    }
-  },
-  "required": [ "rateId"]
-}
-
 ROUTE_DETAILS={
   "$schema": "http://json-schema.org/draft-07/schema#",
   "type": "object",
@@ -217,17 +206,6 @@ CHECK_LOC_IN_TRIPS={
     }
   },
   "required": ["locCode"]
-}
-
-GET_AVAILABLE_VEHICLES={
-  "$schema": "http://json-schema.org/draft-07/schema#",
-  "type": "object",
-  "properties": {
-    "tripId": {
-      "type": "number"
-    }
-  },
-  "required": ["tripId"]
 }
 
 TRIP_PROGRESS_DETAILS={
