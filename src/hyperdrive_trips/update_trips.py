@@ -258,7 +258,7 @@ def update_trip_status(event, token_data, _is_global=False, _allowed_locations=N
 
             # check if it is really coloc trip dispatch
             coloc_sql = text(f"""
-                SELECT DISTINCT l.latitude, l.longitude
+                SELECT DISTINCT l.invoicing_loc
                 FROM {HYPERDRIVE_SCHEMA}.trip_track tt
                 LEFT JOIN master.loc l ON tt.loc = l.loc
                 WHERE tt.trip_id = :trip_id
