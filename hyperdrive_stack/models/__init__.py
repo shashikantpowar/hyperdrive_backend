@@ -3,4 +3,3 @@ from .master_creation_api_models import master_creation_models
 from .trips_api_models import trips_api_models
 from .locations_api_models import locations_api_models
 from .s3_mapping_models import s3_mapping_models
-from .ad_hoc_trips_api_models import ad_hoc_trips_api_models
