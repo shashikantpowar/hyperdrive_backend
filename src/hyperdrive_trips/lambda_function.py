@@ -117,21 +117,8 @@ def main(event, context=None):
             validate(event=payload, schema=schemas.PRE_SIGNED_URL_POST)
             return generate_s3_urls.pre_signed_url_post(event, token_data=token_data)
 
-        if raw_path == '/v1/trips/vehicleList':
-            #payload = get_payload(event)
-            #validate(event=payload, schema=schemas.GET_AVAILABLE_VEHICLES)
-            return get_trips.get_available_vehicles(event, token_data=token_data)
-
         if raw_path == '/v1/trips/vehicleDetails':
             return get_trips.get_vehicle_details(event, token_data=token_data)
-        
-        if raw_path == '/v1/trips/rateDetails':
-            query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
-            params = {
-            "rateId": int(query_params.get("rateId"))
-            }
-            validate(event=params, schema=schemas.RATE_DETAILS)
-            return get_trips.get_rate_details(event, token_data=token_data)
         
         if raw_path == '/v1/trips/routeDetails':
             return get_trips.get_route_details(event, token_data=token_data)
@@ -175,14 +162,6 @@ def main(event, context=None):
             }
             validate(event=params, schema=schemas.GET_LOCS)
             return ad_hoc_trips.get_locs(event, token_data=token_data)
-
-        if raw_path == '/v1/trips/getTripVehicleDetails':
-            query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
-            params = {
-            "tripId": int(query_params.get("tripId"))
-            }
-            validate(event=params, schema=schemas.GET_AVAILABLE_VEHICLES)
-            return get_trips.get_trip_vehicle_details(event, token_data=token_data)
 
         if raw_path == '/v1/trips/tripProgressDetails':
             query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
