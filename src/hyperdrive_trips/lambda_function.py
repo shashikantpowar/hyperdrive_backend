@@ -176,38 +176,6 @@ def main(event, context=None):
             validate(event=params, schema=schemas.GET_LOCS)
             return ad_hoc_trips.get_locs(event, token_data=token_data)
 
-        if raw_path == '/v1/ad_hoc_trips/contracts':
-            query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
-            params = {
-                "freightMethod": query_params.get("freightMethod", "")
-            }
-            validate(event=params, schema=schemas.GET_CONTRACTS)
-            return ad_hoc_trips.get_contracts(event, token_data=token_data)
-
-        if raw_path == '/v1/ad_hoc_trips/rates':
-            #payload = get_payload(event)
-            return ad_hoc_trips.get_rates(event, token_data=token_data)
-
-        if raw_path == '/v1/ad_hoc_trips/vehicles':
-            #payload = get_payload(event)
-            #validate(event=payload, schema=schemas.ASSIGN_VEHICLE)
-            return ad_hoc_trips.get_vehicles()
-        
-        if raw_path == '/v1/ad_hoc_trips/checkLocInTrips':
-            # payload = get_payload(event)
-            # validate(event=payload, schema=schemas.CHECK_LOC_IN_TRIPS)
-            query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
-            params = {
-            "locCode": int(query_params.get("locCode"))
-            }
-            validate(event=params, schema=schemas.CHECK_LOC_IN_TRIPS)
-            return ad_hoc_trips.check_loc_in_trips(event, token_data=token_data)
-
-        if raw_path == '/v1/ad_hoc_trips/createAdHocTrip':
-            payload = get_payload(event)
-            validate(event=payload, schema=schemas.CREATE_AD_HOC_TRIP)
-            return ad_hoc_trips.handle_ad_hoc_trip_create(event, token_data=token_data)
-        
         if raw_path == '/v1/trips/getTripVehicleDetails':
             query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
             params = {
