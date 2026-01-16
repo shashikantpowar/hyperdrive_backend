@@ -398,10 +398,18 @@ class BreakdownProcess():
             raise Exception("Trip tracks not found")
 
         last_completed_row = None
+        source_row = None
         for r in tracks:
+            if r.get("loc_type") == "source":
+                source_row = r
             if r["is_active"] and r["status"].lower() == "completed":
                 last_completed_row = r
 
+        # Reference point for the breakdown: prefer last completed, fallback to source
+        reference_row = last_completed_row or source_row
+        if not reference_row:
+            raise Exception("No completed stop or source location found: cannot determine breakdown position")
+        
         original_vehicle_id = trip["vehicle_id"]
         original_padlock_id = trip.get("padlock_id")
         lat, lng = 0.0, 0.0
@@ -413,13 +421,10 @@ class BreakdownProcess():
         if not original_vehicle_id:
             raise Exception("No vehicle assigned to the active trip")
 
-        if not last_completed_row:
-            raise Exception("No completed active stop found : cannot determine breakdown position")
-
         # Fallback to covered_kms if GPS is unavailable
         is_using_manual_kms = (lat == 0.0 and lng == 0.0 and covered_kms is not None)
         
-        breakdown_seq = last_completed_row["sequence_order"]
+        breakdown_seq = reference_row["sequence_order"]
 
         filtered_rows = []
         for r in tracks:
@@ -432,12 +437,7 @@ class BreakdownProcess():
                 if r["is_active"]:
                     filtered_rows.append(r)
         
-        insert_index = next(
-            (idx for idx, r in enumerate(filtered_rows)
-            if r["sequence_order"] == breakdown_seq),
-            None
-        )
-        
+        # Breakdown marker - always insert after the last completed sequence found or at proper order
         gps_row = {
             "loc": None,
             "latitude": lat if not is_using_manual_kms else None,
@@ -451,15 +451,19 @@ class BreakdownProcess():
             "loc_type": "breakdown",
             "pl_open": False,
             "is_doc_gen_req": False,
-            # "nonops_reason": "Vehicle Breakdown"
         }
 
-        if insert_index is not None:
-            filtered_rows.insert(insert_index + 1, gps_row)
+        # Find proper insertion index: first row that has sequence_order > breakdown_seq
+        insert_index = next(
+            (idx for idx, r in enumerate(filtered_rows)
+             if r.get("sequence_order") and r["sequence_order"] > breakdown_seq),
+            len(filtered_rows)
+        )
+        filtered_rows.insert(insert_index, gps_row)
         
-        last_completed_loc_id = last_completed_row.get("loc")
+        last_completed_loc_id = reference_row.get("loc")
         if not last_completed_loc_id:
-             raise Exception("Active trip has no valid completed stops to determine location.")
+             raise Exception("Active trip has no valid reference stop to determine location.")
 
         trip_source_loc_id = next((t["loc"] for t in tracks if t["loc_type"] == "source"), None)
 
@@ -495,7 +499,6 @@ class BreakdownProcess():
         new_trip = self._insert_trip_with_vehicle(new_trip_payload)
         new_trip_id = new_trip["trip_id"]
 
-        new_seq = 1
         new_seq = 1
         track_payloads = []
         for row in filtered_rows:
@@ -549,7 +552,7 @@ class BreakdownProcess():
         
         elif lat and lng and original_actual_km > 0:
             # Case 2: Use GPS coordinates (Haversine)
-            last_completed_loc_code = last_completed_row.get("loc")
+            last_completed_loc_code = reference_row.get("loc")
             
             loc_query = text(f"""
                 SELECT latitude, longitude FROM master.loc WHERE loc = :loc_code
