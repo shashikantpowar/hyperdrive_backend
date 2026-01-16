@@ -24,7 +24,7 @@ metadata = MetaData()
 metadata.reflect(bind=postgres_c, schema=HYPERDRIVE_SCHEMA)
 
 @require_scope_or_location([TRIP_VIEW], "get_locs")
-def get_locs(event, token_data=None):
+def get_locs(event, token_data=None, _is_global=False, _allowed_locations=None):
     """
     Retrieves a list of active locations with optional filtering.
     """
