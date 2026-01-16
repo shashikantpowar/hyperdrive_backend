@@ -158,6 +158,8 @@ def list_fleet(**kwargs):
     - isActive
     - sortBy
     - sortOrder
+    - tripId
+    - isBreakdown
     """
     params = kwargs.get("params") or {}
     limit = int(params.get("pageSize", 10))
