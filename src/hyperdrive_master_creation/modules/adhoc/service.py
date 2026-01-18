@@ -635,8 +635,8 @@ class AdhocTripService:
         trip_time_str = payload.get("trip_start_time")
 
         decision_raw = (payload.get("decision") or "").strip().lower()
-        if decision_raw not in ("yes", "no"):
-            raise ValueError("decision must be either 'yes' or 'no'.")
+        if decision_raw not in ("yes", "no", "both"):
+            raise ValueError("decision must be either 'yes', 'no' or 'both'.")
 
         overlapping_trip_ids = (
             payload.get("overlappingTripIds")
@@ -656,6 +656,17 @@ class AdhocTripService:
             estimated_time=estimated_time,
             explicit_route_name=route_name_override
         )
+
+        if payload.get("action") == "add_stops":
+             check_existing_q = text(f"""
+                 SELECT trip_id FROM {secrets.SCHEMA}.trip
+                 WHERE route_id = :rid AND trip_date = :tdate
+                   AND is_active = TRUE AND trip_status IN ('Created', 'Assigned')
+                 LIMIT 1
+             """)
+             existing_t = self.c.execute(check_existing_q, {"rid": route_id, "tdate": eff_from_str}).mappings().first()
+             if existing_t:
+                  raise ValueError("trips already exists with same route")
 
         trip_reference = trip_name 
 
