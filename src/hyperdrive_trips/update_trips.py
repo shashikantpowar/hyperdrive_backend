@@ -551,7 +551,7 @@ def propose_updated_distance(event, token_data=None, _is_global=False, _allowed_
         trip_id = payload.get('tripId')
         updated_km = payload.get('updatedKm')
         reason = payload.get('reason')
-        toll_cost = payload.get('toll_cost')
+        toll_cost = payload.get('tollCost')
 
         # Extract user ID from token data
         user_id = token_data.get('employee_id') if token_data else 'unknown'
@@ -584,7 +584,7 @@ def propose_updated_distance(event, token_data=None, _is_global=False, _allowed_
 
             # Use provided toll_cost or fallback to existing trip toll_cost or route toll_cost
             toll_cost_val = toll_cost if toll_cost is not None else 0
-            other_charges_val = payload.get('other_charges') if payload.get('other_charges') is not None else 0
+            other_charges_val = payload.get('otherCharges') if payload.get('otherCharges') is not None else 0
 
             proposed_cost_cal_sql = text(f"""
             SELECT
