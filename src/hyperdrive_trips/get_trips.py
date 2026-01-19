@@ -859,6 +859,7 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
             t.toll_cost,
             t.other_charges,
             t.manual_rev_km_approval,
+            coalesce(t.manual_rev_cost,0) + coalesce(t.toll_cost,0) + coalesce(t.other_charges,0) as total_revised_cost,
             t.padlock_id,
             CASE WHEN t.trip_brkdwn_id is not null THEN TRUE ELSE FALSE END AS is_breakdown_child_trip,
             t.trip_brkdwn_id,
