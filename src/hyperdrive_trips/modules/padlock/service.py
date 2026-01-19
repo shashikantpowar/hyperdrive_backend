@@ -195,6 +195,10 @@ class PadlockProcess():
                 trip_track_details = self._get_trip_track_details(track_id)
                 if not trip_track_details:
                     raise Exception("Invalid track.")
+                if trip_track_details.get("loc_type").lower() == "breakdown":
+                    row = {"trip_id": trip_id, "padlock_id": trip.get("device_id"), "pl_open": True}
+                    result = {snack_to_camel_case(k): v for k, v in dict(row).items()} if row else {}
+                    return result
                 lat = float(trip_track_details.get("latitude"))
                 lng = float(trip_track_details.get("longitude"))
                 loc_type = trip_track_details.get("loc_type")
