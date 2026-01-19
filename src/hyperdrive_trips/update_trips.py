@@ -940,6 +940,45 @@ def mark_non_ops_route(event, token_data=None, _is_global=False, _allowed_locati
                     details=f"Non-ops cannot be marked for trip {trip_id}. Trip must be in 'Created', 'Assigned' state, currently '{trip_status}'."
                 )
 
+            if is_active is False:
+                trip_date_sql = text(f"SELECT trip_date::date FROM {HYPERDRIVE_SCHEMA}.trip WHERE trip_id = :tid")
+                trip_date = connection.execute(trip_date_sql, {"tid": trip_id}).scalar()
+
+                track_sql = text(f"""
+                    SELECT loc FROM {HYPERDRIVE_SCHEMA}.trip_track 
+                    WHERE trip_id = :tid 
+                    AND is_active = TRUE 
+                    AND NOT (loc = :stop_code AND sequence_order = :sequence_order)
+                    ORDER BY sequence_order
+                """)
+                new_seq = [str(row[0]) for row in connection.execute(track_sql, {
+                    "tid": trip_id, 
+                    "stop_code": stop_code, 
+                    "sequence_order": sequence_order
+                }).fetchall()]
+
+                others_sql = text(f"""
+                    SELECT t.trip_id, ARRAY_AGG(tt.loc ORDER BY tt.sequence_order) as loc_seq
+                    FROM {HYPERDRIVE_SCHEMA}.trip t
+                    JOIN {HYPERDRIVE_SCHEMA}.trip_track tt ON t.trip_id = tt.trip_id
+                    WHERE t.trip_date::date = :tdate
+                    AND t.trip_id != :tid
+                    AND t.is_active = TRUE
+                    AND t.trip_status IN ('Created', 'Assigned')
+                    AND tt.is_active = TRUE
+                    GROUP BY t.trip_id
+                """)
+                others = connection.execute(others_sql, {"tdate": trip_date, "tid": trip_id}).fetchall()
+                
+                for other_trip_id, other_seq in others:
+                    other_seq_str = [str(loc) for loc in other_seq]
+                    if other_seq_str == new_seq:
+                         return error_response(
+                             error="Failed",
+                             status_code=400,
+                             details="trips already exists with same route"
+                         )
+
             # 5. Update trip track with non-ops information
             update_track_sql = text("""
                 UPDATE {schema}.trip_track

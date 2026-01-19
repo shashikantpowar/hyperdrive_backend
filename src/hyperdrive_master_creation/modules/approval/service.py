@@ -643,8 +643,12 @@ class ApprovalService:
         overlapping_ids = payload_json.get("overlappingTripIds") or []
         action = (payload_json.get("decision") or "").upper()
 
-        if action not in ("YES", "NO"):
+        if action not in ("YES", "NO", "BOTH"):
             raise Exception("Invalid adhoc_action in approval payload")
+
+        if action == "BOTH":
+            print(f"✅ Decision is BOTH: allowing trips to co-exist for adhoc trip {adhoc_trip_id}")
+            return
 
         adhoc_q = text(f"""
             SELECT loc, sequence_order
@@ -692,22 +696,31 @@ class ApprovalService:
 
             print("✅ Marked overlapping stops as NON_OP for trips:", overlapping_ids)
 
-            fully_nonop_sql = text(f"""
-                SELECT trip_id
-                FROM {secrets.SCHEMA}.trip_track
-                WHERE trip_id = ANY(:trip_ids)
-                GROUP BY trip_id
-                HAVING BOOL_AND(is_active = FALSE)
-            """)
+            trips_to_cancel = []
+            for tid in overlapping_ids:
+                active_stops_q = text(f"""
+                    SELECT loc 
+                    FROM {secrets.SCHEMA}.trip_track 
+                    WHERE trip_id = :tid AND is_active = TRUE
+                    ORDER BY sequence_order
+                """)
+                active_stops = [int(r["loc"]) for r in self.c.execute(active_stops_q, {"tid": tid}).mappings().all()]
+                
+                if len(active_stops) < 2 or (len(active_stops) == 2 and active_stops[0] == active_stops[-1]):
+                    trips_to_cancel.append(tid)
 
-            cancelled_trip_rows = self.c.execute(
-                fully_nonop_sql,
-                {"trip_ids": overlapping_ids}
-            ).mappings().all()
+            if not trips_to_cancel:
+                fully_nonop_sql = text(f"""
+                    SELECT trip_id
+                    FROM {secrets.SCHEMA}.trip_track
+                    WHERE trip_id = ANY(:trip_ids)
+                    GROUP BY trip_id
+                    HAVING BOOL_AND(is_active = FALSE)
+                """)
+                rows = self.c.execute(fully_nonop_sql, {"trip_ids": overlapping_ids}).mappings().all()
+                trips_to_cancel = [int(r["trip_id"]) for r in rows]
 
-            cancelled_trip_ids = [int(r["trip_id"]) for r in cancelled_trip_rows]
-
-            if not cancelled_trip_ids:
+            if not trips_to_cancel:
                 return
 
             cancel_trip_sql = text(f"""
@@ -718,9 +731,10 @@ class ApprovalService:
                 WHERE trip_id = ANY(:trip_ids)
             """)
 
-            self.c.execute(cancel_trip_sql, {"trip_ids": cancelled_trip_ids})
+            self.c.execute(cancel_trip_sql, {"trip_ids": trips_to_cancel})
 
-            print("🚫 Cancelled trips:", cancelled_trip_ids)
+            cancelled_trip_ids = trips_to_cancel
+            print("🚫 Cancelled trips (either fully non-op or meaningless loops):", cancelled_trip_ids)
 
             reject_approval_sql = text(f"""
                 UPDATE {secrets.SCHEMA}.approval_queue
@@ -819,7 +833,7 @@ class ApprovalService:
                     and payload_json.get("decision") is not None
                 )
 
-                if is_new_adhoc and adhoc_action in ("YES", "NO"):
+                if is_new_adhoc and adhoc_action in ("YES", "NO", "BOTH"):
                     self._apply_adhoc_trip_resolution(payload_json)
 
                 self.apply_diff(row)

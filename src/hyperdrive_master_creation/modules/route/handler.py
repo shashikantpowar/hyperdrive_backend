@@ -96,7 +96,7 @@ def create_route(**kwargs):
         return error_response(status_code=400, error= f"Route name '{payload.get('route_name')}' already exists. Please use a different name")
 
     except RouteAlreadyExist as e:
-        return error_response(status_code=400, error= f"Route with same or subset of stores already exists.")
+        return error_response(status_code=400, error= f"Overlapping route: A route with this exact sequence of stops already exists for the selected date range.")
     
     except SameRouteError as e:
         return error_response(status_code=400, error= f"For a 2-stop route, Source and sink cannot be the same.")
