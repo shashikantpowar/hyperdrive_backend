@@ -123,7 +123,8 @@ class TripsApi(Construct):
             trips_lambda_integration,
             request_validator=request_validator,
             request_parameters={
-                "method.request.querystring.tripId": True
+                "method.request.querystring.tripId": False,
+                "method.request.querystring.driverPhNo": False
             },
             method_responses=method_response
         )

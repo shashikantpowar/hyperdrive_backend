@@ -217,9 +217,11 @@ TRIP_PROGRESS_DETAILS={
   "properties": {
     "tripId": {
       "type": "number"
+    },
+    "driverPhNo": {
+      "type": "string"
     }
-  },
-  "required": ["tripId"]
+  }
 }
 
 PROPOSE_UPDATED_DISTANCE={

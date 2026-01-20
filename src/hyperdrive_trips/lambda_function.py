@@ -166,7 +166,8 @@ def main(event, context=None):
         if raw_path == '/v1/trips/tripProgressDetails':
             query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
             params = {
-            "tripId": int(query_params.get("tripId"))
+            "tripId": int(query_params.get("tripId", 0)),
+            "driverPhNo": query_params.get("driverPhNo", "")
             }
             validate(event=params, schema=schemas.TRIP_PROGRESS_DETAILS)
             return get_trips.trip_progress_details(event, token_data=token_data)
