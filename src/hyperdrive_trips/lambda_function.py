@@ -170,7 +170,10 @@ def main(event, context=None):
             "driverPhNo": query_params.get("driverPhNo", "")
             }
             validate(event=params, schema=schemas.TRIP_PROGRESS_DETAILS)
-            return get_trips.trip_progress_details(event, token_data=token_data)
+            if not query_params.get("driverPhNo"):
+                return get_trips.trip_progress_details(event, token_data=token_data)
+            else:
+                return get_trips.trip_driver_ph_details(event, token_data=token_data)
         
         if raw_path == '/v1/trips/proposeUpdatedDistance':
             payload = get_payload(event)
