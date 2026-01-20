@@ -474,7 +474,7 @@ class BreakdownProcess():
             "trip_id": trip_id,
             "vehicle_no": fleet.vehicle_num,
             "source": trip_source_loc_id,
-            "reason": "Vehicle Breakdown",
+            "reason": 1,
             "remark": "Vehicle Breakdown"
         }
         
