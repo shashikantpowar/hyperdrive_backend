@@ -762,68 +762,6 @@ def get_route_details(event, token_data=None, _is_global=False, _allowed_locatio
             details=f"Failed to retrieve route details: {str(e)}"
         )
 
-@require_scope_or_location([TRIP_WRITE], "trip_driver_ph_details")
-def trip_driver_ph_details(event, token_data=None, _is_global=False, _allowed_locations=None):
-    """
-    Retrieves the active trip_id associated with the given driver's phone number.
-    """
-    try:
-        # 1. Extract Query Parameters
-        query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
-        driver_ph_no = query_params.get('driverPhNo', "").strip()
-
-        # 3. Secure SQL Query
-        driver_trip_sql = text(f"""
-            SELECT 
-                trip_id,
-                trip_status,
-                vehicle_id,
-                driver_ph_no
-            FROM {HYPERDRIVE_SCHEMA}.trip
-            WHERE driver_ph_no = :driver_ph_no_param
-              AND is_active IS TRUE
-            ORDER BY trip_id DESC
-            LIMIT 1
-        """)
-        
-        params = {'driver_ph_no_param': driver_ph_no}
-
-        logger.info(f"Executing trip_driver_ph_details query for driver: {driver_ph_no}")
-
-        with postgres_c.begin() as connection:
-            trip_df = pd.read_sql(driver_trip_sql, con=connection, params=params)
-
-        # 4. Process Results
-        if trip_df.empty:
-            found = False
-            trip_details = {}
-            logger.info(f"No active trip found for driver: {driver_ph_no}")
-        else:
-            found = True
-            # Convert columns to camelCase
-            trip_df.columns = [snack_to_camel_case(col) for col in trip_df.columns]
-            trip_details = trip_df.to_dict("records")[0]
-
-        # 5. Build a structured, predictable response
-        result_data = {
-            "found": found,
-            **trip_details  # Unpacks tripId, tripStatus etc. into the root result
-        }
-
-        logger.info(f"Successfully fetched details for driver: {driver_ph_no}")
-
-        res = {
-            "statusCode": 200,
-            "msg": "Success",
-            "result": result_data
-        }
-        return to_proxy_response(res)
-
-    except Exception as e:
-        logger.error(f"Error fetching trip details for driver {driver_ph_no}: {str(e)}")
-        return error_response(error="Failed", status_code=500, details=f"An unexpected error occurred: {str(e)}")
-
-
 @require_scope_or_location([TRIP_WRITE], "trip_progress_details")
 def trip_progress_details(event, token_data=None, _is_global=False, _allowed_locations=None):
     """
@@ -832,6 +770,7 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
     try:
         query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
         trip_id = int(query_params.get('tripId', 0))
+        driver_ph_no = query_params.get('driverPhNo', "").strip()
 
         print("inside tripProgressDetails funciton.........")
 
@@ -1062,11 +1001,14 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
         ) brk ON TRUE            
         WHERE
             t.trip_id = :trip_id
+        OR  t.driver_ph_no = :driver_ph_no
+        ORDER BY t.trip_id DESC
+        LIMIT 1;
         """)
         print("🐍 File: hyperdrive_trips/get_trips.py | Line: 1574 | trip_progress_details ~ trip_progress_sql",trip_progress_sql)
 
-        params = {'trip_id': trip_id}
-        logger.info(f"Executing trip_progress_sql query for trip_id: {trip_id}")
+        params = {'trip_id': trip_id, 'driver_ph_no': driver_ph_no}
+        logger.info(f"Executing trip_progress_sql query for trip_id: {trip_id} or driver_ph_no: {driver_ph_no}")
 
         with postgres_c.begin() as connection:
             trip_progress_df = pd.read_sql(trip_progress_sql, con=connection, params=params)
