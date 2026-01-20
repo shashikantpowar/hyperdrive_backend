@@ -1084,6 +1084,7 @@ def assign_vehicle(event, token_data=None, _is_global=False, _allowed_locations=
         vehicle_id = payload.get('vehicleId')
         contract_id = payload.get('contractId')
         vendor_id = payload.get('vendorId')
+        driver_ph_no = payload.get('driverPhNo')
 
         # Validate required fields
         if trip_id is None:
@@ -1240,6 +1241,7 @@ def assign_vehicle(event, token_data=None, _is_global=False, _allowed_locations=
                     trip_status = 'Assigned',
                     rate_id = :rate_id,
                     contract_id = :contract_id,
+                    driver_ph_no = :driver_ph_no,
                     updated_by = :user_id,
                     updated_at = timezone('Asia/Kolkata', NOW())
                 WHERE trip_id = :trip_id
@@ -1252,6 +1254,7 @@ def assign_vehicle(event, token_data=None, _is_global=False, _allowed_locations=
                 'rate_id': rate_id,
                 'vendor_id': vendor_id,
                 'contract_id': contract_id,
+                'driver_ph_no': driver_ph_no,
                 'user_id': user_id
             }
             
@@ -1275,6 +1278,7 @@ def assign_vehicle(event, token_data=None, _is_global=False, _allowed_locations=
                 "tripId": trip_id,
                 "vehicleId": vehicle_id,
                 "rateId": rate_id,
+                "driverPhNo": driver_ph_no,
                 "tripStatus": "Assigned",
                 "updatedBy": user_id
             }
