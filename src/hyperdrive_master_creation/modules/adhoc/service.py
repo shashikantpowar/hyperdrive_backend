@@ -143,6 +143,17 @@ class AdhocTripService:
         else:
              target_ids_expr = "TRUE"
 
+        exclude_trip_id = payload.get("exclude_trip_id")
+        if exclude_trip_id:
+            try:
+                exclude_trip_id = int(exclude_trip_id)
+                exclude_expr = "t.trip_id != :exclude_trip_id"
+                params["exclude_trip_id"] = exclude_trip_id
+            except (TypeError, ValueError):
+                exclude_expr = "TRUE"
+        else:
+            exclude_expr = "TRUE"
+
         trips_sql = text(f"""
             SELECT 
                 t.trip_id,
@@ -155,6 +166,7 @@ class AdhocTripService:
                 AND t.trip_status IN ('Created','Assigned')
                 AND {target_date_expr}
                 AND {target_ids_expr}
+                AND {exclude_expr}
                 AND (adhoc_approval_status in ('Approved') or adhoc_approval_status is null)
                 AND EXISTS (
                     SELECT 1 
@@ -791,16 +803,11 @@ class AdhocTripService:
 
         preview_payload = payload.copy()
         preview_payload["trip_date"] = eff_from_str
+        preview_payload["exclude_trip_id"] = trip_id
         if overlapping_trip_ids:
             preview_payload["overlappingTripIds"] = overlapping_trip_ids
 
         preview_data = self.preview_ad_hoc_trip(preview_payload)
-        
-        if preview_data.get("overlappingTrips"):
-            preview_data["overlappingTrips"] = [
-                t for t in preview_data["overlappingTrips"]
-                if str(t.get("tripId")) != str(trip_id)
-            ]
             
         overlapping_trips_for_count = preview_data.get("overlappingTrips") or []
         overlapping_trips_count = len(overlapping_trips_for_count)
