@@ -1,4 +1,5 @@
 import json
+import boto3
 from datetime import datetime
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
@@ -55,6 +56,7 @@ class ApprovalService:
     def __init__(self, conn, owner_user_id: int):
         self.c = conn
         self.owner_user_id = owner_user_id
+        self.s3 = secrets.session.client("s3", region_name=secrets.AWS_REGION)
 
     def _notify(
         self,
@@ -139,6 +141,29 @@ class ApprovalService:
             {"rid": int(route_id)}
         ).mappings().first()
         return row["route_name"] if row else None
+
+    def _get_presigned_url(self, s3_key: str) -> str | None:
+        if not s3_key:
+            return None
+        try:
+            return self.s3.generate_presigned_url(
+                "get_object",
+                Params={"Bucket": secrets.HYPERDRIVE_BUCKET, "Key": s3_key},
+                ExpiresIn=3600,
+            )
+        except Exception as e:
+            print(f"Error generating presigned URL: {e}")
+            return None
+
+    def _enrich_images_with_urls(self, block: dict):
+        if not block:
+            return
+        if "image" in block:
+            img = block["image"]
+            if isinstance(img, list):
+                block["image"] = [self._get_presigned_url(k) for k in img if k]
+            elif isinstance(img, str) and img:
+                block["image"] = [self._get_presigned_url(img)]
         
     def _enrich_route_geo_and_frequency(self, block: dict):
         """Add lat/lng to stops, sink/source (both snake and camel), and normalize frequency list."""
@@ -1621,21 +1646,37 @@ class ApprovalService:
             elif act == "update":
                 recomputed_diff = self._compute_diff(cur, pay)
                 if et == "trip":
+                    # For trips, show all differences to provide context (e.g., Calculated vs Revised)
+                    # This ensures 'original' is not empty when adding new revision fields.
+                    recomputed_diff = {
+                        k: v
+                        for k, v in recomputed_diff.items()
+                        if v["new"] is not None or v["old"] is not None
+                    }
+                else:
+                    # For other entities, ensure we show new fields being added (old is None)
                     recomputed_diff = {
                         k: v
                         for k, v in recomputed_diff.items()
                         if v["new"] is not None
                     }
-                else:
-                    recomputed_diff = {
-                        k: v
-                        for k, v in recomputed_diff.items()
-                        if v["new"] is not None and v["old"] is not None
-                    }
 
                 for k, ch in recomputed_diff.items():
-                    original[k] = ch.get("old")
-                    updated[k] = ch.get("new")
+                    orig_key = k
+                    upd_key = k
+                    if et == "trip":
+                        if k == "manual_rev_cost":
+                            upd_key = "final_cost"
+                        elif k == "manual_rev_km":
+                            upd_key = "final_km"
+
+                    old_val = ch.get("old")
+                    new_val = ch.get("new")
+
+                    if old_val is not None:
+                        original[orig_key] = old_val
+                    if new_val is not None:
+                        updated[upd_key] = new_val
 
                 if any(k in recomputed_diff for k in ("stops", "source_loc", "sink_dest", "frequency")):
                     original = self._enrich_route_geo_and_frequency(original)
@@ -1791,6 +1832,9 @@ class ApprovalService:
                     record["vendor_name"] = vname
 
             # ---- Finalize record ----
+            self._enrich_images_with_urls(original)
+            self._enrich_images_with_urls(updated)
+
             print("🐍 File: approval/service.py | Line: 1344 | _get_contract_vendor_id_cached ~ updated",updated)
 
             record["original"] = self._prune_nones(original)
