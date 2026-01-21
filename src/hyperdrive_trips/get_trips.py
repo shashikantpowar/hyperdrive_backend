@@ -772,7 +772,25 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
         trip_id = int(query_params.get('tripId', 0))
         driver_ph_no = query_params.get('driverPhNo', "").strip()
 
-        print("inside tripProgressDetails funciton.........")
+        print("inside tripProgressDetails function.........")
+
+        breakdown_check_ql = text(f"""
+        SELECT t.trip_source, 
+               t.trip_brkdwn_id
+        FROM {HYPERDRIVE_SCHEMA}.trip t
+        WHERE t.trip_id = :trip_id
+            OR t.driver_ph_no = :driver_ph_no
+        ORDER BY t.trip_id DESC
+        LIMIT 1""")
+
+        with postgres_c.connect() as connection:
+            breakdown_check_df = pd.read_sql(breakdown_check_ql, con=connection, params={"trip_id": trip_id, "driver_ph_no": driver_ph_no})
+
+        # Check if breakdown exists
+        if breakdown_check_df['trip_source'].values[0] == 'HD_Breakdown':
+            docs_trip_id = breakdown_check_df['trip_brkdwn_id'].values[0]
+        else:
+            docs_trip_id = trip_id
 
         # Dynamic SQL query using trip_id
         # Remove COALESCE before going to Prod
@@ -910,7 +928,7 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
                 FROM (
                     SELECT DISTINCT sh.from_loc as stop_code
                     FROM {TRAN_SCHEMA}.shipment sh
-                    WHERE sh.trip_id = t.trip_id::VARCHAR
+                    WHERE sh.trip_id = {docs_trip_id}::VARCHAR
                 ) stop_codes
                 LEFT JOIN LATERAL (
                     SELECT jsonb_agg(DISTINCT jsonb_build_object(
@@ -929,7 +947,7 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
                     )) as eway_bills
                     FROM {TRAN_SCHEMA}.shipment sh
                     LEFT JOIN {SSP_SCHEMA}.transfer_doc td ON sh.bol_no = td.request_id
-                    WHERE sh.trip_id = t.trip_id::VARCHAR 
+                    WHERE sh.trip_id = {docs_trip_id}::VARCHAR
                         AND sh.from_loc = stop_codes.stop_code
                         AND td.doc_type = 'EWB'
                 ) ewb ON TRUE
@@ -950,7 +968,7 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
                     )) as tax_invoices
                     FROM {TRAN_SCHEMA}.shipment sh
                     LEFT JOIN {SSP_SCHEMA}.transfer_doc td ON sh.bol_no = td.request_id
-                    WHERE sh.trip_id = t.trip_id::VARCHAR 
+                    WHERE sh.trip_id = {docs_trip_id}::VARCHAR
                         AND sh.from_loc = stop_codes.stop_code
                         AND td.doc_type = 'INV'
                 ) inv ON TRUE
@@ -971,7 +989,7 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
                     )) as del_challans
                     FROM {TRAN_SCHEMA}.shipment sh
                     LEFT JOIN {SSP_SCHEMA}.transfer_doc td ON sh.bol_no = td.request_id
-                    WHERE sh.trip_id = t.trip_id::VARCHAR 
+                    WHERE sh.trip_id = {docs_trip_id}::VARCHAR
                         AND sh.from_loc = stop_codes.stop_code
                         AND td.doc_type = 'DCN'
                 ) dcn ON TRUE
@@ -992,7 +1010,7 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
                     )) as part_b
                     FROM {TRAN_SCHEMA}.shipment sh
                     LEFT JOIN {SSP_SCHEMA}.transfer_doc td ON sh.bol_no = td.request_id
-                    WHERE sh.trip_id = t.trip_id::VARCHAR 
+                    WHERE sh.trip_id = {docs_trip_id}::VARCHAR
                         AND sh.from_loc = stop_codes.stop_code
                         AND td.doc_type = 'EWB PartB'
                 ) partb ON TRUE
