@@ -903,7 +903,8 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
                     jsonb_build_object(
                         'ewayBills', COALESCE(eway_bills, '[]'::jsonb),
                         'taxInvoices', COALESCE(tax_invoices, '[]'::jsonb),
-                        'delChallans', COALESCE(del_challans, '[]'::jsonb)
+                        'delChallans', COALESCE(del_challans, '[]'::jsonb),
+                        'ewayBillsPartB', COALESCE(part_b, '[]'::jsonb)
                     )
                 )::TEXT
                 FROM (
@@ -974,6 +975,27 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
                         AND sh.from_loc = stop_codes.stop_code
                         AND td.doc_type = 'DCN'
                 ) dcn ON TRUE
+                LEFT JOIN LATERAL (
+                    SELECT jsonb_agg(DISTINCT jsonb_build_object(
+                        'bolNo', sh.bol_no,
+                        'fromLoc', sh.from_loc,
+                        'stopCode', sh.to_loc,
+                        'docType', td.doc_type,
+                        'docuverseId', td.docuverse_id,
+                        'url', td.docuverse_url,
+                        'status', CASE
+                                    WHEN td.pdf_status = 'PENDING' THEN 'Pending'
+                                    WHEN td.pdf_status = 'FAILED' THEN 'Failed'
+                                    WHEN td.pdf_status = 'SUCCESS' THEN 'Success'
+                                    ELSE 'CHECK'
+                                 END
+                    )) as part_b
+                    FROM {TRAN_SCHEMA}.shipment sh
+                    LEFT JOIN {SSP_SCHEMA}.transfer_doc td ON sh.bol_no = td.request_id
+                    WHERE sh.trip_id = t.trip_id::VARCHAR 
+                        AND sh.from_loc = stop_codes.stop_code
+                        AND td.doc_type = 'EWB PartB'
+                ) partb ON TRUE
             ) AS documents
         FROM
             {HYPERDRIVE_SCHEMA}.trip t
@@ -1015,7 +1037,10 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
 
         if trip_progress_df.empty:
             logger.warning(f"No trip found for trip_id: {trip_id}")
-            return error_response(error="Failed", status_code=404, details=f"Trip with ID {trip_id} not found")
+            if trip_id != 0:
+                return error_response(error="Failed", status_code=404, details=f"Trip with ID {trip_id} not found")
+            else:
+                return error_response(error="Failed", status_code=404, details=f"Trip with driver phone no. {driver_ph_no} not found")
 
         logger.info(f"Successfully retrieved details for trip_id: {trip_id}")
 
