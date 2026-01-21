@@ -472,7 +472,7 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
                         'docuverseId', td.docuverse_id,
                         'url', td.docuverse_url,
                         'status', CASE
-                                    WHEN td.pdf_status = 'PENDING' THEN 'Pending'
+                                    WHEN td.pdf_status in ('PENDING', 'POSTED') THEN 'Pending'
                                     WHEN td.pdf_status = 'FAILED' THEN 'Failed'
                                     WHEN td.pdf_status = 'SUCCESS' THEN 'Success'
                                     ELSE 'CHECK'
@@ -493,7 +493,7 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
                         'docuverseId', td.docuverse_id,
                         'url', td.docuverse_url,
                         'status', CASE
-                                    WHEN td.pdf_status = 'PENDING' THEN 'Pending'
+                                    WHEN td.pdf_status in ('PENDING', 'POSTED') THEN 'Pending'
                                     WHEN td.pdf_status = 'FAILED' THEN 'Failed'
                                     WHEN td.pdf_status = 'SUCCESS' THEN 'Success'
                                     ELSE 'CHECK'
@@ -514,7 +514,7 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
                         'docuverseId', td.docuverse_id,
                         'url', td.docuverse_url,
                         'status', CASE
-                                    WHEN td.pdf_status = 'PENDING' THEN 'Pending'
+                                    WHEN td.pdf_status in ('PENDING', 'POSTED') THEN 'Pending'
                                     WHEN td.pdf_status = 'FAILED' THEN 'Failed'
                                     WHEN td.pdf_status = 'SUCCESS' THEN 'Success'
                                     ELSE 'CHECK'
@@ -939,7 +939,7 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
                         'docuverseId', td.docuverse_id,
                         'url', td.docuverse_url,
                         'status', CASE
-                                    WHEN td.pdf_status = 'PENDING' THEN 'Pending'
+                                    WHEN td.pdf_status in ('PENDING', 'POSTED') THEN 'Pending'
                                     WHEN td.pdf_status = 'FAILED' THEN 'Failed'
                                     WHEN td.pdf_status = 'SUCCESS' THEN 'Success'
                                     ELSE 'CHECK'
@@ -960,7 +960,7 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
                         'docuverseId', td.docuverse_id,
                         'url', td.docuverse_url,
                         'status', CASE
-                                    WHEN td.pdf_status = 'PENDING' THEN 'Pending'
+                                    WHEN td.pdf_status in ('PENDING', 'POSTED') THEN 'Pending'
                                     WHEN td.pdf_status = 'FAILED' THEN 'Failed'
                                     WHEN td.pdf_status = 'SUCCESS' THEN 'Success'
                                     ELSE 'CHECK'
@@ -981,7 +981,7 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
                         'docuverseId', td.docuverse_id,
                         'url', td.docuverse_url,
                         'status', CASE
-                                    WHEN td.pdf_status = 'PENDING' THEN 'Pending'
+                                    WHEN td.pdf_status in ('PENDING', 'POSTED') THEN 'Pending'
                                     WHEN td.pdf_status = 'FAILED' THEN 'Failed'
                                     WHEN td.pdf_status = 'SUCCESS' THEN 'Success'
                                     ELSE 'CHECK'
@@ -1002,7 +1002,7 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
                         'docuverseId', td.docuverse_id,
                         'url', td.docuverse_url,
                         'status', CASE
-                                    WHEN td.pdf_status = 'PENDING' THEN 'Pending'
+                                    WHEN td.pdf_status in ('PENDING', 'POSTED') THEN 'Pending'
                                     WHEN td.pdf_status = 'FAILED' THEN 'Failed'
                                     WHEN td.pdf_status = 'SUCCESS' THEN 'Success'
                                     ELSE 'CHECK'
