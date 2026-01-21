@@ -682,7 +682,7 @@ class AdhocTripService:
 
         trip_reference = trip_name 
 
-        adhoc_approval_status = None
+        adhoc_approval_status = 'Pending'
         copied_vehicle_id = None
         copied_contract_id = None
         copied_rate_id = None
