@@ -384,6 +384,7 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
                 sloc.loc_name AS source_loc_name,
                 sloc.latitude AS source_loc_latitude,
                 sloc.longitude AS source_loc_longitude,
+                sloc.dc_city,
                 COALESCE(
                     (   SELECT (sloc.latitude = ssml.latitude
                                 AND sloc.longitude = ssml.longitude)
@@ -830,6 +831,7 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
             sl.loc_name AS source_loc_name,
             sl.latitude AS source_lat,
             sl.longitude AS source_long,
+            sl.dc_city,
             COALESCE(
                     (   SELECT (sl.latitude = ssml.latitude
                                 AND sl.longitude = ssml.longitude)
