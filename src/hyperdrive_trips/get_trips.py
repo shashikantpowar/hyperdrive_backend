@@ -262,77 +262,6 @@ def handle_get_created_trips(event, token_data=None, _is_global=False, _allowed_
         logger.error(f"Error retrieving trips: {str(e)}")
         return error_response(error="Failed", status_code=500, details=f"An unexpected error occurred: {str(e)}")
 
-@require_scope_or_location([TRIP_VIEW], "get_available_vehicles")
-def get_available_vehicles(event: dict, token_data=None, _is_global=False, _allowed_locations=None) -> dict:
-    """
-    Retrieve a list of vehicles for a given contract.
-    `contractId` is mandatory.
-    """
-    try:
-        # Extract query params safely
-        query_params = (
-            event.get("queryStringParameters")
-            or (event.get("params", {}) or {}).get("querystring")
-            or {}
-        )
-
-        contract_id_raw = query_params.get("contractId")
-
-        if not contract_id_raw:
-            return error_response("Failed", 400, details="Missing required parameter: contractId")
-
-        # Validate integer
-        try:
-            contract_id = int(str(contract_id_raw).strip())
-        except (ValueError, TypeError):
-            return error_response(
-                "Failed",
-                400,
-                details=f"Invalid contractId: '{contract_id_raw}'. Must be an integer."
-            )
-
-        logger.info("Fetching vehicles for contractId=%s", contract_id)
-
-        sql = text(
-            f"""
-            SELECT
-                fm.fleet_id AS value,
-                fm.vehicle_num AS label
-            FROM {HYPERDRIVE_SCHEMA}.fleet_mast fm
-            JOIN {HYPERDRIVE_SCHEMA}.contract_mast cm
-              ON fm.vendor_id = cm.vendor_id
-            WHERE cm.contract_id = :contract_id
-            """
-        )
-
-        params = {"contract_id": contract_id}
-
-        with postgres_c.begin() as connection:
-            vehicles_df = pd.read_sql(sql, con=connection, params=params)
-
-        if vehicles_df.empty:
-            logger.info("No vehicles found for contractId=%s", contract_id)
-            return error_response("Failed", 404, details=f"No vehicles found for contractId {contract_id}")
-
-        # Normalize column names
-        vehicles_df.columns = [snack_to_camel_case(col) for col in vehicles_df.columns]
-        response_data = vehicles_df.to_dict("records")
-
-        logger.info("Retrieved %d vehicles for contractId=%s", len(response_data), contract_id)
-
-        res = {
-            "statusCode": 200,
-            "msg": "Success",
-            "result": response_data
-        }
-
-        return to_proxy_response(res)
-
-    except Exception as exc:
-        logger.exception("Error retrieving vehicles for contractId")
-        return error_response("Failed", 500, details=str(exc))
-
-
 @require_scope_or_location([TRIP_VIEW], "get_vehicle_details")
 def get_vehicle_details(event, token_data=None, _is_global=False, _allowed_locations=None):
     """
@@ -439,6 +368,7 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
                 cm.contract_details,
                 t.trip_id,
                 t.vehicle_id,
+                t.driver_ph_no,
                 t.breakdown_vehicle_id,
                 t.is_active,
                 t.is_adhoc,
@@ -454,6 +384,43 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
                 sloc.loc_name AS source_loc_name,
                 sloc.latitude AS source_loc_latitude,
                 sloc.longitude AS source_loc_longitude,
+                sloc.dc_city,
+                COALESCE(
+                    (   SELECT (sloc.latitude = ssml.latitude
+                                AND sloc.longitude = ssml.longitude)
+                        FROM {HYPERDRIVE_SCHEMA}.trip_track tt
+                        LEFT JOIN master.loc ssml ON tt.loc = ssml.loc
+                        WHERE tt.trip_id = t.trip_id 
+                        AND tt.loc_type IN ('stop', 'breakdown')
+                        ORDER BY tt.sequence_order ASC
+                        LIMIT 1
+                    ), 
+                    FALSE
+                ) AS is_co_loc,
+                (
+                        SELECT COALESCE(json_agg(DISTINCT loc_code), '[]'::json)
+                        FROM (
+                            -- 1. Get the Source Location Code (only if a match exists)
+                            SELECT sloc.loc AS loc_code
+                            FROM {HYPERDRIVE_SCHEMA}.trip_track tt
+                            LEFT JOIN master.loc ssml ON tt.loc = ssml.loc
+                            WHERE tt.trip_id = t.trip_id
+                            AND tt.loc_type IN ('stop', 'breakdown')
+                            AND ssml.latitude = sloc.latitude
+                            AND ssml.longitude = sloc.longitude
+                            
+                            UNION
+                            
+                            -- 2. Get the Matching Stop Location Codes
+                            SELECT tt.loc AS loc_code
+                            FROM {HYPERDRIVE_SCHEMA}.trip_track tt
+                            LEFT JOIN master.loc ssml ON tt.loc = ssml.loc
+                            WHERE tt.trip_id = t.trip_id
+                            AND tt.loc_type IN ('stop', 'breakdown')
+                            AND ssml.latitude = sloc.latitude
+                            AND ssml.longitude = sloc.longitude
+                        ) flat_matches
+                    ) AS colocs,
                 cm.dc_city AS dc_name,
                 kloc.loc AS sink_loc_code,
                 kloc.loc_name AS sink_loc_name,
@@ -506,7 +473,7 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
                         'docuverseId', td.docuverse_id,
                         'url', td.docuverse_url,
                         'status', CASE
-                                    WHEN td.pdf_status = 'PENDING' THEN 'Pending'
+                                    WHEN td.pdf_status in ('PENDING', 'POSTED') THEN 'Pending'
                                     WHEN td.pdf_status = 'FAILED' THEN 'Failed'
                                     WHEN td.pdf_status = 'SUCCESS' THEN 'Success'
                                     ELSE 'CHECK'
@@ -527,7 +494,7 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
                         'docuverseId', td.docuverse_id,
                         'url', td.docuverse_url,
                         'status', CASE
-                                    WHEN td.pdf_status = 'PENDING' THEN 'Pending'
+                                    WHEN td.pdf_status in ('PENDING', 'POSTED') THEN 'Pending'
                                     WHEN td.pdf_status = 'FAILED' THEN 'Failed'
                                     WHEN td.pdf_status = 'SUCCESS' THEN 'Success'
                                     ELSE 'CHECK'
@@ -548,7 +515,7 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
                         'docuverseId', td.docuverse_id,
                         'url', td.docuverse_url,
                         'status', CASE
-                                    WHEN td.pdf_status = 'PENDING' THEN 'Pending'
+                                    WHEN td.pdf_status in ('PENDING', 'POSTED') THEN 'Pending'
                                     WHEN td.pdf_status = 'FAILED' THEN 'Failed'
                                     WHEN td.pdf_status = 'SUCCESS' THEN 'Success'
                                     ELSE 'CHECK'
@@ -796,180 +763,6 @@ def get_route_details(event, token_data=None, _is_global=False, _allowed_locatio
             details=f"Failed to retrieve route details: {str(e)}"
         )
 
-
-@require_scope_or_location([TRIP_VIEW], "get_rate_details")
-def get_rate_details(event, token_data):
-    """
-    Retrieves the details of a rate in a specific, formatted response.
-    Optimized for performance and includes robust input validation.
-    """
-    rate_id = None  # Initialize for use in error logging
-
-    try:
-        # --- 1. Input Extraction & Validation ---
-        query_params = event.get('queryStringParameters') or event.get('params', {}).get('querystring') or {}
-        rate_id_param = query_params.get('rateId')
-
-        if not rate_id_param:
-            return error_response(
-                error="Failed", status_code=400, details="Missing required parameter: rateId"
-            )
-
-        try:
-            # Validate and parse route_id
-            rate_id = int(rate_id_param)
-            if rate_id <= 0:
-                raise ValueError
-        except (ValueError, TypeError):
-            return _error_response(
-                error="Failed",
-                status_code=400,
-                details=f"Invalid rateId format: {rate_id_param}. Must be a positive integer."
-            )
-
-        logger.info(f"Fetching rate details for rate_id: {rate_id}")
-
-        # --- 2. Database Query (Direct SQLAlchemy Execution) ---
-        base_sql = text(f"""
-        SELECT
-            r.rate_id,
-            r.per_km_rate,
-            r.vehicle_type_primary,
-            r.vehicle_type_alternate,
-            r.mg_amount,
-            r.min_guarantee_km,
-            r.trip_rate,
-            r.effective_from,
-            r.effective_to,
-            r.waiting_charge_per_hour,
-            r.payload_capacity_min,
-            r.payload_capacity_max,
-            cm.contract_id,
-            cm.freight_method
-        FROM
-            {HYPERDRIVE_SCHEMA}.rate_mast r
-        LEFT JOIN {HYPERDRIVE_SCHEMA}.contract_mast cm ON r.contract_id=cm.contract_id
-        WHERE
-            r.rate_id = :rate_id
-        """)
-
-        params = {'rate_id': rate_id}
-        rate_data = None
-
-        with postgres_c.connect() as connection:
-            # Fetch a single row directly (lighter than Pandas)
-            rate_details_df = pd.read_sql(base_sql, con=connection, params=params)
-
-        # --- 3. Post-Processing & Response ---
-        if rate_details_df.empty:
-            logger.warning(f"No rate found for rate_id: {rate_id}")
-            return error_response(
-                error="Failed", status_code=404, details=f"Rate not found with ID: {rate_id}"
-            )
-
-        # Clean up date formatting
-        for col in ['effective_from', 'effective_to']:
-            if col in rate_details_df.columns:
-                rate_details_df[col] = (
-                    pd.to_datetime(rate_details_df[col], errors='coerce')
-                    .dt.strftime('%Y-%m-%d')
-                    .fillna('')
-                )
-
-        response_data = rate_details_df.to_dict("records")[0]
-        logger.info(f"Successfully retrieved details for rate_id: {rate_id}")
-
-        camel_case_result = {snack_to_camel_case(k): v for k, v in response_data.items()}
-
-        res =  {
-            "statusCode": 200,
-            "msg": "Success",
-            "result": camel_case_result
-        }
-        return to_proxy_response(res)
-
-    except Exception as e:
-        # Use exc_info=True for logging the stack trace
-        logger.error(f"Error retrieving rate details for rate_id {rate_id}: {str(e)}", exc_info=True)
-        return error_response(
-            error="Failed",
-            status_code=500,
-            details=f"An unexpected error occurred: {str(e)}"
-        )
-
-
-@require_scope_or_location([TRIP_WRITE], "get_trip_vehicle_details")
-def get_trip_vehicle_details(event, token_data=None, _is_global=False, _allowed_locations=None):
-    """
-    Retrieves the details of a single vehicle assigned to a trip in a specific, formatted response.
-    """
-    try:
-        query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
-        trip_id = int(query_params.get('tripId'))
-
-        base_sql = text(f"""
-        SELECT
-            fm.vehicle_num AS license_plate,
-            fm.vehicle_type,
-            fm.payload_wt,
-            fm.payload_vol,
-            fm.length_ft,
-            fm.width_ft,
-            fm.height_ft,
-            fm.gps_provider AS gps_vendor,
-            fm.gps_device_number AS gps_device_id,
-            fm.manufac_year AS manufacturing_year,
-            fm.rc_s3_file_path
-        FROM
-            {HYPERDRIVE_SCHEMA}.fleet_mast fm
-        LEFT JOIN {HYPERDRIVE_SCHEMA}.trip t ON fm.fleet_id = t.vehicle_id
-        WHERE
-            fm.is_active = True
-            AND t.trip_id = :trip_id
-            AND t.is_active IS TRUE
-            --AND t.created_at > CURRENT_DATE - 2 
-        """) 
-
-        params = {'trip_id': trip_id}
-        logger.info(f"Executing get_trip_vehicle_details query for trip_id: {trip_id}")
-
-        with postgres_c.begin() as connection:
-            vehicle_details_df = pd.read_sql(base_sql, con=connection, params=params)
-
-        if vehicle_details_df.empty:
-            logger.warning(f"No vehicle found for trip_id: {trip_id}")
-            return error_response(error="Failed", status_code=404, details=f"No vehicle found for trip_id: {trip_id}")
-
-        # Process the single record
-        raw_data = vehicle_details_df.to_dict("records")[0]
-
-        # --- Format the data to match the desired output ---
-        response_data = {
-            'licensePlate': raw_data['license_plate'],
-            'vehicleType': raw_data['vehicle_type'],
-            'payload': f"{raw_data['payload_wt']} metric ton",
-            'dimensions': f"{raw_data['length_ft']}ft x {raw_data['width_ft']}ft x {raw_data['height_ft']}ft",
-            'volume': f"{raw_data['payload_vol']} CFT",
-            'gpsVendor': raw_data['gps_vendor'],
-            'gpsDeviceId': raw_data['gps_device_id'],
-            'manufacturingYear': str(raw_data['manufacturing_year']),
-            'hasRC': bool(raw_data['rc_s3_file_path']),
-            'rcFilePath': raw_data['rc_s3_file_path']
-        }
-
-        logger.info(f"Successfully retrieved details for trip_id: {trip_id}")
-
-        res =  {
-            "statusCode": 200,
-            "msg": "Success",
-            "result": response_data
-            }
-        return to_proxy_response(res)
-
-    except Exception as e:
-        logger.error(f"Error retrieving vehicle details for trip_id {trip_id}: {str(e)}")
-        return error_response(error="Failed", status_code=500, details=f"An unexpected error occurred: {str(e)}")
-
 @require_scope_or_location([TRIP_WRITE], "trip_progress_details")
 def trip_progress_details(event, token_data=None, _is_global=False, _allowed_locations=None):
     """
@@ -977,9 +770,28 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
     """
     try:
         query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
-        trip_id = int(query_params.get('tripId'))
+        trip_id = int(query_params.get('tripId', 0))
+        driver_ph_no = query_params.get('driverPhNo', "").strip()
 
-        print("inside tripProgressDetails funciton.........")
+        print("inside tripProgressDetails function.........")
+
+        breakdown_check_ql = text(f"""
+        SELECT t.trip_source, 
+               t.trip_brkdwn_id
+        FROM {HYPERDRIVE_SCHEMA}.trip t
+        WHERE t.trip_id = :trip_id
+            OR t.driver_ph_no = :driver_ph_no
+        ORDER BY t.trip_id DESC
+        LIMIT 1""")
+
+        with postgres_c.connect() as connection:
+            breakdown_check_df = pd.read_sql(breakdown_check_ql, con=connection, params={"trip_id": trip_id, "driver_ph_no": driver_ph_no})
+
+        # Check if breakdown exists
+        if breakdown_check_df['trip_source'].values[0] == 'HD_Breakdown':
+            docs_trip_id = breakdown_check_df['trip_brkdwn_id'].values[0]
+        else:
+            docs_trip_id = trip_id
 
         # Dynamic SQL query using trip_id
         # Remove COALESCE before going to Prod
@@ -1008,6 +820,8 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
             t.trip_start_time::varchar,
             t.trip_end_time::varchar,
             t.vehicle_id,
+            t.driver_ph_no,
+            t.manual_rev_km,
             supp.supplier as vendor_id,
             supp.sup_name as vendor_name,
             cm.contract_id as contract_id,
@@ -1017,6 +831,43 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
             sl.loc_name AS source_loc_name,
             sl.latitude AS source_lat,
             sl.longitude AS source_long,
+            sl.dc_city,
+            COALESCE(
+                    (   SELECT (sl.latitude = ssml.latitude
+                                AND sl.longitude = ssml.longitude)
+                        FROM {HYPERDRIVE_SCHEMA}.trip_track tt
+                        LEFT JOIN master.loc ssml ON tt.loc = ssml.loc
+                        WHERE tt.trip_id = t.trip_id 
+                        AND tt.loc_type IN ('stop', 'breakdown')
+                        ORDER BY tt.sequence_order ASC
+                        LIMIT 1
+                    ), 
+                    FALSE
+                ) AS is_co_loc,
+            (
+                        SELECT COALESCE(json_agg(DISTINCT loc_code), '[]'::json)
+                        FROM (
+                            -- 1. Get the Source Location Code (only if a match exists)
+                            SELECT sl.loc AS loc_code
+                            FROM {HYPERDRIVE_SCHEMA}.trip_track tt
+                            LEFT JOIN master.loc ssml ON tt.loc = ssml.loc
+                            WHERE tt.trip_id = t.trip_id
+                            AND tt.loc_type IN ('stop', 'breakdown')
+                            AND ssml.latitude = sl.latitude
+                            AND ssml.longitude = sl.longitude
+                            
+                            UNION
+                            
+                            -- 2. Get the Matching Stop Location Codes
+                            SELECT tt.loc AS loc_code
+                            FROM {HYPERDRIVE_SCHEMA}.trip_track tt
+                            LEFT JOIN master.loc ssml ON tt.loc = ssml.loc
+                            WHERE tt.trip_id = t.trip_id
+                            AND tt.loc_type IN ('stop', 'breakdown')
+                            AND ssml.latitude = sl.latitude
+                            AND ssml.longitude = sl.longitude
+                        ) flat_matches
+                    ) AS colocs,
             ru.sink_dest AS sink_loc_code,
             dl.loc_name AS sink_loc_name,
             dl.latitude AS sink_lat,
@@ -1026,6 +877,12 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
             t.actual_km,
             t.actual_cost,
             t.tot_trip_cost,
+            t.manual_rev_cost,
+            t.manual_rev_km,
+            t.toll_cost,
+            t.other_charges,
+            t.manual_rev_km_approval,
+            coalesce(t.manual_rev_cost,0) + coalesce(t.toll_cost,0) + coalesce(t.other_charges,0) as total_revised_cost,
             t.padlock_id,
             CASE WHEN t.trip_brkdwn_id is not null THEN TRUE ELSE FALSE END AS is_breakdown_child_trip,
             t.trip_brkdwn_id,
@@ -1046,7 +903,7 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
                     'isActive', tt_sub.is_active,
                     'lockOpen',tt_sub.pl_open,
                     'trackId',tt_sub.track_id,
-                    'isBreakdownStop', (tt_sub.status ILIKE 'breakdown' AND tt_sub.loc IS NULL),
+                    'isBreakdownStop', (tt_sub.loc_type = 'breakdown' AND tt_sub.loc IS NULL),
                     'lat',  coalesce(loc_detail.latitude, tt_sub.latitude::varchar),
                     'long', coalesce(loc_detail.longitude, tt_sub.longitude::varchar),
                     'lockedPadlockS3DownloadUrl', ti.image
@@ -1066,13 +923,14 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
                     jsonb_build_object(
                         'ewayBills', COALESCE(eway_bills, '[]'::jsonb),
                         'taxInvoices', COALESCE(tax_invoices, '[]'::jsonb),
-                        'delChallans', COALESCE(del_challans, '[]'::jsonb)
+                        'delChallans', COALESCE(del_challans, '[]'::jsonb),
+                        'ewayBillsPartB', COALESCE(part_b, '[]'::jsonb)
                     )
                 )::TEXT
                 FROM (
                     SELECT DISTINCT sh.from_loc as stop_code
                     FROM {TRAN_SCHEMA}.shipment sh
-                    WHERE sh.trip_id = t.trip_id::VARCHAR
+                    WHERE sh.trip_id = {docs_trip_id}::VARCHAR
                 ) stop_codes
                 LEFT JOIN LATERAL (
                     SELECT jsonb_agg(DISTINCT jsonb_build_object(
@@ -1083,7 +941,7 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
                         'docuverseId', td.docuverse_id,
                         'url', td.docuverse_url,
                         'status', CASE
-                                    WHEN td.pdf_status = 'PENDING' THEN 'Pending'
+                                    WHEN td.pdf_status in ('PENDING', 'POSTED') THEN 'Pending'
                                     WHEN td.pdf_status = 'FAILED' THEN 'Failed'
                                     WHEN td.pdf_status = 'SUCCESS' THEN 'Success'
                                     ELSE 'CHECK'
@@ -1091,7 +949,7 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
                     )) as eway_bills
                     FROM {TRAN_SCHEMA}.shipment sh
                     LEFT JOIN {SSP_SCHEMA}.transfer_doc td ON sh.bol_no = td.request_id
-                    WHERE sh.trip_id = t.trip_id::VARCHAR 
+                    WHERE sh.trip_id = {docs_trip_id}::VARCHAR
                         AND sh.from_loc = stop_codes.stop_code
                         AND td.doc_type = 'EWB'
                 ) ewb ON TRUE
@@ -1104,7 +962,7 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
                         'docuverseId', td.docuverse_id,
                         'url', td.docuverse_url,
                         'status', CASE
-                                    WHEN td.pdf_status = 'PENDING' THEN 'Pending'
+                                    WHEN td.pdf_status in ('PENDING', 'POSTED') THEN 'Pending'
                                     WHEN td.pdf_status = 'FAILED' THEN 'Failed'
                                     WHEN td.pdf_status = 'SUCCESS' THEN 'Success'
                                     ELSE 'CHECK'
@@ -1112,7 +970,7 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
                     )) as tax_invoices
                     FROM {TRAN_SCHEMA}.shipment sh
                     LEFT JOIN {SSP_SCHEMA}.transfer_doc td ON sh.bol_no = td.request_id
-                    WHERE sh.trip_id = t.trip_id::VARCHAR 
+                    WHERE sh.trip_id = {docs_trip_id}::VARCHAR
                         AND sh.from_loc = stop_codes.stop_code
                         AND td.doc_type = 'INV'
                 ) inv ON TRUE
@@ -1125,7 +983,7 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
                         'docuverseId', td.docuverse_id,
                         'url', td.docuverse_url,
                         'status', CASE
-                                    WHEN td.pdf_status = 'PENDING' THEN 'Pending'
+                                    WHEN td.pdf_status in ('PENDING', 'POSTED') THEN 'Pending'
                                     WHEN td.pdf_status = 'FAILED' THEN 'Failed'
                                     WHEN td.pdf_status = 'SUCCESS' THEN 'Success'
                                     ELSE 'CHECK'
@@ -1133,10 +991,31 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
                     )) as del_challans
                     FROM {TRAN_SCHEMA}.shipment sh
                     LEFT JOIN {SSP_SCHEMA}.transfer_doc td ON sh.bol_no = td.request_id
-                    WHERE sh.trip_id = t.trip_id::VARCHAR 
+                    WHERE sh.trip_id = {docs_trip_id}::VARCHAR
                         AND sh.from_loc = stop_codes.stop_code
                         AND td.doc_type = 'DCN'
                 ) dcn ON TRUE
+                LEFT JOIN LATERAL (
+                    SELECT jsonb_agg(DISTINCT jsonb_build_object(
+                        'bolNo', sh.bol_no,
+                        'fromLoc', sh.from_loc,
+                        'stopCode', sh.to_loc,
+                        'docType', td.doc_type,
+                        'docuverseId', td.docuverse_id,
+                        'url', td.docuverse_url,
+                        'status', CASE
+                                    WHEN td.pdf_status in ('PENDING', 'POSTED') THEN 'Pending'
+                                    WHEN td.pdf_status = 'FAILED' THEN 'Failed'
+                                    WHEN td.pdf_status = 'SUCCESS' THEN 'Success'
+                                    ELSE 'CHECK'
+                                 END
+                    )) as part_b
+                    FROM {TRAN_SCHEMA}.shipment sh
+                    LEFT JOIN {SSP_SCHEMA}.transfer_doc td ON sh.bol_no = td.request_id
+                    WHERE sh.trip_id = {docs_trip_id}::VARCHAR
+                        AND sh.from_loc = stop_codes.stop_code
+                        AND td.doc_type = 'EWB PartB'
+                ) partb ON TRUE
             ) AS documents
         FROM
             {HYPERDRIVE_SCHEMA}.trip t
@@ -1163,19 +1042,25 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
             WHERE t2.trip_brkdwn_id = t.trip_id
         ) brk ON TRUE            
         WHERE
-            t.trip_id = :trip_id;
+            t.trip_id = :trip_id
+        OR  t.driver_ph_no = :driver_ph_no
+        ORDER BY t.trip_id DESC
+        LIMIT 1;
         """)
         print("🐍 File: hyperdrive_trips/get_trips.py | Line: 1574 | trip_progress_details ~ trip_progress_sql",trip_progress_sql)
 
-        params = {'trip_id': trip_id}
-        logger.info(f"Executing trip_progress_sql query for trip_id: {trip_id}")
+        params = {'trip_id': trip_id, 'driver_ph_no': driver_ph_no}
+        logger.info(f"Executing trip_progress_sql query for trip_id: {trip_id} or driver_ph_no: {driver_ph_no}")
 
         with postgres_c.begin() as connection:
             trip_progress_df = pd.read_sql(trip_progress_sql, con=connection, params=params)
 
         if trip_progress_df.empty:
             logger.warning(f"No trip found for trip_id: {trip_id}")
-            return error_response(error="Failed", status_code=404, details=f"Trip with ID {trip_id} not found")
+            if trip_id != 0:
+                return error_response(error="Failed", status_code=404, details=f"Trip with ID {trip_id} not found")
+            else:
+                return error_response(error="Failed", status_code=404, details=f"Trip with driver phone no. {driver_ph_no} not found")
 
         logger.info(f"Successfully retrieved details for trip_id: {trip_id}")
 
@@ -1297,7 +1182,9 @@ def end_trip(payload, token_data=None, _allowed_locations=None):
                 manual_rev_km::float as manual_rev_km, 
                 manual_rev_km_reason, 
                 manual_rev_cost::float as manual_rev_cost,
-                manual_rev_km_approval 
+                manual_rev_km_approval,
+                toll_cost,
+                other_charges
             FROM {HYPERDRIVE_SCHEMA}.trip 
             WHERE trip_id = :trip_id 
             """)
@@ -1329,9 +1216,11 @@ def end_trip(payload, token_data=None, _allowed_locations=None):
                     
                     approval_svc = ApprovalService(connection, user_id)
                     approval_payload = {
-                        "final_km": m_km, 
+                        "manual_rev_km": m_km, 
                         "manual_rev_km_reason": trip_res.get('manual_rev_km_reason'), 
-                        "final_cost": m_cost, 
+                        "manual_rev_cost": m_cost, 
+                        "toll_cost": trip_res.get('toll_cost'),
+                        "other_charges": trip_res.get('other_charges'),
                         "image": image_array
                     }
                     

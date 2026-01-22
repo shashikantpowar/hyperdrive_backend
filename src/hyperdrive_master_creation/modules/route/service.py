@@ -84,9 +84,11 @@ class RouteService:
                 continue
             
             overlap = not (eff_to < r["eff_from"] or eff_from > r["eff_to"])
-            
-            if overlap and set(new_seq) == set(existing_seq) and len(new_seq) == len(existing_seq):
-                print(f"⚠️ Overlapping route set found: {r['route_id']} with stops {existing_seq}")
+
+            # if overlap and set(new_seq) == set(existing_seq) and len(new_seq) == len(existing_seq):
+            #     print(f"⚠️ Overlapping route set found: {r['route_id']} with stops {existing_seq}")            
+            if overlap and new_seq == existing_seq:
+                print(f"⚠️ Overlapping route found: {r['route_id']} with stops {existing_seq}")
                 raise RouteAlreadyExist
             # if new_stores.issubset(existing_stores) or new_stores == existing_stores:
             #     raise RouteAlreadyExist

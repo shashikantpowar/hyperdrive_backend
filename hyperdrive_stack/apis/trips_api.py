@@ -64,16 +64,6 @@ class TripsApi(Construct):
             method_responses=method_response
         )
 
-        vehicle_list_resource = trips_resource.add_resource("vehicleList")
-        vehicle_list_resource.add_method(
-            "GET",
-            trips_lambda_integration,
-            request_parameters={
-                "method.request.querystring.contractId": True
-            },
-            method_responses=method_response
-        )
-
         trip_route_resource = trips_resource.add_resource("tripRoute")
         trip_route_resource.add_method(
             "GET",
@@ -127,35 +117,14 @@ class TripsApi(Construct):
             method_responses=method_response
         )
 
-        rate_details_resource = trips_resource.add_resource("rateDetails")
-        rate_details_resource.add_method(
-            "GET",
-            trips_lambda_integration,
-            request_validator=request_validator,
-            request_parameters={
-                "method.request.querystring.rateId": True
-            },
-            method_responses=method_response
-        )
-
-        get_trip_vehicle_details = trips_resource.add_resource("getTripVehicleDetails")
-        get_trip_vehicle_details.add_method(
-            "GET",
-            trips_lambda_integration,
-            request_validator=request_validator,
-            request_parameters={
-                "method.request.querystring.tripId": True
-            },
-            method_responses=method_response
-        )
-
         trip_progress_details = trips_resource.add_resource("tripProgressDetails")
         trip_progress_details.add_method(
             "GET",
             trips_lambda_integration,
             request_validator=request_validator,
             request_parameters={
-                "method.request.querystring.tripId": True
+                "method.request.querystring.tripId": False,
+                "method.request.querystring.driverPhNo": False
             },
             method_responses=method_response
         )

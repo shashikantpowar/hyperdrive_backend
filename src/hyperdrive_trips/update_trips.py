@@ -216,6 +216,7 @@ def update_trip_status(event, token_data, _is_global=False, _allowed_locations=N
 
         trip_id = payload.get('tripId')
         status = payload.get('status')
+        is_coloc = payload.get('isCoLoc', False)
         
         # Extract user_id for audit trail
         user_id = token_data.get('employee_id') if token_data else 'system'
@@ -255,6 +256,20 @@ def update_trip_status(event, token_data, _is_global=False, _allowed_locations=N
                     details="Cannot change status to 'InTransit': No vehicle assigned to this trip."
                 )
 
+            # check if it is really coloc trip dispatch
+            coloc_sql = text(f"""
+                SELECT DISTINCT l.invoicing_loc
+                FROM {HYPERDRIVE_SCHEMA}.trip_track tt
+                LEFT JOIN master.loc l ON tt.loc = l.loc
+                WHERE tt.trip_id = :trip_id
+                AND tt.sequence_order IN (1, 2)
+            """)
+
+            colo_num = connection.execute(coloc_sql, {'trip_id': trip_id}).fetchall()
+
+            if len(colo_num) != 1:
+                is_coloc = False
+                
             # 3. Perform the Update
             update_sql = text(f"""
                 UPDATE {HYPERDRIVE_SCHEMA}.trip
@@ -276,24 +291,46 @@ def update_trip_status(event, token_data, _is_global=False, _allowed_locations=N
 
             if status == 'InTransit':
                 # 4. Perform the Update for trip_track
-                update_tt_sql = text(f"""
+                if is_coloc:
+                    update_tt_sql = text(f"""
                     UPDATE {HYPERDRIVE_SCHEMA}.trip_track
                     SET
                         loc_arr_act = timezone('Asia/Kolkata', NOW()),
                         loc_dep_act = timezone('Asia/Kolkata', NOW()),
                         status = 'Completed',
+                        pl_open = CASE WHEN sequence_order = 2 THEN TRUE ELSE pl_open END,
                         updated_by = :user_id,
                         updated_at = timezone('Asia/Kolkata', NOW())
                     WHERE trip_id = :trip_id
-                    AND loc_type = 'source'
-                """)
+                    AND (loc_type = 'source' OR sequence_order = 2)
+                    """)
+                    
+                    params = {
+                        'trip_id': trip_id,
+                        'user_id': user_id
+                    }
 
-                params = {
-                    'trip_id': trip_id,
-                    'user_id': user_id
-                }
+                    connection.execute(update_tt_sql, params)
+                    
+                else:
+                    update_tt_sql = text(f"""
+                        UPDATE {HYPERDRIVE_SCHEMA}.trip_track
+                        SET
+                            loc_arr_act = timezone('Asia/Kolkata', NOW()),
+                            loc_dep_act = timezone('Asia/Kolkata', NOW()),
+                            status = 'Completed',
+                            updated_by = :user_id,
+                            updated_at = timezone('Asia/Kolkata', NOW())
+                        WHERE trip_id = :trip_id
+                        AND loc_type = 'source'
+                    """)
 
-                connection.execute(update_tt_sql, params)
+                    params = {
+                        'trip_id': trip_id,
+                        'user_id': user_id
+                    }
+
+                    connection.execute(update_tt_sql, params)
 
                 # 5. Calculate and Update Cost
                 cost_calc_sql = text(f"""
@@ -337,7 +374,8 @@ def update_trip_status(event, token_data, _is_global=False, _allowed_locations=N
             "result": {
                 "tripId": trip_id,
                 "tripStatus": status,
-                "updatedBy": user_id
+                "updatedBy": user_id,
+                "isColoc": is_coloc
             }
         }
         return to_proxy_response(res)
@@ -513,6 +551,7 @@ def propose_updated_distance(event, token_data=None, _is_global=False, _allowed_
         trip_id = payload.get('tripId')
         updated_km = payload.get('updatedKm')
         reason = payload.get('reason')
+        toll_cost = payload.get('tollCost')
 
         # Extract user ID from token data
         user_id = token_data.get('employee_id') if token_data else 'unknown'
@@ -526,10 +565,10 @@ def propose_updated_distance(event, token_data=None, _is_global=False, _allowed_
                         status_code=403,
                         details="Forbidden: You do not have permission to modify this trip."
                     )
-            # 2. Perform SELECT to get the current trip details
+
             trip_km_sql = text(f"""
             SELECT
-                COALESCE(t.actual_km,0) AS actual_km
+                COALESCE(t.actual_km,0) AS actual_km, t.route_id
             FROM
                 {HYPERDRIVE_SCHEMA}.trip t
             WHERE
@@ -543,15 +582,17 @@ def propose_updated_distance(event, token_data=None, _is_global=False, _allowed_
             
             actual_km = trip_km_df.iloc[0]['actual_km']
 
-            # 3. Determine the approval status based on the business logic
+            # Use provided toll_cost or fallback to existing trip toll_cost or route toll_cost
+            toll_cost_val = toll_cost if toll_cost is not None else 0
+            other_charges_val = payload.get('otherCharges') if payload.get('otherCharges') is not None else 0
 
             proposed_cost_cal_sql = text(f"""
             SELECT
                 CASE
-                    WHEN cm.freight_method = 'FR' THEN rtm.trip_rate + rm.toll_cost
-                    WHEN cm.freight_method = 'PKM' THEN (:updated_km * rtm.per_km_rate) + rm.toll_cost
-                    ELSE ((rtm.mg_amount / rtm.min_guarantee_km) * :updated_km) + rm.toll_cost
-                END::FLOAT AS proposed_total_cost
+                    WHEN cm.freight_method = 'FR' THEN rtm.trip_rate
+                    WHEN cm.freight_method = 'PKM' THEN (:updated_km * rtm.per_km_rate)
+                    ELSE ((rtm.mg_amount / rtm.min_guarantee_km) * :updated_km)
+                END::FLOAT AS proposed_freight_cost
             FROM
                 {HYPERDRIVE_SCHEMA}.trip tp
                 LEFT JOIN {HYPERDRIVE_SCHEMA}.route_mast rm ON rm.route_id = tp.route_id
@@ -562,9 +603,14 @@ def propose_updated_distance(event, token_data=None, _is_global=False, _allowed_
             """)
 
             # 3. FETCH the proposed cost
-            cost_result = pd.read_sql(proposed_cost_cal_sql, con=connection, params={'trip_id': trip_id, "updated_km": updated_km})
+            cost_result = pd.read_sql(proposed_cost_cal_sql, con=connection, params={
+                'trip_id': trip_id, 
+                "updated_km": updated_km,
+                "toll_cost": toll_cost_val,
+                "other_charges": other_charges_val
+            })
             print("🐍 File: hyperdrive_trips/get_trips.py | Line: 1681 | propose_updated_distance ~ cost_result",cost_result)
-            proposed_total_cost = float(cost_result.iloc[0]['proposed_total_cost'])
+            proposed_freight_cost = float(cost_result.iloc[0]['proposed_freight_cost'])
 
             if abs(updated_km - actual_km) < 100:
                 approval_status = 'Approved'
@@ -609,7 +655,9 @@ def propose_updated_distance(event, token_data=None, _is_global=False, _allowed_
                 manual_rev_km_approval = :approval_status,
                 manual_rev_cost = :cost,
                 updated_by = :user_id,
-                tot_trip_cost = CASE WHEN :approval_status = 'Approved' THEN :cost ELSE tot_trip_cost END
+                tot_trip_cost = CASE WHEN :approval_status = 'Approved' THEN (:cost + :toll_cost + :other_charges) ELSE tot_trip_cost END,
+                toll_cost = :toll_cost,
+                other_charges = :other_charges
             WHERE trip_id = :trip_id
             """)
 
@@ -617,9 +665,11 @@ def propose_updated_distance(event, token_data=None, _is_global=False, _allowed_
                 'trip_id': trip_id,
                 'updated_km': updated_km,
                 'reason': reason,
-                'approval_status': approval_status, # Use the correct ENUM value
+                'approval_status': approval_status,
                 'user_id': user_id,
-                'cost': proposed_total_cost
+                'cost': proposed_freight_cost,
+                'toll_cost': toll_cost_val,
+                'other_charges': other_charges_val
             }
             print("5555")
             
@@ -890,6 +940,45 @@ def mark_non_ops_route(event, token_data=None, _is_global=False, _allowed_locati
                     details=f"Non-ops cannot be marked for trip {trip_id}. Trip must be in 'Created', 'Assigned' state, currently '{trip_status}'."
                 )
 
+            if is_active is False:
+                trip_date_sql = text(f"SELECT trip_date::date FROM {HYPERDRIVE_SCHEMA}.trip WHERE trip_id = :tid")
+                trip_date = connection.execute(trip_date_sql, {"tid": trip_id}).scalar()
+
+                track_sql = text(f"""
+                    SELECT loc FROM {HYPERDRIVE_SCHEMA}.trip_track 
+                    WHERE trip_id = :tid 
+                    AND is_active = TRUE 
+                    AND NOT (loc = :stop_code AND sequence_order = :sequence_order)
+                    ORDER BY sequence_order
+                """)
+                new_seq = [str(row[0]) for row in connection.execute(track_sql, {
+                    "tid": trip_id, 
+                    "stop_code": stop_code, 
+                    "sequence_order": sequence_order
+                }).fetchall()]
+
+                others_sql = text(f"""
+                    SELECT t.trip_id, ARRAY_AGG(tt.loc ORDER BY tt.sequence_order) as loc_seq
+                    FROM {HYPERDRIVE_SCHEMA}.trip t
+                    JOIN {HYPERDRIVE_SCHEMA}.trip_track tt ON t.trip_id = tt.trip_id
+                    WHERE t.trip_date::date = :tdate
+                    AND t.trip_id != :tid
+                    AND t.is_active = TRUE
+                    AND t.trip_status IN ('Created', 'Assigned')
+                    AND tt.is_active = TRUE
+                    GROUP BY t.trip_id
+                """)
+                others = connection.execute(others_sql, {"tdate": trip_date, "tid": trip_id}).fetchall()
+                
+                for other_trip_id, other_seq in others:
+                    other_seq_str = [str(loc) for loc in other_seq]
+                    if other_seq_str == new_seq:
+                         return error_response(
+                             error="Failed",
+                             status_code=400,
+                             details="trips already exists with same route"
+                         )
+
             # 5. Update trip track with non-ops information
             update_track_sql = text("""
                 UPDATE {schema}.trip_track
@@ -995,6 +1084,7 @@ def assign_vehicle(event, token_data=None, _is_global=False, _allowed_locations=
         vehicle_id = payload.get('vehicleId')
         contract_id = payload.get('contractId')
         vendor_id = payload.get('vendorId')
+        driver_ph_no = payload.get('driverPhNo')
 
         # Validate required fields
         if trip_id is None:
@@ -1151,6 +1241,7 @@ def assign_vehicle(event, token_data=None, _is_global=False, _allowed_locations=
                     trip_status = 'Assigned',
                     rate_id = :rate_id,
                     contract_id = :contract_id,
+                    driver_ph_no = :driver_ph_no,
                     updated_by = :user_id,
                     updated_at = timezone('Asia/Kolkata', NOW())
                 WHERE trip_id = :trip_id
@@ -1163,6 +1254,7 @@ def assign_vehicle(event, token_data=None, _is_global=False, _allowed_locations=
                 'rate_id': rate_id,
                 'vendor_id': vendor_id,
                 'contract_id': contract_id,
+                'driver_ph_no': driver_ph_no,
                 'user_id': user_id
             }
             
@@ -1186,6 +1278,7 @@ def assign_vehicle(event, token_data=None, _is_global=False, _allowed_locations=
                 "tripId": trip_id,
                 "vehicleId": vehicle_id,
                 "rateId": rate_id,
+                "driverPhNo": driver_ph_no,
                 "tripStatus": "Assigned",
                 "updatedBy": user_id
             }

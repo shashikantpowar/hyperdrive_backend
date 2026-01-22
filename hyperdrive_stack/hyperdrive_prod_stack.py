@@ -11,7 +11,7 @@ from aws_cdk import (
 )
 
 from .apis import MasterCreationApi, TripsApi, LocationsApi, S3MappingApi, ApprovalApi, GeneralApplicationApi, TripsApiExtended, AdhocTripsApi
-from .models import master_creation_api_models, trips_api_models, locations_api_models, s3_mapping_models, ad_hoc_trips_api_models
+from .models import master_creation_api_models, trips_api_models, locations_api_models, s3_mapping_models
 from constructs import Construct
 
 class HyperdriveProdStack(Stack):
@@ -97,7 +97,7 @@ class HyperdriveProdStack(Stack):
             architecture=_lambda.Architecture.ARM_64,
             handler="lambda_function.main",
             description="Hyperdrive Trips Lambda",
-            memory_size=512,
+            memory_size=1024,
             timeout=cdk.Duration.seconds(500),
             vpc=vpc,
             layers=[hyperdrive_layer],

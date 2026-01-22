@@ -15,7 +15,7 @@ from utils.constants import (
 )
 from modules.auth.authentication import require_scope_or_location
 from modules.contract.handler import query_suppliers
-from utils.helper import get_dc_cities_for_locations
+from utils.helper import get_dc_cities_for_locations, log_third_party_request, log_third_party_response
 import time
 
 @require_scope_or_location([VEHICLE_WRITE], module="Vehicle Management")
@@ -158,6 +158,8 @@ def list_fleet(**kwargs):
     - isActive
     - sortBy
     - sortOrder
+    - tripId
+    - isBreakdown
     """
     params = kwargs.get("params") or {}
     limit = int(params.get("pageSize", 10))
@@ -228,6 +230,7 @@ def refresh_vehicle_status(**kwargs):
     }
     """
     payload = kwargs.get("payload", {})
+    user_id = kwargs.get("token_data", {}).get("employee_id")
     vehicle_number = payload.get("vehicle_num")
 
     if not vehicle_number:
@@ -248,7 +251,7 @@ def refresh_vehicle_status(**kwargs):
 
         if not existing:
             print("⚙️ No existing record found. Fetching from Surepass...")
-            vehicle_data = surepass_verification(vehicle_number)
+            vehicle_data = surepass_verification(vehicle_number, user_id=user_id)
         else:
             updated_at = existing["updated_at"]
             age_days = (datetime.now(timezone(timedelta(hours=5, minutes=30))) - updated_at).days
@@ -256,7 +259,7 @@ def refresh_vehicle_status(**kwargs):
 
             if age_days > 1:
                 print("🔄 Refreshing Surepass data...")
-                vehicle_data = surepass_verification(vehicle_number)
+                vehicle_data = surepass_verification(vehicle_number, user_id=user_id)
             else:
                 print("✅ Using existing vehicle data (recent)")
                 vehicle_data = existing["vehicle_details"]
@@ -407,68 +410,142 @@ def normalize_idfy_to_surepass(task: dict) -> dict:
         "message_code": "success"
     }
 
-def idfy_poll_rc_result(request_id: str, timeout_sec=12):
+def idfy_poll_rc_result(request_id: str, user_id=None, timeout_sec=12):
     start = time.time()
+    
+    # Log Start of Polling
+    try:
+        with session_scope() as session:
+            log_id = log_third_party_request(session, "Idfy", "PollRC", user_id, {"request_id": request_id})
+    except Exception:
+        log_id = None
 
     while time.time() - start < timeout_sec:
-        resp = requests.get(
-            f"https://eve.idfy.com/v3/tasks?request_id={request_id}",
-            headers={
-                "api-key": secrets.IDFY_API_KEY,
-                "account-id": secrets.IDFY_ACCOUNT_ID
-            },
-            timeout=10
-        )
-        resp.raise_for_status()
-        data = resp.json()
-        print("🐍 File: fleet/handler.py | Line: 422 | idfy_poll_rc_result ~ data",data)
+        try:
+            resp = requests.get(
+                f"https://eve.idfy.com/v3/tasks?request_id={request_id}",
+                headers={
+                    "api-key": secrets.IDFY_API_KEY,
+                    "account-id": secrets.IDFY_ACCOUNT_ID
+                },
+                timeout=10
+            )
+            if log_id:
+                with session_scope() as session:
+                    log_third_party_response(session, log_id, {"status_code": resp.status_code, "text": resp.text})
+            
+            resp.raise_for_status()
+            data = resp.json()
+            print("🐍 File: fleet/handler.py | Line: 422 | idfy_poll_rc_result ~ data",data)
 
-        if data and data[0]["status"] == "completed":
-            return data[0]
+            if data and data[0]["status"] == "completed":
+                # Log success
+                if log_id:
+                    with session_scope() as session:
+                        log_third_party_response(session, log_id, data)
+                return data[0]
+        except Exception as e:
+            print(f"Poll check failed: {e}")
+            
         time.sleep(1)
     
+    if log_id:
+        with session_scope() as session:
+            log_third_party_response(session, log_id, {"error": "Timeout"})
+
     raise Exception("IDfy RC verification timed out")
 
 
-def idfy_submit_rc_task(rc_number: str) -> str:
+def idfy_submit_rc_task(rc_number: str, user_id=None) -> str:
     from uuid import uuid4
-    resp = requests.post(
-        secrets.IDIFY_API_ENDPOINT,
-        headers={
-            "api-key": secrets.IDFY_API_KEY,
-            "account-id": secrets.IDFY_ACCOUNT_ID,
-            "Content-Type": "application/json"
-        },
-        json={
-            "task_id": str(uuid4()),
-            "group_id": str(uuid4()),
-            "data": {"rc_number": rc_number}
-        },
-        timeout=10
-    )
-    resp.raise_for_status()
-    print("🐍 File: fleet/handler.py | Line: 448 | idfy_submit_rc_task ~ resp",resp)
-    return resp.json()["request_id"]
+    payload = {
+        "task_id": str(uuid4()),
+        "group_id": str(uuid4()),
+        "data": {"rc_number": rc_number}
+    }
+    
+    log_id = None
+    try:
+        with session_scope() as session:
+            log_id = log_third_party_request(session, "Idfy", "SubmitRC", user_id, payload)
+    except Exception:
+        pass
 
-def surepass_verification(rc_number: str) -> dict:
-    resp = requests.post(
-        secrets.SURE_PASS_API,
-        headers={
-            "Content-Type": "application/json",
-            "Authorization": secrets.SURE_PASS_API_KEY
-        },
-        json={"id_number": rc_number, "enrich": True},
-        timeout=15
-    )
-    resp.raise_for_status()
+    try:
+        resp = requests.post(
+            secrets.IDIFY_API_ENDPOINT,
+            headers={
+                "api-key": secrets.IDFY_API_KEY,
+                "account-id": secrets.IDFY_ACCOUNT_ID,
+                "Content-Type": "application/json"
+            },
+            json=payload,
+            timeout=10
+        )
+        resp_data = None
+        try:
+           resp_data = resp.json()
+        except:
+           resp_data = str(resp.text)
 
-    data = resp.json()
+        if log_id:
+            with session_scope() as session:
+                log_third_party_response(session, log_id, resp_data)
 
-    if not data.get("success"):
-        raise Exception("Invalid Surepass response")
+        resp.raise_for_status()
+        print("🐍 File: fleet/handler.py | Line: 448 | idfy_submit_rc_task ~ resp",resp)
+        return resp.json()["request_id"]
+    except Exception as e:
+        if log_id:
+             with session_scope() as session:
+                log_third_party_response(session, log_id, {"error": str(e)})
+        raise e
 
-    upsert_vehicle_details(rc_number, data)
-    return data
+def surepass_verification(rc_number: str, user_id=None) -> dict:
+    
+    log_id = None
+    payload = {"id_number": rc_number, "enrich": True}
+    try:
+        with session_scope() as session:
+            log_id = log_third_party_request(session, "Surepass", "RCVerification", user_id, payload)
+    except Exception:
+        pass
+
+    try:
+        resp = requests.post(
+            secrets.SURE_PASS_API,
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": secrets.SURE_PASS_API_KEY
+            },
+            json=payload,
+            timeout=15
+        )
+        
+        resp_data = None
+        try:
+           resp_data = resp.json()
+        except:
+           resp_data = str(resp.text)
+
+        if log_id:
+            with session_scope() as session:
+                log_third_party_response(session, log_id, resp_data)
+
+        resp.raise_for_status()
+        data = resp.json()
+
+        if not data.get("success"):
+            raise Exception("Invalid Surepass response")
+
+        upsert_vehicle_details(rc_number, data)
+        return data
+
+    except Exception as e:
+        if log_id:
+             with session_scope() as session:
+                log_third_party_response(session, log_id, {"error": str(e)})
+        raise e
 
 
 @require_scope_or_location([VEHICLE_WRITE],module="Vehicle Management")
@@ -492,6 +569,7 @@ def verify_vehicle_details(**kwargs):
     }
     """
     payload = kwargs.get("payload", {})
+    user_id = kwargs.get("token_data", {}).get("employee_id")
     s3_key = payload.get("key")
 
     if not s3_key:
@@ -506,7 +584,7 @@ def verify_vehicle_details(**kwargs):
 
         image_b64 = base64.b64encode(image_bytes).decode("utf-8")
         gemini_api_key = secrets.GOOGLE_API_KEY
-        rc_id_number = extract_rc_id_from_gemini(image_b64, gemini_api_key, input_type="base64")
+        rc_id_number = extract_rc_id_from_gemini(image_b64, gemini_api_key, input_type="base64", user_id=user_id)
 
         if not rc_id_number:
             return error_response(status_code=422, error="Failed to extract RC number from image.")
@@ -540,12 +618,12 @@ def verify_vehicle_details(**kwargs):
         if refresh:
             # surepass_verification(rc_number=rc_id_number)
             try:
-                vehicle_data = surepass_verification(rc_id_number)
+                vehicle_data = surepass_verification(rc_id_number, user_id=user_id)
             except Exception as e:
                 print(f"⚠️ Surepass failed → IDfy fallback: {e}")
             try:
-                request_id = idfy_submit_rc_task(rc_id_number)
-                idfy_task = idfy_poll_rc_result(request_id)
+                request_id = idfy_submit_rc_task(rc_id_number, user_id=user_id)
+                idfy_task = idfy_poll_rc_result(request_id, user_id=user_id)
                 vehicle_data = normalize_idfy_to_surepass(idfy_task)
                 upsert_vehicle_details(rc_id_number, vehicle_data)
             except Exception as e:
