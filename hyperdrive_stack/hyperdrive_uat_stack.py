@@ -47,7 +47,7 @@ class HyperdriveUatStack(Stack):
             architecture=_lambda.Architecture.ARM_64,
             handler="lambda_function.main",
             description="Hyperdrive Master Data UAT Lambda",
-            memory_size=256,
+            memory_size=1024,
             timeout=cdk.Duration.seconds(500),
             vpc=vpc,
             layers=[hyperdrive_layer,aws_lambda_powertools_layer],

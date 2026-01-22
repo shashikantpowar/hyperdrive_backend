@@ -97,7 +97,7 @@ class HyperdriveProdStack(Stack):
             architecture=_lambda.Architecture.ARM_64,
             handler="lambda_function.main",
             description="Hyperdrive Trips Lambda",
-            memory_size=512,
+            memory_size=1024,
             timeout=cdk.Duration.seconds(500),
             vpc=vpc,
             layers=[hyperdrive_layer],
