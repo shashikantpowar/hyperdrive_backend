@@ -11,7 +11,7 @@ from aws_cdk import (
 )
 
 from .apis import MasterCreationApi, TripsApi, LocationsApi, S3MappingApi, ApprovalApi, GeneralApplicationApi, TripsApiExtended, AdhocTripsApi
-from .models import master_creation_api_models, trips_api_models, locations_api_models, s3_mapping_models, ad_hoc_trips_api_models
+from .models import master_creation_api_models, trips_api_models, locations_api_models, s3_mapping_models
 from constructs import Construct
 
 class HyperdriveUatStack(Stack):
@@ -47,7 +47,7 @@ class HyperdriveUatStack(Stack):
             architecture=_lambda.Architecture.ARM_64,
             handler="lambda_function.main",
             description="Hyperdrive Master Data UAT Lambda",
-            memory_size=256,
+            memory_size=1024,
             timeout=cdk.Duration.seconds(500),
             vpc=vpc,
             layers=[hyperdrive_layer,aws_lambda_powertools_layer],
@@ -121,7 +121,7 @@ class HyperdriveUatStack(Stack):
                 "TRAN_SCHEMA": "tran_dev",
                 "WMS_SCHEMA": "wmsplus_dev",
                 "SSP_SCHEMA": "ssp_dev",
-                "SUPERTAX_URL": "https://internal.api.more.in/ssp/ssp_supertax_uat",
+                "SUPERTAX_URL": "https://dev.internal.api.more.in/ssp/ssp_supertax_uat",
                 "SUPERTAX_CALL_ENV": "fleet_uat"
             }
         )

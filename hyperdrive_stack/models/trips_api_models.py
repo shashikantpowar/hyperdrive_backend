@@ -53,7 +53,8 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
                 "tripId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
                 "vehicleId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
                 "vendorId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
-                "contractId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER)
+                "contractId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "driverPhNo": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING)
             }
         )
     )
@@ -68,7 +69,9 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
             properties={
                 "tripId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
                 "updatedKm": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER),
-                "reason": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING)
+                "reason": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "tollCost": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER),
+                "otherCharges": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER)
             }
         )
     )
@@ -232,7 +235,7 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
             properties={
                 "tripId": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER),
                 "newStatus": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
-                "source": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "source": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING), 
                 "fromLoc": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER)
             }
         )
@@ -244,11 +247,12 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
         content_type="application/json",
         schema=apigw.JsonSchema(
             type=apigw.JsonSchemaType.OBJECT,
-            required=["tripId","vehicleId","coveredKms"],
+            required=["tripId","coveredKms"],
             properties={
                 "tripId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
                 "vehicleId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
-                "coveredKms": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER)
+                "coveredKms": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER),
+                "newVehicleNumber": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING)
             }
         )
     )
@@ -262,7 +266,7 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
             required=["tripId", "documentType"],
             properties={
                 "tripId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
-                "fromLoc": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "fromLoc": apigw.JsonSchema(type=apigw.JsonSchemaType.ARRAY, items=apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER)),
                 "documentType": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, enum=["deliveryChallan", "ewayBill", "taxInvoice", "all"]),
                 "mode": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING)
             }

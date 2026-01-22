@@ -157,32 +157,46 @@ def wms_trip_validate(event):
         query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
 
         trip_id = query_params.get("tripId")
+        vehicle_num = query_params.get("vehicleNum")
+        
         if not trip_id:
             return error_response(error="Failed", details="tripId parameter is required", status_code=400)
+        
+        if not vehicle_num:
+            return error_response(error="Failed", details="vehicleNum parameter is required", status_code=400)
 
+        # Combined query for efficiency
         sql = text(f"""
-        SELECT COUNT(*) AS trip_count
-        FROM {HYPERDRIVE_SCHEMA}.trip
-        WHERE trip_id = :trip_id AND is_active IS TRUE
+        SELECT 
+            COUNT(*) OVER() AS trip_count,
+            f.vehicle_num as trip_vehicle_num
+        FROM {HYPERDRIVE_SCHEMA}.trip t
+        LEFT JOIN {HYPERDRIVE_SCHEMA}.fleet_mast f ON t.vehicle_id = f.fleet_id
+        WHERE t.trip_id = :trip_id AND t.is_active IS TRUE
         """)
 
         params = {'trip_id': trip_id}
 
-        logger.info(f"Validating WMS trip with trip_id: {trip_id}")
+        logger.info(f"Validating WMS trip with trip_id: {trip_id} and vehicle_num: {vehicle_num}")
 
         with postgres_c.begin() as connection:
             result = connection.execute(sql, params).fetchone()
 
-        trip_exists = result[0] > 0  # Changed from result['trip_count']
+        trip_exists = result is not None and result[0] > 0  # Use index 0 for trip_count
+        is_same_vehicle = False
+        
+        if trip_exists:
+            is_same_vehicle = result[1] == vehicle_num  # Use index 1 for trip_vehicle_num
 
-        logger.info(f"WMS trip validation result for trip_id {trip_id}: {trip_exists}")
+        logger.info(f"WMS trip validation result for trip_id {trip_id}: active={trip_exists}, same_vehicle={is_same_vehicle}")
 
         res = {
             "statusCode": 200,
             "msg": "Success",
             "result": {
                 "tripId": trip_id,
-                "isActive": trip_exists
+                "isActive": trip_exists,
+                "isSameVehicle": is_same_vehicle
             }
         }
         return to_proxy_response(res)

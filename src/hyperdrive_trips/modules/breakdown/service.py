@@ -45,7 +45,7 @@ class BreakdownProcess():
   
     def _get_contract(self, contract_id):
         q = text(f"""
-            SELECT contract_name, freight_method
+            SELECT contract_name, freight_method, vendor_id
             FROM {HYPERDRIVE_SCHEMA}.contract_mast 
             WHERE contract_id = :c and is_active = True and approval_status in ('approved','Approved')
         """)
@@ -149,10 +149,10 @@ class BreakdownProcess():
             INSERT INTO {HYPERDRIVE_SCHEMA}.trip
             (trip_reference,  trip_status, is_active, 
             trip_date, trip_start_time, 
-            is_adhoc, trip_source, updated_by, trip_brkdwn_id)
+            is_adhoc, trip_source, updated_by, trip_brkdwn_id, dispatched_by)
             VALUES
             (:trip_reference, 'Created', TRUE,
-            :trip_date, :trip_start_time, TRUE, 'HD_Breakdown', :updated_by, :trip_id)
+            :trip_date, :trip_start_time, TRUE, 'HD_Breakdown', :updated_by, :trip_id, :updated_by)
             RETURNING trip_id, trip_reference, created_at
         """)
         return self.session.execute(sql, payload).mappings().first()
@@ -173,7 +173,10 @@ class BreakdownProcess():
         """)
         return self.session.execute(sql, payload).mappings().first()
     
-    def _insert_trip_track(self, row, new_trip_id, new_seq):
+    def _bulk_insert_trip_tracks(self, payloads):
+        if not payloads:
+            return
+
         sql = text(f"""
             INSERT INTO {HYPERDRIVE_SCHEMA}.trip_track
             (trip_id, loc, latitude, longitude, loc_arr_act, loc_dep_act,
@@ -184,7 +187,9 @@ class BreakdownProcess():
             timezone('Asia/Kolkata', NOW()), timezone('Asia/Kolkata', NOW()), :updated_by, :status, :is_active,
             :sequence_order, :loc_type, :pl_open, :is_doc_gen_req, :nonops_reason)
         """)
+        self.session.execute(sql, payloads)
 
+    def _insert_trip_track(self, row, new_trip_id, new_seq):
         payload = {
             "trip_id": new_trip_id,
             "loc": row.get("loc"),
@@ -201,8 +206,7 @@ class BreakdownProcess():
             "is_doc_gen_req": row.get("is_doc_gen_req"),
             "nonops_reason": row.get("nonops_reason"),
         }
-
-        self.session.execute(sql, payload)
+        self._bulk_insert_trip_tracks([payload])
 
     def _insert_breakdown_row(self, payload):
         sql = text(f"""
@@ -308,6 +312,41 @@ class BreakdownProcess():
         except Exception as error:
             return lat, lng
 
+    def _get_or_create_fleet(self, vehicle_num, vendor_id):
+        if not vehicle_num:
+            raise Exception("Vehicle number is required for breakdown assignment")
+            
+        check_sql = text(f"""
+            SELECT fleet_id, is_active FROM {HYPERDRIVE_SCHEMA}.fleet_mast 
+            WHERE vehicle_num = :v LIMIT 1
+        """)
+        existing = self.session.execute(check_sql, {"v": vehicle_num}).mappings().fetchone()
+        
+        if existing:
+            if not existing['is_active']:
+                 update_sql = text(f"UPDATE {HYPERDRIVE_SCHEMA}.fleet_mast SET is_active = TRUE, updated_by = :u, updated_at = timezone('Asia/Kolkata', NOW()) WHERE fleet_id = :fid")
+                 self.session.execute(update_sql, {"u": self.user_id, "fid": existing['fleet_id']})
+            return existing['fleet_id']
+
+        insert_sql = text(f"""
+            INSERT INTO {HYPERDRIVE_SCHEMA}.fleet_mast
+            (vehicle_num, vendor_id, is_active, created_by, updated_by,  gps_device_number,
+             vehicle_type, is_gps_enabled, approval_status, created_at, updated_at)
+            VALUES
+            (:v, :vid, TRUE, :u, :u, :gdn, 
+             'Market Vehicle', FALSE, 'Approved', timezone('Asia/Kolkata', NOW()), timezone('Asia/Kolkata', NOW()))
+            RETURNING fleet_id
+        """)
+        
+        new_fleet = self.session.execute(insert_sql, {
+            "v": vehicle_num,
+            "vid": vendor_id,
+            "u": self.user_id,
+            "gdn": ""
+        }).mappings().fetchone()
+        
+        return new_fleet['fleet_id']
+
     def haversine_distance(self, lat1, lon1, lat2, lon2):
         """
         Calculate the great circle distance between two points 
@@ -328,9 +367,10 @@ class BreakdownProcess():
         
         return r * c
 
-    def create_breakdown_trip(self, trip_id, vehicle_id, covered_kms=None):
+    def create_breakdown_trip(self, trip_id, vehicle_id, covered_kms=None, new_vehicle_number=None):
         
         trip = self._get_trip(trip_id)
+        print(trip, "TRIP")
         if not trip:
             raise Exception("Trip not found")
 
@@ -338,18 +378,40 @@ class BreakdownProcess():
             if trip.get("routes") and str(trip.get("routes")[0]) not in self.allowed_locations:
                  raise Exception("Permission denied for creating breakdown trip")
 
+        if not vehicle_id and new_vehicle_number:
+            contract_id = trip.get("contract_id")
+            if not contract_id:
+                raise Exception("Original trip has no contract_id, cannot determine vendor for new vehicle.")
+            
+            contract = self._get_contract(contract_id)
+            if not contract:
+                raise Exception("Contract not found for the trip.")
+                
+            vendor_id = contract.get("vendor_id")
+            if not vendor_id:
+                raise Exception("Vendor ID not found in contract.")
+                
+            vehicle_id = self._get_or_create_fleet(new_vehicle_number, vendor_id)
+
         tracks = self._get_all_trip_track(trip_id)
         if not tracks:
             raise Exception("Trip tracks not found")
 
         last_completed_row = None
+        source_row = None
         for r in tracks:
+            if r.get("loc_type") == "source":
+                source_row = r
             if r["is_active"] and r["status"].lower() == "completed":
                 last_completed_row = r
 
+        # Reference point for the breakdown: prefer last completed, fallback to source
+        reference_row = last_completed_row or source_row
+        if not reference_row:
+            raise Exception("No completed stop or source location found: cannot determine breakdown position")
+        
         original_vehicle_id = trip["vehicle_id"]
         original_padlock_id = trip.get("padlock_id")
-        
         lat, lng = 0.0, 0.0
         if original_vehicle_id:
             fleet = self._get_fleet(original_vehicle_id) 
@@ -359,13 +421,10 @@ class BreakdownProcess():
         if not original_vehicle_id:
             raise Exception("No vehicle assigned to the active trip")
 
-        if not last_completed_row:
-            raise Exception("No completed active stop found : cannot determine breakdown position")
-
         # Fallback to covered_kms if GPS is unavailable
         is_using_manual_kms = (lat == 0.0 and lng == 0.0 and covered_kms is not None)
         
-        breakdown_seq = last_completed_row["sequence_order"]
+        breakdown_seq = reference_row["sequence_order"]
 
         filtered_rows = []
         for r in tracks:
@@ -378,12 +437,7 @@ class BreakdownProcess():
                 if r["is_active"]:
                     filtered_rows.append(r)
         
-        insert_index = next(
-            (idx for idx, r in enumerate(filtered_rows)
-            if r["sequence_order"] == breakdown_seq),
-            None
-        )
-        
+        # Breakdown marker - always insert after the last completed sequence found or at proper order
         gps_row = {
             "loc": None,
             "latitude": lat if not is_using_manual_kms else None,
@@ -397,15 +451,19 @@ class BreakdownProcess():
             "loc_type": "breakdown",
             "pl_open": False,
             "is_doc_gen_req": False,
-            "nonops_reason": "Vehicle Breakdown"
         }
 
-        if insert_index is not None:
-            filtered_rows.insert(insert_index + 1, gps_row)
+        # Find proper insertion index: first row that has sequence_order > breakdown_seq
+        insert_index = next(
+            (idx for idx, r in enumerate(filtered_rows)
+             if r.get("sequence_order") and r["sequence_order"] > breakdown_seq),
+            len(filtered_rows)
+        )
+        filtered_rows.insert(insert_index, gps_row)
         
-        last_completed_loc_id = last_completed_row.get("loc")
+        last_completed_loc_id = reference_row.get("loc")
         if not last_completed_loc_id:
-             raise Exception("Active trip has no valid completed stops to determine location.")
+             raise Exception("Active trip has no valid reference stop to determine location.")
 
         trip_source_loc_id = next((t["loc"] for t in tracks if t["loc_type"] == "source"), None)
 
@@ -416,7 +474,7 @@ class BreakdownProcess():
             "trip_id": trip_id,
             "vehicle_no": fleet.vehicle_num,
             "source": trip_source_loc_id,
-            "reason": "Vehicle Breakdown",
+            "reason": "DuetoBreakDown",
             "remark": "Vehicle Breakdown"
         }
         
@@ -442,9 +500,28 @@ class BreakdownProcess():
         new_trip_id = new_trip["trip_id"]
 
         new_seq = 1
+        track_payloads = []
         for row in filtered_rows:
-            self._insert_trip_track(row, new_trip_id, new_seq)
+            p = {
+                "trip_id": new_trip_id,
+                "loc": row.get("loc"),
+                "latitude": row.get("latitude"),
+                "longitude": row.get("longitude"),
+                "loc_arr_act": row.get("loc_arr_act"),
+                "loc_dep_act": row.get("loc_dep_act"),
+                "updated_by": self.user_id,
+                "status": row.get("status"),
+                "is_active": row.get("is_active"),
+                "sequence_order": new_seq,
+                "loc_type": row.get("loc_type"),
+                "pl_open": row.get("pl_open"),
+                "is_doc_gen_req": row.get("is_doc_gen_req"),
+                "nonops_reason": row.get("nonops_reason"),
+            }
+            track_payloads.append(p)
             new_seq += 1
+        
+        self._bulk_insert_trip_tracks(track_payloads)
 
         # --- Cost Allocation Logic ---
         if trip.get("manual_rev_km") is not None and trip.get("manual_rev_km") != 0:
@@ -475,7 +552,7 @@ class BreakdownProcess():
         
         elif lat and lng and original_actual_km > 0:
             # Case 2: Use GPS coordinates (Haversine)
-            last_completed_loc_code = last_completed_row.get("loc")
+            last_completed_loc_code = reference_row.get("loc")
             
             loc_query = text(f"""
                 SELECT latitude, longitude FROM master.loc WHERE loc = :loc_code
@@ -493,11 +570,18 @@ class BreakdownProcess():
                 ]
                 remaining_stops.sort(key=lambda x: x["sequence_order"])
                 
+                loc_codes = list(set([stop["loc"] for stop in remaining_stops if stop.get("loc")]))
+                loc_map = {}
+                if loc_codes:
+                    locs_q = text("SELECT loc, latitude, longitude FROM master.loc WHERE loc = ANY(:locs)")
+                    locs_res = self.session.execute(locs_q, {"locs": loc_codes}).fetchall()
+                    loc_map = {r[0]: (float(r[1]), float(r[2])) for r in locs_res if r[1] and r[2]}
+
                 current_lat, current_lng = lat, lng
                 for stop in remaining_stops:
-                    stop_loc_result = self.session.execute(loc_query, {'loc_code': stop["loc"]}).fetchone()
-                    if stop_loc_result:
-                        stop_lat, stop_lng = float(stop_loc_result[0]), float(stop_loc_result[1])
+                    coords = loc_map.get(stop["loc"])
+                    if coords:
+                        stop_lat, stop_lng = coords
                         distance_from_breakdown += self.haversine_distance(current_lat, current_lng, stop_lat, stop_lng)
                         current_lat, current_lng = stop_lat, stop_lng
 

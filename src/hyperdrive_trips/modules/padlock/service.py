@@ -195,6 +195,10 @@ class PadlockProcess():
                 trip_track_details = self._get_trip_track_details(track_id)
                 if not trip_track_details:
                     raise Exception("Invalid track.")
+                if trip_track_details.get("loc_type").lower() == "breakdown":
+                    row = {"trip_id": trip_id, "padlock_id": trip.get("device_id"), "pl_open": True}
+                    result = {snack_to_camel_case(k): v for k, v in dict(row).items()} if row else {}
+                    return result
                 lat = float(trip_track_details.get("latitude"))
                 lng = float(trip_track_details.get("longitude"))
                 loc_type = trip_track_details.get("loc_type")
@@ -272,14 +276,19 @@ class PadlockProcess():
             """)
             row = self.session.execute(update_new_trip_q,{"t": trip_id,"u": str(self.user_id), "p": padlock_id}).mappings().fetchone()
             self.session.commit()
-            
+
+
             update_new_trip_q = text(f"""
                 UPDATE {HYPERDRIVE_SCHEMA}.trip_track 
                 SET loc_arr_act = timezone('Asia/Kolkata', NOW()),
+                pl_open = TRUE,
                 updated_by = :u, updated_at = timezone('Asia/Kolkata', NOW())            
                 WHERE trip_id = :t AND loc_type = 'breakdown'
             """)
-            self.session.execute(update_new_trip_q,{"t": trip_id,"u": str(self.user_id)})
+            # self.session.execute(update_new_trip_q,{"t": trip_id,"u": str(self.user_id)})
+            if row and row.get("trip_id"):
+                self.session.execute(update_new_trip_q,{"t": row["trip_id"],"u": str(self.user_id)})            
+
             self.session.commit()
 
             result = {snack_to_camel_case(k): v for k, v in dict(row).items()} if row else {}

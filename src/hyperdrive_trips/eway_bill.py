@@ -74,8 +74,8 @@ def generate_ewaybill(event, token_data=None, auth=None):
         df['TO_LOC'] = buyer_loc
 
         with postgres_c.begin() as connection:
-            seller_details = f"""select gstin as seller_gstin,gst_region as seller_gst_region,bill_addr as seller_bill_addr ,bill_city as seller_bill_city ,bill_pincode as seller_bill_pincode,loc as FROM_LOC,gst_region_desc,ship_state,taxpayer_type from master.loc where loc = '{seller_loc}' """
-            buyer_details = f"""select gstin,gst_region,bill_addr,bill_city,bill_pincode, loc as TO_LOC,gst_region_desc,ship_state,taxpayer_type from master.loc where loc = '{buyer_loc}' """
+            seller_details = f"""select gstin as seller_gstin,gst_region as seller_gst_region,replace(bill_addr, E'\n', '') as seller_bill_addr ,bill_city as seller_bill_city ,bill_pincode as seller_bill_pincode,loc as FROM_LOC,gst_region_desc,ship_state,taxpayer_type from master.loc where loc = '{seller_loc}' """
+            buyer_details = f"""select gstin,gst_region,replace(bill_addr, E'\n', '') as bill_addr,bill_city,bill_pincode, loc as TO_LOC,gst_region_desc,ship_state,taxpayer_type from master.loc where loc = '{buyer_loc}' """
             seller_df = pd.read_sql_query(seller_details,con=connection)
             buyer_df = pd.read_sql_query(buyer_details,con=connection)
 
@@ -366,7 +366,7 @@ def generate_bulk_ewaybills(event, token_data=None):
             SELECT DISTINCT bol_no
             FROM {TRAN_SCHEMA}.shipment
             WHERE trip_id = :trip_id
-            AND from_loc = :from_loc
+            AND from_loc = ANY(:from_loc)
             AND bol_no IS NOT NULL
         """)
         

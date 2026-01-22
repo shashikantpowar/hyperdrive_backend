@@ -143,6 +143,17 @@ class AdhocTripService:
         else:
              target_ids_expr = "TRUE"
 
+        exclude_trip_id = payload.get("exclude_trip_id")
+        if exclude_trip_id:
+            try:
+                exclude_trip_id = int(exclude_trip_id)
+                exclude_expr = "t.trip_id != :exclude_trip_id"
+                params["exclude_trip_id"] = exclude_trip_id
+            except (TypeError, ValueError):
+                exclude_expr = "TRUE"
+        else:
+            exclude_expr = "TRUE"
+
         trips_sql = text(f"""
             SELECT 
                 t.trip_id,
@@ -155,6 +166,7 @@ class AdhocTripService:
                 AND t.trip_status IN ('Created','Assigned')
                 AND {target_date_expr}
                 AND {target_ids_expr}
+                AND {exclude_expr}
                 AND (adhoc_approval_status in ('Approved') or adhoc_approval_status is null)
                 AND EXISTS (
                     SELECT 1 
@@ -635,8 +647,8 @@ class AdhocTripService:
         trip_time_str = payload.get("trip_start_time")
 
         decision_raw = (payload.get("decision") or "").strip().lower()
-        if decision_raw not in ("yes", "no"):
-            raise ValueError("decision must be either 'yes' or 'no'.")
+        if decision_raw not in ("yes", "no", "both"):
+            raise ValueError("decision must be either 'yes', 'no' or 'both'.")
 
         overlapping_trip_ids = (
             payload.get("overlappingTripIds")
@@ -644,7 +656,7 @@ class AdhocTripService:
             or []
         )
 
-        route_name_override = payload.get("route_name") or payload.get("routeName")
+        route_name_override = payload.get("route_name")
 
         route_id = self._get_or_create_adhoc_route(
             trip_name=trip_name,
@@ -657,7 +669,37 @@ class AdhocTripService:
             explicit_route_name=route_name_override
         )
 
+        if payload.get("action") == "add_stops":
+             check_existing_q = text(f"""
+                 SELECT trip_id FROM {secrets.SCHEMA}.trip
+                 WHERE route_id = :rid AND trip_date = :tdate
+                   AND is_active = TRUE AND trip_status IN ('Created', 'Assigned')
+                 LIMIT 1
+             """)
+             existing_t = self.c.execute(check_existing_q, {"rid": route_id, "tdate": eff_from_str}).mappings().first()
+             if existing_t:
+                  raise ValueError("trips already exists with same route")
+
         trip_reference = trip_name 
+
+        adhoc_approval_status = 'Pending'
+        copied_vehicle_id = None
+        copied_contract_id = None
+        copied_rate_id = None
+        copied_trip_status = None
+
+        if payload.get("action") == "add_stops" and payload.get("trip_id"):
+            q_copy = text(f"""
+                SELECT vehicle_id, contract_id, rate_id, trip_status
+                FROM {secrets.SCHEMA}.trip 
+                WHERE trip_id = :tid
+            """)
+            row_copy = self.c.execute(q_copy, {"tid": payload.get("trip_id")}).mappings().first()
+            if row_copy:
+                copied_vehicle_id = row_copy.get("vehicle_id")
+                copied_contract_id = row_copy.get("contract_id")
+                copied_rate_id = row_copy.get("rate_id")
+                adhoc_approval_status = 'Approved'
 
         insert_trip_sql = text(f"""
             INSERT INTO {secrets.SCHEMA}.trip
@@ -670,14 +712,17 @@ class AdhocTripService:
                  is_adhoc,
                  trip_source,
                  updated_by,
-                 actual_cost,
+                 manual_rev_cost,
                  actual_km,
                  created_at,
                  updated_at,
                  is_adhoc_fr,
-                 toll_cost,
                  tot_trip_cost,
-                 actual_time)
+                 actual_time,
+                 vehicle_id,
+                 contract_id,
+                 rate_id,
+                 adhoc_approval_status)
             VALUES
                 (:trip_reference,
                  :route_id,
@@ -688,14 +733,17 @@ class AdhocTripService:
                  TRUE,
                  'HD_Adhoc',
                  :updated_by,
-                 :actual_cost,
+                 :manual_rev_cost,
                  :actual_km,
                  timezone('Asia/Kolkata', NOW()),
                  timezone('Asia/Kolkata', NOW()),
                  :is_adhoc_fr,
-                 :toll_cost,
                  :tot_trip_cost,
-                 :actual_time)
+                 :actual_time,
+                 :vehicle_id,
+                 :contract_id,
+                 :rate_id,
+                 :adhoc_approval_status)
             RETURNING trip_id, trip_reference, created_at
         """)
 
@@ -709,12 +757,15 @@ class AdhocTripService:
                         "updated_by": self.owner_user_id,
                         "trip_date": eff_from_str,
                         "trip_start_time": trip_time_str,
-                        "actual_cost": rate,
+                        "manual_rev_cost": rate,
                         "actual_km": estimated_km,
-                        "toll_cost": toll_cost,
-                        "tot_trip_cost": rate + toll_cost,
+                        "tot_trip_cost": rate,
                         "actual_time": estimated_time,
-                        "is_adhoc_fr": is_fr
+                        "is_adhoc_fr": is_fr,
+                        "vehicle_id": copied_vehicle_id,
+                        "contract_id": copied_contract_id,
+                        "rate_id": copied_rate_id,
+                        "adhoc_approval_status": adhoc_approval_status
                     },
                 )
                 .mappings()
@@ -741,41 +792,22 @@ class AdhocTripService:
         else:
             created_at_iso = str(created_at_db) if created_at_db is not None else datetime.now(timezone(timedelta(hours=5, minutes=30))).isoformat()
 
-        # # 4) Create trip_track from stops
-        # insert_track_sql = text(f"""
-        #     INSERT INTO {secrets.SCHEMA}.trip_track
-        #         (trip_id,
-        #          loc,
-        #          sequence_order)
-        #     VALUES
-        #         (:trip_id,
-        #          :loc,
-        #          :sequence_order)
-        # """)
-
-        # for s in stops:
-        #     self.c.execute(
-        #         insert_track_sql,
-        #         {
-        #             "trip_id": trip_id,
-        #             "loc": s["loc"],
-        #             "sequence_order": s["sequence_order"],
-        #         },
-        #     )
-
+        if adhoc_approval_status == 'Approved':
+             self.c.commit()
+             return {
+                "tripId": trip_id,
+                "tripReference": trip_reference,
+                "routeId": route_id,
+                "approvalStatus": "approved",
+             }, 201
 
         preview_payload = payload.copy()
         preview_payload["trip_date"] = eff_from_str
+        preview_payload["exclude_trip_id"] = trip_id
         if overlapping_trip_ids:
             preview_payload["overlappingTripIds"] = overlapping_trip_ids
 
         preview_data = self.preview_ad_hoc_trip(preview_payload)
-        
-        if preview_data.get("overlappingTrips"):
-            preview_data["overlappingTrips"] = [
-                t for t in preview_data["overlappingTrips"]
-                if str(t.get("tripId")) != str(trip_id)
-            ]
             
         overlapping_trips_for_count = preview_data.get("overlappingTrips") or []
         overlapping_trips_count = len(overlapping_trips_for_count)

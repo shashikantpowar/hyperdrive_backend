@@ -72,7 +72,7 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
             type=apigw.JsonSchemaType.OBJECT,
             required=[
                 "routeName", "stops",
-                "estimatedKm", "tollCost", "frequency",
+                "estimatedKm",  "frequency",
                 "effectiveFrom", "effectiveTo"
             ],
             properties={
@@ -465,8 +465,7 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
             type=apigw.JsonSchemaType.OBJECT,
             required=[
                 "tripName", "stops",
-                "estimatedKm", "tollCost",
-                "effectiveFrom", "effectiveTo"
+                "estimatedKm", "effectiveFrom", "effectiveTo"
             ],
             properties={
                 "tripName": apigw.JsonSchema(
@@ -529,7 +528,16 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
                 "isFr": apigw.JsonSchema(
                     type=apigw.JsonSchemaType.BOOLEAN,
                     description="isFr"
-                ),                
+                ),  
+                "tripId": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.INTEGER,
+                    description="tripId"
+                ),
+                "action": apigw.JsonSchema(                    
+                    type=apigw.JsonSchemaType.STRING,
+                    enum=["add_stops"],
+                    description="action"
+                )
             }
         )
     )

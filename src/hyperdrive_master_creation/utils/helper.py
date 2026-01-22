@@ -12,6 +12,8 @@ from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 from sqlalchemy import text
 from app_config.secrets import secrets
+from datetime import datetime
+from app_config.session import session_scope
 
 def camel_to_snake_case(text: str):
     """
@@ -29,6 +31,31 @@ def snake_to_camel_case(text: str):
     Function created to convert snake case to camel case.
     """
     return "".join([w.title() if i > 0 else w for i, w in enumerate(text.split("_"))])
+
+def log_third_party_request(session, service, source, user_id, payload):
+    try:
+        q = text(f"""
+            INSERT INTO {secrets.SCHEMA}.third_party_api_log
+            (service, source, user_id, request_payload, request_timestamp)
+            VALUES (:service, :source, :uid, :payload, timezone('Asia/Kolkata', NOW()))
+            RETURNING id
+        """)
+        row = session.execute(q, {"service": service, "source": source, "uid": str(user_id), "payload": json.dumps(payload)}).fetchone()
+        return row[0]
+    except Exception as e:
+        print(f"Failed to log request: {e}")
+        return None
+
+def log_third_party_response(session, log_id, response):
+    try:
+        q = text(f"""
+            UPDATE {secrets.SCHEMA}.third_party_api_log
+            SET response_payload = :resp, response_timestamp = timezone('Asia/Kolkata', NOW()), updated_at = timezone('Asia/Kolkata', NOW())
+            WHERE id = :lid
+        """)
+        session.execute(q, {"resp": json.dumps(response), "lid": log_id})
+    except Exception as e:
+        print(f"Failed to log response: {e}")
 
 # def success_response(
 #     msg: str = SUCCESS,
@@ -149,13 +176,30 @@ def _post_json(url: str, api_key: str, payload: dict, timeout: int = 15) -> dict
         "Content-Type": "application/json",
         "x-api-key": api_key,
     }
+
+    log_id = None
+    try:
+        with session_scope() as db_session:
+            log_id = log_third_party_request(db_session, url, 'helper', 'System', payload)
+    except Exception as e:
+        print(f"Log start failed: {e}")
+
     resp = session.post(url, headers=headers, data=json.dumps(payload))
     # resp.raise_for_status()
     # print("🐍 File: utils/helper.py | Line: 153 | _post_json ~ resp",resp)
     try:
-        return resp.json() if resp.content else {}
+        result = resp.json() if resp.content else {}
     except Exception:
-        return {"raw": resp.text}
+        result = {"raw": resp.text}
+    
+    if log_id:
+        try:
+            with session_scope() as db_session:
+                log_third_party_response(db_session, log_id, result)
+        except Exception as e:
+             print(f"Log completion failed: {e}")
+             
+    return result
 
 
 def pre_signed_post(*, payload: dict) -> dict | None:

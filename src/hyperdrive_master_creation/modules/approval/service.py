@@ -1,4 +1,5 @@
 import json
+import boto3
 from datetime import datetime
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
@@ -55,6 +56,7 @@ class ApprovalService:
     def __init__(self, conn, owner_user_id: int):
         self.c = conn
         self.owner_user_id = owner_user_id
+        self.s3 = secrets.session.client("s3", region_name=secrets.AWS_REGION)
 
     def _notify(
         self,
@@ -139,6 +141,29 @@ class ApprovalService:
             {"rid": int(route_id)}
         ).mappings().first()
         return row["route_name"] if row else None
+
+    def _get_presigned_url(self, s3_key: str) -> str | None:
+        if not s3_key:
+            return None
+        try:
+            return self.s3.generate_presigned_url(
+                "get_object",
+                Params={"Bucket": secrets.HYPERDRIVE_BUCKET, "Key": s3_key},
+                ExpiresIn=3600,
+            )
+        except Exception as e:
+            print(f"Error generating presigned URL: {e}")
+            return None
+
+    def _enrich_images_with_urls(self, block: dict):
+        if not block:
+            return
+        if "image" in block:
+            img = block["image"]
+            if isinstance(img, list):
+                block["image"] = [self._get_presigned_url(k) for k in img if k]
+            elif isinstance(img, str) and img:
+                block["image"] = [self._get_presigned_url(img)]
         
     def _enrich_route_geo_and_frequency(self, block: dict):
         """Add lat/lng to stops, sink/source (both snake and camel), and normalize frequency list."""
@@ -643,8 +668,12 @@ class ApprovalService:
         overlapping_ids = payload_json.get("overlappingTripIds") or []
         action = (payload_json.get("decision") or "").upper()
 
-        if action not in ("YES", "NO"):
+        if action not in ("YES", "NO", "BOTH"):
             raise Exception("Invalid adhoc_action in approval payload")
+
+        if action == "BOTH":
+            print(f"✅ Decision is BOTH: allowing trips to co-exist for adhoc trip {adhoc_trip_id}")
+            return
 
         adhoc_q = text(f"""
             SELECT loc, sequence_order
@@ -692,22 +721,31 @@ class ApprovalService:
 
             print("✅ Marked overlapping stops as NON_OP for trips:", overlapping_ids)
 
-            fully_nonop_sql = text(f"""
-                SELECT trip_id
-                FROM {secrets.SCHEMA}.trip_track
-                WHERE trip_id = ANY(:trip_ids)
-                GROUP BY trip_id
-                HAVING BOOL_AND(is_active = FALSE)
-            """)
+            trips_to_cancel = []
+            for tid in overlapping_ids:
+                active_stops_q = text(f"""
+                    SELECT loc 
+                    FROM {secrets.SCHEMA}.trip_track 
+                    WHERE trip_id = :tid AND is_active = TRUE
+                    ORDER BY sequence_order
+                """)
+                active_stops = [int(r["loc"]) for r in self.c.execute(active_stops_q, {"tid": tid}).mappings().all()]
+                
+                if len(active_stops) < 2 or (len(active_stops) == 2 and active_stops[0] == active_stops[-1]):
+                    trips_to_cancel.append(tid)
 
-            cancelled_trip_rows = self.c.execute(
-                fully_nonop_sql,
-                {"trip_ids": overlapping_ids}
-            ).mappings().all()
+            if not trips_to_cancel:
+                fully_nonop_sql = text(f"""
+                    SELECT trip_id
+                    FROM {secrets.SCHEMA}.trip_track
+                    WHERE trip_id = ANY(:trip_ids)
+                    GROUP BY trip_id
+                    HAVING BOOL_AND(is_active = FALSE)
+                """)
+                rows = self.c.execute(fully_nonop_sql, {"trip_ids": overlapping_ids}).mappings().all()
+                trips_to_cancel = [int(r["trip_id"]) for r in rows]
 
-            cancelled_trip_ids = [int(r["trip_id"]) for r in cancelled_trip_rows]
-
-            if not cancelled_trip_ids:
+            if not trips_to_cancel:
                 return
 
             cancel_trip_sql = text(f"""
@@ -718,9 +756,10 @@ class ApprovalService:
                 WHERE trip_id = ANY(:trip_ids)
             """)
 
-            self.c.execute(cancel_trip_sql, {"trip_ids": cancelled_trip_ids})
+            self.c.execute(cancel_trip_sql, {"trip_ids": trips_to_cancel})
 
-            print("🚫 Cancelled trips:", cancelled_trip_ids)
+            cancelled_trip_ids = trips_to_cancel
+            print("🚫 Cancelled trips (either fully non-op or meaningless loops):", cancelled_trip_ids)
 
             reject_approval_sql = text(f"""
                 UPDATE {secrets.SCHEMA}.approval_queue
@@ -819,7 +858,7 @@ class ApprovalService:
                     and payload_json.get("decision") is not None
                 )
 
-                if is_new_adhoc and adhoc_action in ("YES", "NO"):
+                if is_new_adhoc and adhoc_action in ("YES", "NO", "BOTH"):
                     self._apply_adhoc_trip_resolution(payload_json)
 
                 self.apply_diff(row)
@@ -882,7 +921,7 @@ class ApprovalService:
                         SET approver_id = :approver_id,
                             manual_rev_km_approval = :a,
                             manual_rev_km_approved_at = timezone('Asia/Kolkata', NOW()),
-                            tot_trip_cost = COALESCE(t.manual_rev_cost, 0) + COALESCE(rm.toll_cost, 0)
+                            tot_trip_cost = COALESCE(t.manual_rev_cost, 0) + COALESCE(t.toll_cost, rm.toll_cost, 0) + COALESCE(t.other_charges, 0)
                         FROM {secrets.SCHEMA}.route_mast rm
                         WHERE t.trip_id = :eid AND t.route_id = rm.route_id
                     """)
@@ -1607,21 +1646,37 @@ class ApprovalService:
             elif act == "update":
                 recomputed_diff = self._compute_diff(cur, pay)
                 if et == "trip":
+                    # For trips, show all differences to provide context (e.g., Calculated vs Revised)
+                    # This ensures 'original' is not empty when adding new revision fields.
+                    recomputed_diff = {
+                        k: v
+                        for k, v in recomputed_diff.items()
+                        if v["new"] is not None or v["old"] is not None
+                    }
+                else:
+                    # For other entities, ensure we show new fields being added (old is None)
                     recomputed_diff = {
                         k: v
                         for k, v in recomputed_diff.items()
                         if v["new"] is not None
                     }
-                else:
-                    recomputed_diff = {
-                        k: v
-                        for k, v in recomputed_diff.items()
-                        if v["new"] is not None and v["old"] is not None
-                    }
 
                 for k, ch in recomputed_diff.items():
-                    original[k] = ch.get("old")
-                    updated[k] = ch.get("new")
+                    orig_key = k
+                    upd_key = k
+                    if et == "trip":
+                        if k == "manual_rev_cost":
+                            upd_key = "final_cost"
+                        elif k == "manual_rev_km":
+                            upd_key = "final_km"
+
+                    old_val = ch.get("old")
+                    new_val = ch.get("new")
+
+                    if old_val is not None:
+                        original[orig_key] = old_val
+                    if new_val is not None:
+                        updated[upd_key] = new_val
 
                 if any(k in recomputed_diff for k in ("stops", "source_loc", "sink_dest", "frequency")):
                     original = self._enrich_route_geo_and_frequency(original)
@@ -1777,6 +1832,9 @@ class ApprovalService:
                     record["vendor_name"] = vname
 
             # ---- Finalize record ----
+            self._enrich_images_with_urls(original)
+            self._enrich_images_with_urls(updated)
+
             print("🐍 File: approval/service.py | Line: 1344 | _get_contract_vendor_id_cached ~ updated",updated)
 
             record["original"] = self._prune_nones(original)

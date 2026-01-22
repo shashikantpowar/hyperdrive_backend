@@ -524,6 +524,10 @@ class FleetService:
 
         if params.get("trip_id"):
             tid_param = params.get("trip_id")
+            is_breakdown = str(params.get("is_breakdown", "false")).lower() == "true"
+            
+            trip_match_condition = "AND t.trip_id != :trip_id_param" if not is_breakdown else ""
+
             where.append(f"""
                 NOT EXISTS (
                     SELECT 1 
@@ -531,7 +535,7 @@ class FleetService:
                     WHERE t.vehicle_id = fm.fleet_id 
                       AND t.is_active = TRUE
                       AND t.trip_status NOT IN ('Ended', 'NonOps')
-                      AND t.trip_id != :trip_id_param
+                      {trip_match_condition}
                 )
                 AND fm.is_active = true 
                     AND fm.permit_valid_upto::date >= :valid_upto 
@@ -615,6 +619,7 @@ class FleetService:
             ORDER BY {order_sql}
             LIMIT :limit OFFSET :offset
         """)   
+        # print(q, "QQQ")
         query_params.update({"limit": limit, "offset": (offset - 1) * limit})
 
         # --- Count query ---
