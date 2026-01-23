@@ -343,7 +343,7 @@ def update_trip_status(event, token_data, _is_global=False, _allowed_locations=N
                                 ELSE ((rtm.mg_amount / rtm.min_guarantee_km) * COALESCE(tp.nonops_rev_km, tp.actual_km))
                             END::FLOAT AS calculated_actual_cost,
                             CASE
-                                WHEN cm.freight_method = 'FR' THEN rtm.trip_rate + COALESCE(rm.toll_cost, 0)
+                                WHEN cm.freight_method = 'FR' THEN COALESCE(tp.manual_rev_cost,rtm.trip_rate,0)  + COALESCE(rm.toll_cost, 0)
                                 WHEN cm.freight_method = 'PKM' THEN (COALESCE(tp.nonops_rev_km, tp.actual_km) * rtm.per_km_rate) + COALESCE(rm.toll_cost, 0)
                                 ELSE ((rtm.mg_amount / rtm.min_guarantee_km) * COALESCE(tp.nonops_rev_km, tp.actual_km)) + COALESCE(rm.toll_cost, 0)
                             END::FLOAT AS calculated_total_cost
