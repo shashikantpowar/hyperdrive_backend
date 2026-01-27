@@ -73,6 +73,17 @@ def handle_get_created_trips(event, token_data=None, _is_global=False, _allowed_
 
         where_clauses = ["t.trip_date > CURRENT_DATE - INTERVAL '30 days' AND (t.adhoc_approval_status in ('Approved') or adhoc_approval_status is null)"]
 
+        # Add location-based filtering if allowed locations are specified
+        if _allowed_locations and len(_allowed_locations) > 0:
+            # Convert location strings to integers for trip_track.loc comparison
+            location_ints = [int(loc) for loc in _allowed_locations]
+            location_placeholders = ', '.join([f':loc_{i}' for i in range(len(location_ints))])
+            # Filter trips that have at least one location in trip_track that matches allowed locations
+            where_clauses.append(f"EXISTS (SELECT 1 FROM {HYPERDRIVE_SCHEMA}.trip_track tt_filter WHERE tt_filter.trip_id = t.trip_id AND tt_filter.loc IN ({location_placeholders}))")
+            # Add parameters for each allowed location
+            for i, loc in enumerate(location_ints):
+                params[f'loc_{i}'] = loc
+
         # Add conditional filters
         if 'user' in query_params:
             where_clauses.append("t.updated_by = :user_param")
