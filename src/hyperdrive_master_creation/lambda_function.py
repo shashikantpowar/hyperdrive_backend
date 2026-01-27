@@ -106,6 +106,24 @@ def _to_proxy_response(resp):
 def main(event, context=None):
     logger.info(event)
     try:
+
+        method = event.get("httpMethod") or event.get("requestContext", {}).get("http", {}).get("method")
+
+        cors_headers = {
+            "Access-Control-Allow-Origin": "*",
+            "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+            "Access-Control-Allow-Headers": "Content-Type,Authorization,X-Requested-With",
+            "Access-Control-Max-Age": "86400"  # cache preflight for 24 hrs
+        }
+
+        # ✅ Handle preflight
+        if method == "OPTIONS":
+            return {
+                "statusCode": 204,
+                "headers": cors_headers,
+                "body": ""
+            }        
+
         token_data = is_authorized(event.get("headers").get("Authorization"))
         if not token_data:
             return error_response(status_code=401, error=INVALID_TOKEN)

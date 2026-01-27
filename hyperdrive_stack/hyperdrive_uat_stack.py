@@ -138,9 +138,9 @@ class HyperdriveUatStack(Stack):
             deploy_options=apigw.StageOptions(
                 stage_name="dev", metrics_enabled=True, logging_level=apigw.MethodLoggingLevel.INFO, data_trace_enabled=True
             ),
-            default_cors_preflight_options=apigw.CorsOptions(
-                allow_origins=apigw.Cors.ALL_ORIGINS, allow_methods=apigw.Cors.ALL_METHODS, allow_headers=["Content-Type", "Authorization", "X-Api-Key"]
-            )
+            # default_cors_preflight_options=apigw.CorsOptions(
+            #     allow_origins=apigw.Cors.ALL_ORIGINS, allow_methods=apigw.Cors.ALL_METHODS, allow_headers=["Content-Type", "Authorization", "X-Api-Key"]
+            # )
         )
         
         # Create the shared 'v1' resource once

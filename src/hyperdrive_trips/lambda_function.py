@@ -70,6 +70,23 @@ def _execute_and_extract(func, event, token_data):
 def main(event, context=None):
     logger.info("Event received: %s", event)
     raw_path = event.get("resource")
+
+    method = event.get("httpMethod") or event.get("requestContext", {}).get("http", {}).get("method")
+
+    cors_headers = {
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+        "Access-Control-Allow-Headers": "Content-Type,Authorization,X-Requested-With",
+        "Access-Control-Max-Age": "86400"  # cache preflight for 24 hrs
+    }
+
+    # ✅ Handle preflight
+    if method == "OPTIONS":
+        return {
+            "statusCode": 204,
+            "headers": cors_headers,
+            "body": ""
+        }            
     # Extract token from headers
     print("auth****")
     print(event.get("headers").get("Authorization"))
