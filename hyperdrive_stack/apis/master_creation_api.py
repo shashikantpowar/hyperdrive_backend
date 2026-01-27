@@ -268,7 +268,7 @@ class MasterCreationApi(Construct):
             method_responses=method_response
         )    
 
-        test = approvals.add_resource("test")
+        test = master.add_resource("test")
         test.add_method(
             "GET",
             master_lambda_integration,
