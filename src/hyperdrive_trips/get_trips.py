@@ -572,17 +572,17 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
         # stops.append(route_df["sink_loc_code"])
         # print("🐍 File: hyperdrive_trips/get_trips.py | Line: 516 | get_trip_route ~ stops_list",stops)
 
-        stops_sorted = sorted(stops, key=lambda x: x.get("sequenceOrder", 0))
-        stops_list = [stop.get("stopCode") for stop in stops_sorted if stop.get("isActive") == False]
-        if stops_list:
-            try:
-                total_km, total_min = calculate_updated_distance(stops_sorted)
-            except Exception as error:
-                print(error)
-                total_km, total_min = 0, 0
-            if total_km != 0:
-                route_df['est_km'] = round(total_km, 2)
-                route_df['est_time'] = round(total_min, 2)
+        # stops_sorted = sorted(stops, key=lambda x: x.get("sequenceOrder", 0))
+        # stops_list = [stop.get("stopCode") for stop in stops_sorted if stop.get("isActive") == False]
+        # if stops_list:
+        #     try:
+        #         total_km, total_min = calculate_updated_distance(stops_sorted)
+        #     except Exception as error:
+        #         print(error)
+        #         total_km, total_min = 0, 0
+        #     if total_km != 0:
+        #         route_df['est_km'] = round(total_km, 2)
+        #         route_df['est_time'] = round(total_min, 2)
 
         # Generate the URLs if the keys exist
         preload_url = ""
