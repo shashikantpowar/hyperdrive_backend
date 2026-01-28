@@ -111,13 +111,13 @@ def main(event, context=None):
                 # Extract parameters with defaults
                 params = {
                     "page": int(query_params.get("page", 1)),
-                    "page_size": int(query_params.get("page_size", 20)),
+                    "pageSize": int(query_params.get("pageSize", 20)),
                     "sortOrder": query_params.get("sortOrder", "desc").lower(),
                     "user": user_id,
-                    "trip_date": query_params.get("trip_date", ""),
+                    "tripDate": query_params.get("tripDate", ""),
                     "origin": query_params.get("origin", ""),
                     "destination": query_params.get("destination", ""),
-                    "trip_status": query_params.get("trip_status", ""),
+                    "tripStatus": query_params.get("tripStatus", ""),
                 }
 
                 # Validate using AWS Lambda Powertools
