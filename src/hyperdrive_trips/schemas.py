@@ -6,7 +6,7 @@ TRIPS = {
             "type": "integer",
             "minimum": 1
         },
-        "pageSize": {
+        "page_size": {
             "type": "integer",
             "minimum": 1,
             "maximum": 100
@@ -18,7 +18,7 @@ TRIPS = {
         "user": {
             "type": "string"
         },
-        "tripDate": {
+        "trip_date": {
             "type": "string"
         },
         "origin": {
@@ -27,10 +27,10 @@ TRIPS = {
         "destination": {
             "type": "string"
         },
-        "tripStatus": {
+        "trip_status": {
             "type": "string"
         },
-        "searchKey": {
+        "search_key": {
           "type": "string"
         }
     },

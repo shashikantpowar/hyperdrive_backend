@@ -61,7 +61,7 @@ def handle_get_created_trips(event, token_data=None, _is_global=False, _allowed_
 
         # Authorization check and parameter validation
         page = int(query_params.get('page', 1))
-        page_size = int(query_params.get('pageSize', 20))
+        page_size = int(query_params.get('page_size', 20))
         order = query_params.get('sortOrder', 'DESC')
         print("🐍 File: hyperdrive_trips/get_trips.py | Line: 41 | handle_get_created_trips ~ query_params",query_params)
         
@@ -88,9 +88,9 @@ def handle_get_created_trips(event, token_data=None, _is_global=False, _allowed_
         if 'user' in query_params:
             where_clauses.append("t.updated_by = :user_param")
             params['user_param'] = query_params['user']
-        if 'tripDate' in query_params:
-            where_clauses.append("t.trip_date = :tripDate_param")
-            params['tripDate_param'] = query_params['tripDate']
+        if 'trip_date' in query_params:
+            where_clauses.append("t.trip_date = :trip_date_param")
+            params['trip_date_param'] = query_params['trip_date']
         if 'origin' in query_params:
             where_clauses.append("sl.loc = :origin_param")
             params['origin_param'] = f"{query_params['origin']}"
@@ -101,12 +101,12 @@ def handle_get_created_trips(event, token_data=None, _is_global=False, _allowed_
             params['destination_param'] = f"{query_params['destination']}"
             # where_clauses.append("dl.loc_name ILIKE :destination_param")
             # params['destination_param'] = f"%{query_params['destination']}%"
-        if 'tripStatus' in query_params:
+        if 'trip_status' in query_params:
             where_clauses.append("t.trip_status = :status_param")
-            params['status_param'] = query_params['tripStatus']
-        if 'searchKey' in query_params:
+            params['status_param'] = query_params['trip_status']
+        if 'search_key' in query_params:
             where_clauses.append("(t.trip_id::TEXT ILIKE :search_param OR ru.route_name ILIKE :search_param OR t.trip_reference ILIKE :search_param)")
-            params['search_param'] = f"%{query_params['searchKey']}%"
+            params['search_param'] = f"%{query_params['search_key']}%"
 
         where_clause_str = " AND ".join(where_clauses)
         
