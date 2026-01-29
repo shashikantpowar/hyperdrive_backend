@@ -23,7 +23,7 @@ def preview_ad_hoc(**kwargs):
                 for stop in stops:
                     allowed_stops.append(stop.get("loc"))
                 if set(allowed_stops) != set(allowed):
-                    return error_response(status_code=403, error=f"Forbidden: You do not have permission to create trips from location {source_loc}")
+                    return error_response(status_code=403, error=f"Forbidden: You do not have permission to create trips from location {allowed_stops}")
 
         with session_scope() as s:
             svc = AdhocTripService(s, user_id)
@@ -58,7 +58,7 @@ def create_ad_hoc(**kwargs):
                 for stop in stops:
                     allowed_stops.append(stop.get("loc"))
                 if set(allowed_stops) != set(allowed):
-                    return error_response(status_code=403, error=f"Forbidden: You do not have permission to create trips from location {source_loc}")
+                    return error_response(status_code=403, error=f"Forbidden: You do not have permission to create trips from location {allowed_stops}")
 
         with session_scope() as s:
             svc = AdhocTripService(s, user_id)
