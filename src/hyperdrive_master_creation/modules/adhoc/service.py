@@ -797,8 +797,9 @@ class AdhocTripService:
                  update_original_sql = text(f"""
                      UPDATE {secrets.SCHEMA}.trip
                      SET is_nonops = TRUE,
-                         updated_by = :updated_by,
-                         updated_at = timezone('Asia/Kolkata', NOW())
+                        updated_by = :updated_by,
+                        updated_at = timezone('Asia/Kolkata', NOW())
+                        trip_status = 'NonOps'
                      WHERE trip_id = :tid
                  """)
                  self.c.execute(update_original_sql, {"tid": payload.get("trip_id"), "updated_by": self.owner_user_id})
