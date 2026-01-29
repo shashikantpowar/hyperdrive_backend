@@ -165,6 +165,7 @@ def handle_get_created_trips(event, token_data=None, _is_global=False, _allowed_
                 t.trip_locked_by,
                 ad.name as trip_locked_by_name,
                 COALESCE(cp.total_planned_stops, 0) AS stops_count,
+                ARRAY_AGG(DISTINCT tt.loc) AS stops,
                 -- Calculate non-ops count from trip_track
                 COALESCE(COUNT(DISTINCT CASE WHEN (tt.is_active IS FALSE AND tt.loc_type='stop') THEN tt.loc END), 0) AS non_ops_count,
                 cw.weight AS dispatch_wt,
