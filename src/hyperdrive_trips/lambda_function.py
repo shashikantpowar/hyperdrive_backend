@@ -70,6 +70,23 @@ def _execute_and_extract(func, event, token_data):
 def main(event, context=None):
     logger.info("Event received: %s", event)
     raw_path = event.get("resource")
+
+    method = event.get("httpMethod") or event.get("requestContext", {}).get("http", {}).get("method")
+
+    cors_headers = {
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+        "Access-Control-Allow-Headers": "Content-Type,Authorization,X-Requested-With",
+        "Access-Control-Max-Age": "86400"  # cache preflight for 24 hrs
+    }
+
+    # ✅ Handle preflight
+    if method == "OPTIONS":
+        return {
+            "statusCode": 204,
+            "headers": cors_headers,
+            "body": ""
+        }            
     # Extract token from headers
     print("auth****")
     print(event.get("headers").get("Authorization"))
@@ -94,13 +111,13 @@ def main(event, context=None):
                 # Extract parameters with defaults
                 params = {
                     "page": int(query_params.get("page", 1)),
-                    "page_size": int(query_params.get("page_size", 20)),
+                    "pageSize": int(query_params.get("pageSize", 20)),
                     "sortOrder": query_params.get("sortOrder", "desc").lower(),
                     "user": user_id,
-                    "trip_date": query_params.get("trip_date", ""),
+                    "tripDate": query_params.get("tripDate", ""),
                     "origin": query_params.get("origin", ""),
                     "destination": query_params.get("destination", ""),
-                    "trip_status": query_params.get("trip_status", ""),
+                    "tripStatus": query_params.get("tripStatus", ""),
                 }
 
                 # Validate using AWS Lambda Powertools

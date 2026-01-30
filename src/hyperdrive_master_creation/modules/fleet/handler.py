@@ -162,7 +162,7 @@ def list_fleet(**kwargs):
     - isBreakdown
     """
     params = kwargs.get("params") or {}
-    limit = int(params.get("pageSize", 10))
+    limit = int(params.get("page_size", 10))
     offset = int(params.get("page", 1))
     search = params.get("search", "")
     user_id = kwargs.get("token_data").get("employee_id")
@@ -179,44 +179,44 @@ def list_fleet(**kwargs):
 
 
 
-def surepass_verification(rc_number: str):
-    """
-    Fetch RC vehicle details from Surepass and upsert into DB.
-    Returns the parsed vehicle_data (dict).
-    """
-    api_url = secrets.SURE_PASS_API
-    headers = {
-        "Content-Type": "application/json",
-        "Authorization": secrets.SURE_PASS_API_KEY
-    }
-    payload = {"id_number": rc_number, "enrich": True}
+# def surepass_verification(rc_number: str):
+#     """
+#     Fetch RC vehicle details from Surepass and upsert into DB.
+#     Returns the parsed vehicle_data (dict).
+#     """
+#     api_url = secrets.SURE_PASS_API
+#     headers = {
+#         "Content-Type": "application/json",
+#         "Authorization": secrets.SURE_PASS_API_KEY
+#     }
+#     payload = {"id_number": rc_number, "enrich": True}
 
-    try:
-        response = requests.post(api_url, headers=headers, json=payload, timeout=15)
-        response.raise_for_status()
-        vehicle_data = response.json()
-        print(f"🚘 Surepass response received successfully for {rc_number}")
-    except requests.RequestException as e:
-        raise Exception(f"Surepass API request failed: {e}")
+#     try:
+#         response = requests.post(api_url, headers=headers, json=payload, timeout=15)
+#         response.raise_for_status()
+#         vehicle_data = response.json()
+#         print(f"🚘 Surepass response received successfully for {rc_number}")
+#     except requests.RequestException as e:
+#         raise Exception(f"Surepass API request failed: {e}")
 
-    with session_scope() as s:
-        upsert_sql = text(f"""
-            INSERT INTO {secrets.SCHEMA}.vehicle_attributes (vehicle_number, vehicle_details)
-            VALUES (:vehicle_number, CAST(:vehicle_details AS jsonb))
-            ON CONFLICT (vehicle_number)
-            DO UPDATE SET
-                vehicle_details = EXCLUDED.vehicle_details,
-                updated_at = timezone('Asia/Kolkata', NOW())
-            RETURNING id;
-        """)
-        s.execute(upsert_sql, {
-            "vehicle_number": rc_number,
-            "vehicle_details": json.dumps(vehicle_data)
-        })
-        s.commit()
+#     with session_scope() as s:
+#         upsert_sql = text(f"""
+#             INSERT INTO {secrets.SCHEMA}.vehicle_attributes (vehicle_number, vehicle_details)
+#             VALUES (:vehicle_number, CAST(:vehicle_details AS jsonb))
+#             ON CONFLICT (vehicle_number)
+#             DO UPDATE SET
+#                 vehicle_details = EXCLUDED.vehicle_details,
+#                 updated_at = timezone('Asia/Kolkata', NOW())
+#             RETURNING id;
+#         """)
+#         s.execute(upsert_sql, {
+#             "vehicle_number": rc_number,
+#             "vehicle_details": json.dumps(vehicle_data)
+#         })
+#         s.commit()
 
-    print(f"💾 Vehicle details stored/updated in vehicle_attributes for {rc_number}")
-    return vehicle_data
+#     print(f"💾 Vehicle details stored/updated in vehicle_attributes for {rc_number}")
+#     return vehicle_data
 
 
 @require_scope_or_location([VEHICLE_WRITE], module="Vehicle Management")
@@ -391,8 +391,9 @@ def normalize_idfy_to_surepass(task: dict) -> dict:
             "tax_upto": src.get("mv_tax_upto"),
             "fit_up_to": src.get("fitness_upto"),
             "pucc_upto": src.get("puc_valid_upto"),
-            "vehicle_gross_weight": src.get("gross_vehicle_weight"),
-            "unladen_weight": src.get("unladden_weight"),
+            "vehicle_gross_weight": round(float(src.get("gross_vehicle_weight") or 0) / 1000, 3),
+            "unladen_weight": round(float(src.get("unladden_weight") or 0) / 1000, 3),
+            "payload_wt": round((float(src.get("gross_vehicle_weight") or 0) - float(src.get("unladden_weight") or 0)) / 1000, 3),
             "body_type": src.get("body_type"),
             "no_cylinders": src.get("number_of_cylinder"),
             "state": src.get("state"),
@@ -537,6 +538,18 @@ def surepass_verification(rc_number: str, user_id=None) -> dict:
 
         if not data.get("success"):
             raise Exception("Invalid Surepass response")
+
+        if data.get("data"):
+            v_data = data["data"]
+            gross = float(v_data.get("vehicle_gross_weight") or 0)
+            unladen = float(v_data.get("unladen_weight") or 0)
+            
+            if gross > 100:
+                v_data["vehicle_gross_weight"] = round(gross / 1000, 3)
+                v_data["unladen_weight"] = round(unladen / 1000, 3)
+                v_data["payload_wt"] = round((gross - unladen) / 1000, 3)
+            else:
+                v_data["payload_wt"] = round(gross - unladen, 3)
 
         upsert_vehicle_details(rc_number, data)
         return data

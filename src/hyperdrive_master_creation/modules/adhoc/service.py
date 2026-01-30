@@ -793,6 +793,17 @@ class AdhocTripService:
             created_at_iso = str(created_at_db) if created_at_db is not None else datetime.now(timezone(timedelta(hours=5, minutes=30))).isoformat()
 
         if adhoc_approval_status == 'Approved':
+             if payload.get("action") == "add_stops" and payload.get("trip_id"):
+                 update_original_sql = text(f"""
+                     UPDATE {secrets.SCHEMA}.trip
+                     SET is_nonops = TRUE,
+                        updated_by = :updated_by,
+                        updated_at = timezone('Asia/Kolkata', NOW())
+                        trip_status = 'NonOps'
+                     WHERE trip_id = :tid
+                 """)
+                 self.c.execute(update_original_sql, {"tid": payload.get("trip_id"), "updated_by": self.owner_user_id})
+
              self.c.commit()
              return {
                 "tripId": trip_id,

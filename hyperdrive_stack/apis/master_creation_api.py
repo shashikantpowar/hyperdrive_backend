@@ -268,6 +268,16 @@ class MasterCreationApi(Construct):
             method_responses=method_response
         )    
 
+        test = master.add_resource("test")
+        test.add_method(
+            "GET",
+            master_lambda_integration,
+            request_validator=request_validator,
+            request_parameters={
+                "method.request.querystring.status": False,
+            },
+            method_responses=method_response
+        )
 
 class ApprovalApi(Construct):
     def __init__(self, scope: Construct, id: str, *, rest_api: apigw.RestApi, api_v1_resource: apigw.IResource, request_validator: apigw.RequestValidator, master_lambda: _lambda.Function):
@@ -309,7 +319,7 @@ class ApprovalApi(Construct):
             request_validator=request_validator,
             request_models={"application/json": models["process_approval_model"]},
             method_responses=method_response
-        )        
+        )   
 
 
 class GeneralApplicationApi(Construct):

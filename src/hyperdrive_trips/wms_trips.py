@@ -151,7 +151,7 @@ def get_trips(event):
     
 def wms_trip_validate(event):
     """
-    Validates if a trip exists and is active based on trip ID.
+    Validates if a trip exists, is active, and matches the provided vehicle number.
     """
     try:
         query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
@@ -165,14 +165,15 @@ def wms_trip_validate(event):
         if not vehicle_num:
             return error_response(error="Failed", details="vehicleNum parameter is required", status_code=400)
 
-        # Combined query for efficiency
+        # Optimized Single Query
+        # Fetches trip existence and the assigned vehicle number in one go
         sql = text(f"""
         SELECT 
-            COUNT(*) OVER() AS trip_count,
-            f.vehicle_num as trip_vehicle_num
+            f.vehicle_num as assigned_vehicle_num
         FROM {HYPERDRIVE_SCHEMA}.trip t
         LEFT JOIN {HYPERDRIVE_SCHEMA}.fleet_mast f ON t.vehicle_id = f.fleet_id
         WHERE t.trip_id = :trip_id AND t.is_active IS TRUE
+        LIMIT 1
         """)
 
         params = {'trip_id': trip_id}
@@ -182,11 +183,15 @@ def wms_trip_validate(event):
         with postgres_c.begin() as connection:
             result = connection.execute(sql, params).fetchone()
 
-        trip_exists = result is not None and result[0] > 0  # Use index 0 for trip_count
-        is_same_vehicle = False
+        trip_exists = result is not None
+        assigned_vehicle = result[0] if trip_exists else None
         
-        if trip_exists:
-            is_same_vehicle = result[1] == vehicle_num  # Use index 1 for trip_vehicle_num
+        # Check if the provided vehicle matches the assigned one (case-insensitive for robustness)
+        is_same_vehicle = (
+            trip_exists and 
+            assigned_vehicle is not None and 
+            assigned_vehicle.lower().strip() == vehicle_num.lower().strip()
+        )
 
         logger.info(f"WMS trip validation result for trip_id {trip_id}: active={trip_exists}, same_vehicle={is_same_vehicle}")
 
@@ -196,11 +201,12 @@ def wms_trip_validate(event):
             "result": {
                 "tripId": trip_id,
                 "isActive": trip_exists,
-                "isSameVehicle": is_same_vehicle
+                "isSameVehicle": is_same_vehicle,
+                "assignedVehicle": assigned_vehicle
             }
         }
         return to_proxy_response(res)
 
     except Exception as e:
-        logger.error(f"Error validating WMS trip: {str(e)}")
+        logger.error(f"Error validating WMS trip: {str(e)}", exc_info=True)
         return error_response(error="Failed", status_code=500, details=f"An unexpected error occurred: {str(e)}")

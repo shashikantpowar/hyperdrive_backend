@@ -66,7 +66,7 @@ def query_suppliers(session, *, active_contracts=False, vendor_id=None, limit=10
 def supplier_list(**kwargs):
     params = (kwargs.get("params") or {})
     vendor_id = params.get("vendor_id")
-    limit = params.get("pageSize", 100)
+    limit = params.get("page_size", 100)
     offset = params.get("page", 0)
     search = params.get("search", "")
     active_contracts = params.get("active_contracts", False)
