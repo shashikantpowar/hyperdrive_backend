@@ -162,7 +162,7 @@ def list_fleet(**kwargs):
     - isBreakdown
     """
     params = kwargs.get("params") or {}
-    limit = int(params.get("pageSize", 10))
+    limit = int(params.get("page_size", 10))
     offset = int(params.get("page", 1))
     search = params.get("search", "")
     user_id = kwargs.get("token_data").get("employee_id")
