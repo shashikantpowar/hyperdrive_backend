@@ -366,11 +366,14 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
         if not trip_id_str:
             return error_response("Failed", 400, details=f"Missing required parameter: trip_id")
 
-        try:
-            trip_id = int(trip_id_str)
-        except ValueError:
-            logger.warning(f"Invalid trip_id provided: {trip_id_str}")
-            return error_response("Failed", 400, details=f"Invalid trip_id: '{trip_id_str}'. Must be a valid number.")
+        trip_id = trip_id_str
+        
+        if not str(trip_id).startswith("DEMO_") and trip_id != "DEMO":
+            try:
+                trip_id = int(trip_id_str)
+            except ValueError:
+                logger.warning(f"Invalid trip_id provided: {trip_id_str}")
+                return error_response("Failed", 400, details=f"Invalid trip_id: '{trip_id_str}'. Must be a valid number.")
 
         base_sql = text(f"""
             SELECT
@@ -782,7 +785,13 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
     """
     try:
         query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
-        trip_id = int(query_params.get('tripId', 0))
+        trip_id_str = query_params.get('tripId', '0')
+        trip_id = trip_id_str
+        if not str(trip_id).startswith("DEMO_") and trip_id != "DEMO":
+            try:
+                trip_id = int(trip_id_str)
+            except ValueError:
+                trip_id = 0
         driver_ph_no = query_params.get('driverPhNo', "").strip()
 
         print("inside tripProgressDetails function.........")
