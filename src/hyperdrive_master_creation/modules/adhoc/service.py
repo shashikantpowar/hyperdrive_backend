@@ -798,7 +798,7 @@ class AdhocTripService:
                      UPDATE {secrets.SCHEMA}.trip
                      SET is_nonops = TRUE,
                         updated_by = :updated_by,
-                        updated_at = timezone('Asia/Kolkata', NOW())
+                        updated_at = timezone('Asia/Kolkata', NOW()),
                         trip_status = 'NonOps'
                      WHERE trip_id = :tid
                  """)
