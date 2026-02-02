@@ -106,15 +106,25 @@ def main(event, context=None):
     query_params = event.get('queryStringParameters', {}) or {}
     body = get_payload(event) if method in ["POST", "PUT"] else {}
     
-    trip_id = str(
+    trip_id_raw = (
         query_params.get('tripId') or 
         query_params.get('trip_id') or 
         body.get('tripId') or 
         body.get('trip_id') or 
-        ""
+        "0"
     )
     user_id = token_data.get('employee_id')
-    is_demo_mode = trip_id.startswith("DEMO_") or query_params.get('mode', '').upper() == 'DEMO' or trip_id == "DEMO"
+    is_demo_mode = str(trip_id_raw).startswith("DEMO_") or query_params.get('mode', '').upper() == 'DEMO' or trip_id_raw == "DEMO"
+    
+    try:
+        if str(trip_id_raw).startswith("DEMO_"):
+            trip_id = int(str(trip_id_raw).split('_')[-1])
+        elif trip_id_raw == "DEMO":
+            trip_id = 0
+        else:
+            trip_id = int(trip_id_raw)
+    except (ValueError, TypeError):
+        trip_id = 0
 
     if is_demo_mode:
         import demo_service

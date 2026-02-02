@@ -1,24 +1,24 @@
 import json
 import logging
-from datetime import datetime, timedelta
+from datetime import datetime
 from sqlalchemy import text
 from config import postgres_c, HYPERDRIVE_SCHEMA
 from utils.http_response import to_proxy_response, error_response
-from utils.funcs import snack_to_camel_case
 
 logger = logging.getLogger(__name__)
 
 def get_initial_demo_state(trip_id, user_id):
     """Returns a fresh JSON state for a new demo trip."""
+    tid = int(trip_id)
     return {
-        "tripId": trip_id,
-        "tripReference": f"REF-{trip_id.split('_')[-1]}",
+        "tripId": tid,
+        "tripReference": f"DEMO-{tid:04d}",
         "tripDate": datetime.now().strftime('%Y-%m-%d'),
         "tripStatus": "Created",
         "routeName": "Hyderabad Local Delivery",
-        "sourceLocCode": "501",
+        "sourceLocCode": 501,
         "sourceLocName": "Hyderabad DC",
-        "sinkLocCode": "504",
+        "sinkLocCode": 504,
         "sinkLocName": "Uppal Store",
         "vehicleId": None,
         "driverPhNo": None,
@@ -27,7 +27,7 @@ def get_initial_demo_state(trip_id, user_id):
         "stops": [
             {
                 "track_id": 1,
-                "stop_code": "501",
+                "stop_code": 501,
                 "stop_name": "Store 1",
                 "sequence_order": 1,
                 "status": "Pending",
@@ -39,7 +39,7 @@ def get_initial_demo_state(trip_id, user_id):
             },
             {
                 "track_id": 2,
-                "stop_code": "502",
+                "stop_code": 502,
                 "stop_name": "Store 2",
                 "sequence_order": 2,
                 "status": "Pending",
@@ -51,7 +51,7 @@ def get_initial_demo_state(trip_id, user_id):
             },
             {
                 "track_id": 3,
-                "stop_code": "503",
+                "stop_code": 503,
                 "stop_name": "Store 3",
                 "sequence_order": 3,
                 "status": "Pending",
@@ -63,7 +63,7 @@ def get_initial_demo_state(trip_id, user_id):
             },
             {
                 "track_id": 4,
-                "stop_code": "504",
+                "stop_code": 504,
                 "stop_name": "Store 4",
                 "sequence_order": 4,
                 "status": "Pending",
@@ -84,15 +84,20 @@ def get_initial_demo_state(trip_id, user_id):
 # --- DATABASE OPERATIONS ---
 
 def get_or_create_demo_session(trip_id, user_id):
-    """Fetches existing session or initializes a new one in Aurora."""
+    """Fetches existing session or initializes a new one in Aurora. trip_id is INTEGER."""
+    tid = int(trip_id)
     with postgres_c.begin() as conn:
         sel = text(f"SELECT trip_state FROM {HYPERDRIVE_SCHEMA}.demo_trip_sessions WHERE user_id = :uid AND trip_id = :tid")
-        row = conn.execute(sel, {"uid": user_id, "tid": trip_id}).mappings().first()
+        row = conn.execute(sel, {"uid": user_id, "tid": tid}).mappings().first()
         
         if row:
-            return row["trip_state"]
+            state = row["trip_state"]
+            if isinstance(state, str):
+                state = json.loads(state)
+            state["tripId"] = tid
+            return state
         
-        new_state = get_initial_demo_state(trip_id, user_id)
+        new_state = get_initial_demo_state(tid, user_id)
         ins = text(f"""
             INSERT INTO {HYPERDRIVE_SCHEMA}.demo_trip_sessions (user_id, trip_id, trip_state)
             VALUES (:uid, :tid, :state)
@@ -100,31 +105,45 @@ def get_or_create_demo_session(trip_id, user_id):
         """)
         conn.execute(ins, {
             "uid": user_id,
-            "tid": trip_id,
+            "tid": tid,
             "state": json.dumps(new_state)
         })
         return new_state
 
 def save_demo_session(trip_id, user_id, state):
+    tid = int(trip_id)
     with postgres_c.begin() as conn:
         upd = text(f"UPDATE {HYPERDRIVE_SCHEMA}.demo_trip_sessions SET trip_state = :state WHERE user_id = :uid AND trip_id = :tid")
-        conn.execute(upd, {"uid": user_id, "tid": trip_id, "state": json.dumps(state)})
+        conn.execute(upd, {"uid": user_id, "tid": tid, "state": json.dumps(state)})
 
 def get_all_demo_sessions(user_id):
     """Retrieves all demo trips started by this user."""
     with postgres_c.begin() as conn:
         sel = text(f"SELECT trip_state FROM {HYPERDRIVE_SCHEMA}.demo_trip_sessions WHERE user_id = :uid")
         rows = conn.execute(sel, {"uid": user_id}).mappings().all()
-        return [row["trip_state"] for row in rows]
+        trips = []
+        for row in rows:
+            st = row["trip_state"]
+            if isinstance(st, str):
+                st = json.loads(st)
+            trips.append(st)
+        return trips
+
+def _get_next_demo_id():
+    """Returns the next available integer ID from the demo sessions table."""
+    with postgres_c.begin() as conn:
+        sel = text(f"SELECT COALESCE(MAX(trip_id), 0) FROM {HYPERDRIVE_SCHEMA}.demo_trip_sessions")
+        max_id = conn.execute(sel).scalar()
+        return (max_id or 0) + 1
 
 # --- MOCK API HANDLERS ---
 
 def handle_demo_get_trips(trip_id, user_id):
     """Mocks the /v1/trips/tripsList response. Returns one or all demo trips."""
-    if trip_id in ["DEMO", "DEMO_ALL", ""]:
+    if int(trip_id) == 0:
         trips = get_all_demo_sessions(user_id)
         if not trips:
-            trips = [get_or_create_demo_session("DEMO_01", user_id)]
+            trips = [get_or_create_demo_session(1, user_id)]
     else:
         state = get_or_create_demo_session(trip_id, user_id)
         trips = [state]
@@ -151,17 +170,17 @@ def handle_demo_get_route(trip_id, user_id):
 def handle_demo_assign_vehicle(trip_id, user_id, payload):
     state = get_or_create_demo_session(trip_id, user_id)
     state["tripStatus"] = "Assigned"
-    state["vehicleId"] = payload.get("vehicle_id")
-    state["driverPhNo"] = payload.get("driver_ph_no")
+    state["vehicleId"] = payload.get("vehicleId")
+    state["driverPhNo"] = payload.get("driverPhNo")
     save_demo_session(trip_id, user_id, state)
     return to_proxy_response({
         "statusCode": 200, 
         "msg": "Vehicle assigned (Demo Mode)", 
         "result": {
-            "tripId": trip_id,
-            "vehicleId": payload.get("vehicle_id"),
+            "tripId": int(trip_id),
+            "vehicleId": payload.get("vehicleId"),
             "rateId": 1001,
-            "driverPhNo": payload.get("driver_ph_no"),
+            "driverPhNo": payload.get("driverPhNo"),
             "tripStatus": "Assigned",
             "updatedBy": user_id
         }
@@ -176,7 +195,7 @@ def handle_demo_update_status(trip_id, user_id, payload):
         "statusCode": 200, 
         "msg": f"Status updated to {new_status} (Demo Mode)", 
         "result": {
-            "tripId": trip_id,
+            "tripId": int(trip_id),
             "tripStatus": new_status
         }
     })
@@ -190,7 +209,7 @@ def handle_demo_end_trip(trip_id, user_id):
         "statusCode": 200, 
         "msg": "Success", 
         "result": {
-            "tripId": trip_id,
+            "tripId": int(trip_id),
             "tripStatus": "Ended"
         }
     })
@@ -220,7 +239,7 @@ def handle_demo_update_track(trip_id, user_id, payload):
         "statusCode": 200, 
         "msg": "Success", 
         "result": {
-            "tripId": trip_id, 
+            "tripId": int(trip_id), 
             "trackId": track_id, 
             "status": status, 
             "tripImageId": None, 
@@ -278,14 +297,14 @@ def handle_demo_progress_details(trip_id, user_id):
 
 def handle_demo_assign_padlock(trip_id, user_id, payload):
     state = get_or_create_demo_session(trip_id, user_id)
-    asset_id = payload.get("asset_id")
-    state["padlockId"] = asset_id or "LOCK-12345"
+    asset_id = payload.get("assetId")
+    state["padlockId"] = asset_id or 12345
     save_demo_session(trip_id, user_id, state)
     return to_proxy_response({
         "statusCode": 200,
         "msg": "Assigned successfully (Demo Mode)",
         "result": {
-            "tripId": trip_id,
+            "tripId": int(trip_id),
             "padlockId": state["padlockId"],
             "tripStatus": state["tripStatus"],
             "updatedAt": datetime.now().strftime('%Y-%m-%d %H:%M:%S')
@@ -300,7 +319,7 @@ def handle_demo_unassign_padlock(trip_id, user_id):
         "statusCode": 200, 
         "msg": "Unassigned successfully (Demo Mode)",
         "result": {
-            "tripId": trip_id,
+            "tripId": int(trip_id),
             "padlockId": None,
             "tripStatus": state["tripStatus"]
         }
@@ -311,13 +330,13 @@ def handle_demo_open_padlock(trip_id, user_id, payload):
     return to_proxy_response({
         "statusCode": 200,
         "msg": "Success (Demo Mode)",
-        "result": {"tripId": trip_id, "padlockId": state.get("padlockId"), "plOpen": True}
+        "result": {"tripId": int(trip_id), "padlockId": state.get("padlockId"), "plOpen": True}
     })
 
 def handle_demo_update_padlock_status(trip_id, user_id, payload):
     state = get_or_create_demo_session(trip_id, user_id)
     status = payload.get("status", False)
-    track_id = payload.get("track_id")
+    track_id = payload.get("trackId")
     
     for stop in state.get("stops", []):
         if stop.get("track_id") == track_id:
@@ -329,8 +348,8 @@ def handle_demo_update_padlock_status(trip_id, user_id, payload):
         "statusCode": 200,
         "msg": "Success (Demo Mode)",
         "result": {
-            "tripId": trip_id,
-            "padlockId": state.get("padlockId", "DEMO-LOCK"),
+            "tripId": int(trip_id),
+            "padlockId": state.get("padlockId", 0),
             "plOpen": status,
             "updatedAt": datetime.now().strftime('%Y-%m-%d %H:%M:%S')
         }
@@ -338,7 +357,7 @@ def handle_demo_update_padlock_status(trip_id, user_id, payload):
 
 def handle_demo_update_breakdown_vehicle(trip_id, user_id, payload):
     state = get_or_create_demo_session(trip_id, user_id)
-    fleet_id = payload.get("vehicle_id")
+    fleet_id = payload.get("vehicleId")
     action = payload.get("action")
     
     if action == "assign":
@@ -353,7 +372,7 @@ def handle_demo_update_breakdown_vehicle(trip_id, user_id, payload):
         "statusCode": 200,
         "msg": msg,
         "result": {
-            "tripId": trip_id,
+            "tripId": int(trip_id),
             "vehicleId": state.get("breakdownVehicleId"),
             "tripStatus": state["tripStatus"]
         }
@@ -361,13 +380,12 @@ def handle_demo_update_breakdown_vehicle(trip_id, user_id, payload):
 
 def handle_demo_create_breakdown_trip(trip_id, user_id, payload):
     state = get_or_create_demo_session(trip_id, user_id)
-    
     state["tripStatus"] = "Breakdown"
     
-    new_trip_id = f"DEMO_BRK_{trip_id.split('_')[-1]}"
+    new_trip_id = _get_next_demo_id()
     new_state = get_initial_demo_state(new_trip_id, user_id)
     new_state["tripReference"] = f"BRK-{state['tripReference']}"
-    new_state["vehicleId"] = payload.get("vehicle_id") or payload.get("new_vehicle_number") or 999
+    new_state["vehicleId"] = payload.get("vehicleId") or 999
     new_state["tripStatus"] = "Assigned"
     
     save_demo_session(trip_id, user_id, state)
@@ -377,7 +395,7 @@ def handle_demo_create_breakdown_trip(trip_id, user_id, payload):
         "statusCode": 200,
         "msg": "Breakdown trip created (Demo Mode)",
         "result": {
-            "originalTripId": trip_id,
+            "originalTripId": int(trip_id),
             "newTripId": new_trip_id,
             "status": "Success"
         }
