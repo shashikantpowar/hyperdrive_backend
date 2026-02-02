@@ -239,8 +239,12 @@ class FleetService:
         if gross <= 0 or unladen <= 0 or payload_wt <= 0:
             raise PayloadDifference
 
-        gross_ton = gross / 1000.0
-        unladen_ton = unladen / 1000.0
+        if gross > 100:
+            gross_ton = gross / 1000.0
+            unladen_ton = unladen / 1000.0
+        else:
+            gross_ton = gross
+            unladen_ton = unladen
 
         print("🐍 gross_ton", gross_ton)
         print("🐍 unladen_ton", unladen_ton)

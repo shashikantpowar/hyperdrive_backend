@@ -61,7 +61,7 @@ def handle_get_created_trips(event, token_data=None, _is_global=False, _allowed_
 
         # Authorization check and parameter validation
         page = int(query_params.get('page', 1))
-        page_size = int(query_params.get('page_size', 20))
+        page_size = int(query_params.get('pageSize', 20))
         order = query_params.get('sortOrder', 'DESC')
         print("🐍 File: hyperdrive_trips/get_trips.py | Line: 41 | handle_get_created_trips ~ query_params",query_params)
         
@@ -73,13 +73,24 @@ def handle_get_created_trips(event, token_data=None, _is_global=False, _allowed_
 
         where_clauses = ["t.trip_date > CURRENT_DATE - INTERVAL '30 days' AND (t.adhoc_approval_status in ('Approved') or adhoc_approval_status is null)"]
 
+        # Add location-based filtering if allowed locations are specified
+        if _allowed_locations and len(_allowed_locations) > 0:
+            # Convert location strings to integers for trip_track.loc comparison
+            location_ints = [int(loc) for loc in _allowed_locations]
+            location_placeholders = ', '.join([f':loc_{i}' for i in range(len(location_ints))])
+            # Filter trips that have at least one location in trip_track that matches allowed locations
+            where_clauses.append(f"EXISTS (SELECT 1 FROM {HYPERDRIVE_SCHEMA}.trip_track tt_filter WHERE tt_filter.trip_id = t.trip_id AND tt_filter.loc IN ({location_placeholders}))")
+            # Add parameters for each allowed location
+            for i, loc in enumerate(location_ints):
+                params[f'loc_{i}'] = loc
+
         # Add conditional filters
         if 'user' in query_params:
             where_clauses.append("t.updated_by = :user_param")
             params['user_param'] = query_params['user']
-        if 'trip_date' in query_params:
+        if 'tripDate' in query_params:
             where_clauses.append("t.trip_date = :trip_date_param")
-            params['trip_date_param'] = query_params['trip_date']
+            params['trip_date_param'] = query_params['tripDate']
         if 'origin' in query_params:
             where_clauses.append("sl.loc = :origin_param")
             params['origin_param'] = f"{query_params['origin']}"
@@ -90,12 +101,12 @@ def handle_get_created_trips(event, token_data=None, _is_global=False, _allowed_
             params['destination_param'] = f"{query_params['destination']}"
             # where_clauses.append("dl.loc_name ILIKE :destination_param")
             # params['destination_param'] = f"%{query_params['destination']}%"
-        if 'trip_status' in query_params:
+        if 'tripStatus' in query_params:
             where_clauses.append("t.trip_status = :status_param")
-            params['status_param'] = query_params['trip_status']
-        if 'search_key' in query_params:
+            params['status_param'] = query_params['tripStatus']
+        if 'searchKey' in query_params:
             where_clauses.append("(t.trip_id::TEXT ILIKE :search_param OR ru.route_name ILIKE :search_param OR t.trip_reference ILIKE :search_param)")
-            params['search_param'] = f"%{query_params['search_key']}%"
+            params['search_param'] = f"%{query_params['searchKey']}%"
 
         where_clause_str = " AND ".join(where_clauses)
         
@@ -154,6 +165,7 @@ def handle_get_created_trips(event, token_data=None, _is_global=False, _allowed_
                 t.trip_locked_by,
                 ad.name as trip_locked_by_name,
                 COALESCE(cp.total_planned_stops, 0) AS stops_count,
+                ARRAY_AGG(DISTINCT tt.loc) AS stops,
                 -- Calculate non-ops count from trip_track
                 COALESCE(COUNT(DISTINCT CASE WHEN (tt.is_active IS FALSE AND tt.loc_type='stop') THEN tt.loc END), 0) AS non_ops_count,
                 cw.weight AS dispatch_wt,
@@ -561,17 +573,17 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
         # stops.append(route_df["sink_loc_code"])
         # print("🐍 File: hyperdrive_trips/get_trips.py | Line: 516 | get_trip_route ~ stops_list",stops)
 
-        stops_sorted = sorted(stops, key=lambda x: x.get("sequenceOrder", 0))
-        stops_list = [stop.get("stopCode") for stop in stops_sorted if stop.get("isActive") == False]
-        if stops_list:
-            try:
-                total_km, total_min = calculate_updated_distance(stops_sorted)
-            except Exception as error:
-                print(error)
-                total_km, total_min = 0, 0
-            if total_km != 0:
-                route_df['est_km'] = round(total_km, 2)
-                route_df['est_time'] = round(total_min, 2)
+        # stops_sorted = sorted(stops, key=lambda x: x.get("sequenceOrder", 0))
+        # stops_list = [stop.get("stopCode") for stop in stops_sorted if stop.get("isActive") == False]
+        # if stops_list:
+        #     try:
+        #         total_km, total_min = calculate_updated_distance(stops_sorted)
+        #     except Exception as error:
+        #         print(error)
+        #         total_km, total_min = 0, 0
+        #     if total_km != 0:
+        #         route_df['est_km'] = round(total_km, 2)
+        #         route_df['est_time'] = round(total_min, 2)
 
         # Generate the URLs if the keys exist
         preload_url = ""

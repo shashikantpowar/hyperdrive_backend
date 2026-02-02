@@ -309,7 +309,7 @@ class ApprovalApi(Construct):
             request_validator=request_validator,
             request_models={"application/json": models["process_approval_model"]},
             method_responses=method_response
-        )        
+        )   
 
 
 class GeneralApplicationApi(Construct):

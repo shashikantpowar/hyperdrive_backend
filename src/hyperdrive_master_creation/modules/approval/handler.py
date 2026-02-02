@@ -106,7 +106,7 @@ def lists(**kwargs):
     user_filter = False
 
     try:
-        limit  = int(params.get("pageSize", 10)) or 10
+        limit  = int(params.get("page_size", 10)) or 10
     except Exception:
         limit = 10
 
