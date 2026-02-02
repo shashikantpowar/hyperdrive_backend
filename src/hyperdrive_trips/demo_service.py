@@ -88,7 +88,7 @@ def get_or_create_demo_session(trip_id, user_id):
     tid = int(trip_id)
     with postgres_c.begin() as conn:
         sel = text(f"SELECT trip_state FROM {HYPERDRIVE_SCHEMA}.demo_trip_sessions WHERE user_id = :uid AND trip_id = :tid")
-        row = conn.execute(sel, {"uid": user_id, "tid": tid}).mappings().first()
+        row = conn.execute(sel, {"uid": user_id, "tid": str(tid)}).mappings().first()
         
         if row:
             state = row["trip_state"]
