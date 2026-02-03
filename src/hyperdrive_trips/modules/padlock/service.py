@@ -218,8 +218,8 @@ class PadlockProcess():
             raise Exception(f"Padlock is attached to another trip: {assigned.get('trip_reference')}")
 
         distance_m = self.haversine(float(lat), float(lng), store.get("latitude"), store.get("longitude")) * 1000
-        # if distance_m > 5000:
-        #     raise Exception(f"Location too far: {int(distance_m)} metres")
+        if distance_m > 2000:
+            raise Exception(f"Location is too far from the store ({round(distance_m)}m). Please try again from the correct location.")
         row = {"trip_id": trip_id, "padlock_id": trip.get("device_id"), "pl_open": True}
         result = {snack_to_camel_case(k): v for k, v in dict(row).items()} if row else {}
         return result    
