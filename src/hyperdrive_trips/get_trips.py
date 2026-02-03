@@ -20,6 +20,34 @@ formatter = logging.Formatter('%(asctime)s - %(levelname)s - %(message)s')
 handler.setFormatter(formatter)
 logger.addHandler(handler)
 
+def safe_parse_frequency(value):
+    """
+    Ensures the output is always a list. 
+    Parses JSON strings/literals or wraps single strings in a list.
+    """
+    if value is None:
+        return []
+    
+    # If it's already a list (unlikely from SQL, but good for safety)
+    if isinstance(value, list):
+        return value
+
+    if isinstance(value, str):
+        try:
+            # Try parsing if it looks like a list structure
+            if value.startswith('['):
+                parsed = json.loads(value.replace("'", '"')) # Ensure double quotes for JSON
+                return parsed if isinstance(parsed, list) else [parsed]
+            
+            # Fallback for Python literals like "['Mon', 'Tue']"
+            parsed = literal_eval(value)
+            return parsed if isinstance(parsed, list) else [parsed]
+        except (ValueError, SyntaxError, json.JSONDecodeError):
+            # If it's just a plain string like "ONCE", return ["ONCE"]
+            return [value]
+            
+    # For any other data type (int, float), wrap it in a list
+    return [value]
 
 def _get_or_fetch_distance(s, from_loc: int, to_loc: int) -> tuple[float, int]:
     sel = text(f"""
@@ -366,11 +394,14 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
         if not trip_id_str:
             return error_response("Failed", 400, details=f"Missing required parameter: trip_id")
 
-        try:
-            trip_id = int(trip_id_str)
-        except ValueError:
-            logger.warning(f"Invalid trip_id provided: {trip_id_str}")
-            return error_response("Failed", 400, details=f"Invalid trip_id: '{trip_id_str}'. Must be a valid number.")
+        trip_id = trip_id_str
+        
+        if not str(trip_id).startswith("DEMO_") and trip_id != "DEMO":
+            try:
+                trip_id = int(trip_id_str)
+            except ValueError:
+                logger.warning(f"Invalid trip_id provided: {trip_id_str}")
+                return error_response("Failed", 400, details=f"Invalid trip_id: '{trip_id_str}'. Must be a valid number.")
 
         base_sql = text(f"""
             SELECT
@@ -732,7 +763,7 @@ def get_route_details(event, token_data=None, _is_global=False, _allowed_locatio
                 status_code=404,
                 details=f"Route not found with ID: {route_id}"
             )
-        route_details_df['frequency'] = route_details_df['frequency'].apply(literal_eval)
+        route_details_df['frequency'] = route_details_df['frequency'].apply(safe_parse_frequency)
         # Get the route record
         route_record = route_details_df.iloc[0]
         
@@ -782,7 +813,13 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
     """
     try:
         query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
-        trip_id = int(query_params.get('tripId', 0))
+        trip_id_str = query_params.get('tripId', '0')
+        trip_id = trip_id_str
+        if not str(trip_id).startswith("DEMO_") and trip_id != "DEMO":
+            try:
+                trip_id = int(trip_id_str)
+            except ValueError:
+                trip_id = 0
         driver_ph_no = query_params.get('driverPhNo', "").strip()
 
         print("inside tripProgressDetails function.........")
