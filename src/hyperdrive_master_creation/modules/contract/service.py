@@ -137,10 +137,21 @@ class ContractService:
         sort_by = params.get("sort_by")
         sort_order = params.get("sort_order")
         dc_city_list = params.get("dc_city_list")
+        route_id = params.get("route_id")
 
         if dc_city_list:
             where.append("dc_city IN :dc_city_list")
             params["dc_city_list"] = tuple(dc_city_list)
+
+        if route_id:
+            q = text(f"""
+                SELECT contract_id from {secrets.SCHEMA}.rate_mast
+                WHERE trip_rate_route_id = :route_id
+            """)
+            rows = self.c.execute(q, {"route_id": route_id}).fetchall()
+            contract_ids = [row[0] for row in rows]
+            where.append("contract_id IN :contract_ids")
+            params["contract_ids"] = tuple(contract_ids)
 
         if (sort_by and not sort_order) or (sort_order and not sort_by):
             raise
