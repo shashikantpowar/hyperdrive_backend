@@ -12,7 +12,11 @@ from utils.constants import TRIP_VIEW, TRIP_WRITE, SUCCESS
 from utils.http_response import *
 
 import sys
-sys.path.append('/mnt/hyperdrive/python3-11')
+if HYPERDRIVE_SCHEMA == 'hyperdrive':
+    sys.path.append('/mnt/hyperdrive/python3-11')
+else:
+    sys.path.append('/mnt/hyperdrive-uat/python3-11')
+
 import google.generativeai as genai
 # Logging setup
 logger = logging.getLogger(__name__)

@@ -106,16 +106,25 @@ def main(event, context=None):
     query_params = event.get('queryStringParameters', {}) or {}
     body = get_payload(event) if method in ["POST", "PUT"] else {}
     
-    # trip_id_raw = (
-    #     query_params.get('tripId') or 
-    #     query_params.get('trip_id') or 
-    #     body.get('tripId') or 
-    #     body.get('trip_id') or 
-    #     "0"
-    # )
+    trip_id_raw = (
+        query_params.get('tripId') or 
+        query_params.get('trip_id') or 
+        body.get('tripId') or 
+        body.get('trip_id') or 
+        "0"
+    )
     # user_id = token_data.get('employee_id')
     # is_demo_mode = str(trip_id_raw).startswith("DEMO_") or query_params.get('mode', '').upper() == 'DEMO' or trip_id_raw == "DEMO"
     
+    # try:
+    #     if str(trip_id_raw).startswith("DEMO_"):
+    #         trip_id = int(str(trip_id_raw).split('_')[-1])
+    #     elif trip_id_raw == "DEMO":
+    #         trip_id = 0
+    #     else:
+    #         trip_id = int(trip_id_raw)
+    # except (ValueError, TypeError):
+    #     trip_id = 0
     # try:
     #     if str(trip_id_raw).startswith("DEMO_"):
     #         trip_id = int(str(trip_id_raw).split('_')[-1])
@@ -129,7 +138,36 @@ def main(event, context=None):
     # if is_demo_mode:
     #     import demo_service
     #     logger.info(f"Demo Mode detected. Trip: {trip_id}, User: {user_id}")
+    # if is_demo_mode:
+    #     import demo_service
+    #     logger.info(f"Demo Mode detected. Trip: {trip_id}, User: {user_id}")
         
+    #     if raw_path == '/v1/trips/tripsList':
+    #         return demo_service.handle_demo_get_trips(trip_id, user_id)
+    #     if raw_path == '/v1/trips/tripRoute':
+    #         return demo_service.handle_demo_get_route(trip_id, user_id)
+    #     if raw_path == '/v1/trips/assignVehicle':
+    #         return demo_service.handle_demo_assign_vehicle(trip_id, user_id, body)
+    #     if raw_path == '/v1/trips/updateTripStatus':
+    #         return demo_service.handle_demo_update_status(trip_id, user_id, body)
+    #     if raw_path == '/v1/trips/updateTripTrack':
+    #         return demo_service.handle_demo_update_track(trip_id, user_id, body)
+    #     if raw_path == '/v1/trips/endTrip':
+    #         return demo_service.handle_demo_end_trip(trip_id, user_id)
+    #     if raw_path == '/v1/trips/tripProgressDetails':
+    #         return demo_service.handle_demo_progress_details(trip_id, user_id)
+    #     if raw_path == '/v1/trips/assignPadlock':
+    #         return demo_service.handle_demo_assign_padlock(trip_id, user_id, body)
+    #     if raw_path == '/v1/trips/unassignPadlock':
+    #         return demo_service.handle_demo_unassign_padlock(trip_id, user_id)
+    #     if raw_path == '/v1/trips/openPadlock':
+    #         return demo_service.handle_demo_open_padlock(trip_id, user_id, body)
+    #     if raw_path == '/v1/trips/updatePadlockStatus':
+    #         return demo_service.handle_demo_update_padlock_status(trip_id, user_id, body)
+    #     if raw_path == '/v1/trips/updateTripBreakdownVehicle':
+    #         return demo_service.handle_demo_update_breakdown_vehicle(trip_id, user_id, body)
+    #     if raw_path == '/v1/trips/createBrkdownTrip':
+    #         return demo_service.handle_demo_create_breakdown_trip(trip_id, user_id, body)
     #     if raw_path == '/v1/trips/tripsList':
     #         return demo_service.handle_demo_get_trips(trip_id, user_id)
     #     if raw_path == '/v1/trips/tripRoute':
