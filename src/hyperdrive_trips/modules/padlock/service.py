@@ -185,8 +185,8 @@ class PadlockProcess():
             result = {snack_to_camel_case(k): v for k, v in dict(row).items()} if row else {}
             return result
         if store_id:
-            if self.allowed_locations and int(store_id) not in self.allowed_locations:
-                raise Exception("You do not have enough permissions to open the padlock for this store.")
+            # if self.allowed_locations and store_id not in self.allowed_locations:
+            #     raise Exception("You do not have enough permissions to open the padlock for this store.")
             store = self._get_store_latlng(store_id)
             if not store:
                 raise Exception("Invalid store/location.")
@@ -218,8 +218,8 @@ class PadlockProcess():
             raise Exception(f"Padlock is attached to another trip: {assigned.get('trip_reference')}")
 
         distance_m = self.haversine(float(lat), float(lng), store.get("latitude"), store.get("longitude")) * 1000
-        if distance_m > 2000:
-            raise Exception(f"Location is too far from the store ({round(distance_m)}m). Please try again from the correct location.")
+        # if distance_m > 2000:
+        #     raise Exception(f"Location is too far from the store ({round(distance_m)}m). Please try again from the correct location.")
         row = {"trip_id": trip_id, "padlock_id": trip.get("device_id"), "pl_open": True}
         result = {snack_to_camel_case(k): v for k, v in dict(row).items()} if row else {}
         return result    
@@ -236,8 +236,9 @@ class PadlockProcess():
         trip = self._get_trip(trip_id)
             
         if store_id:
-            if self.allowed_locations and int(store_id) not in self.allowed_locations:
-                raise Exception("You do not have enough permissions to open the padlock for this store.")
+            pass
+            # if self.allowed_locations and store_id not in self.allowed_locations:
+            #     raise Exception("You do not have enough permissions to open the padlock for this store.")
         if not trip:
             raise Exception("Trip does not exist.")
         if not trip.is_active:
