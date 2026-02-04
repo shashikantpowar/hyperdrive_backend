@@ -56,7 +56,6 @@ DB_HOST=hyperdrive_secret_json["DB_HOST"]
 DB_PORT=hyperdrive_secret_json["DB_PORT"]
 MORE_SSO_PUBLIC_KEY_URI = hyperdrive_secret_json["SSO_PUBLIC_KEY_URI"]
 
-JWT_SECRET_KEY = hyperdrive_secret_json["JWT_SECRET_KEY"]
 MORE_SSO_PUBLIC_KEY_URI = hyperdrive_secret_json["SSO_PUBLIC_KEY_URI"]
 GEMINI_API_KEY = hyperdrive_secret_json.get("GOOGLE_API_KEY")
 
