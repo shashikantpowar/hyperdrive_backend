@@ -391,9 +391,9 @@ def normalize_idfy_to_surepass(task: dict) -> dict:
             "tax_upto": src.get("mv_tax_upto"),
             "fit_up_to": src.get("fitness_upto"),
             "pucc_upto": src.get("puc_valid_upto"),
-            "vehicle_gross_weight": round(float(src.get("gross_vehicle_weight") or 0) / 1000, 3),
-            "unladen_weight": round(float(src.get("unladden_weight") or 0) / 1000, 3),
-            "payload_wt": round((float(src.get("gross_vehicle_weight") or 0) - float(src.get("unladden_weight") or 0)) / 1000, 3),
+            "vehicle_gross_weight": str(round(float(src.get("gross_vehicle_weight") or 0) / 1000, 3)),
+            "unladen_weight": str(round(float(src.get("unladden_weight") or 0) / 1000, 3)),
+            "payload_wt": str(round((float(src.get("gross_vehicle_weight") or 0) - float(src.get("unladden_weight") or 0)) / 1000, 3)),
             "body_type": src.get("body_type"),
             "no_cylinders": src.get("number_of_cylinder"),
             "state": src.get("state"),
@@ -545,11 +545,11 @@ def surepass_verification(rc_number: str, user_id=None) -> dict:
             unladen = float(v_data.get("unladen_weight") or 0)
             
             if gross > 100:
-                v_data["vehicle_gross_weight"] = round(gross / 1000, 3)
-                v_data["unladen_weight"] = round(unladen / 1000, 3)
-                v_data["payload_wt"] = round((gross - unladen) / 1000, 3)
+                v_data["vehicle_gross_weight"] = str(round(gross / 1000, 3))
+                v_data["unladen_weight"] = str(round(unladen / 1000, 3))
+                v_data["payload_wt"] = str(round((gross - unladen) / 1000, 3))
             else:
-                v_data["payload_wt"] = round(gross - unladen, 3)
+                v_data["payload_wt"] = str(round(gross - unladen, 3))
 
         upsert_vehicle_details(rc_number, data)
         return data
