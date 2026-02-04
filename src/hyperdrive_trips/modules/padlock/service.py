@@ -185,7 +185,7 @@ class PadlockProcess():
             result = {snack_to_camel_case(k): v for k, v in dict(row).items()} if row else {}
             return result
         if store_id:
-            if self.allowed_locations and int(store_id) not in self.allowed_locations:
+            if self.allowed_locations and str(store_id) not in self.allowed_locations:
                 raise Exception("You do not have enough permissions to open the padlock for this store.")
             store = self._get_store_latlng(store_id)
             if not store:
@@ -236,7 +236,7 @@ class PadlockProcess():
         trip = self._get_trip(trip_id)
             
         if store_id:
-            if self.allowed_locations and int(store_id) not in self.allowed_locations:
+            if self.allowed_locations and str(store_id) not in self.allowed_locations:
                 raise Exception("You do not have enough permissions to open the padlock for this store.")
         if not trip:
             raise Exception("Trip does not exist.")
