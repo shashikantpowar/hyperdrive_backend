@@ -105,7 +105,7 @@ def validate_padlock_image(s3_key, trip_id):
             return extracted_text, None
 
     except Exception as exc:
-        logger.error(f"Padlock validation failed: {exc}", exc_info=True)
+        logger.error(f"Padlock validation issue: {exc}", exc_info=True)
         return None, error_response(error="Failed", status_code=500, details=f"Padlock validation failed: {str(exc)}")
 
 @require_scope_or_location([TRIP_WRITE], "presigned url generation")
@@ -184,7 +184,7 @@ def pre_signed_url_post(event: dict, token_data=None, _is_global=False, _allowed
 
 
     except Exception as exc:
-        logger.exception("S3 presigned URL generation failed")
+        logger.exception("S3 presigned URL generation issue")
         return error_response(
             error="Failed",
             status_code=500,
