@@ -125,10 +125,10 @@ class FleetService:
             return response
             
         except requests.exceptions.HTTPError as e:
-            print(f"❌ HTTP Error from Surepass API: {e.response.status_code} {e.response.text}")
+            print(f"❌ Response from Surepass API: {e.response.status_code} {e.response.text}")
             return None
         except requests.exceptions.RequestException as e:
-            print(f"❌ Network or connection error: {e}")
+            print(f"❌ Network or connection issues: {e}")
             return None
 
     def create(self, payload):

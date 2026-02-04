@@ -633,14 +633,14 @@ def verify_vehicle_details(**kwargs):
             try:
                 vehicle_data = surepass_verification(rc_id_number, user_id=user_id)
             except Exception as e:
-                print(f"⚠️ Surepass failed → IDfy fallback: {e}")
+                print(f"⚠️ Surepass → IDfy fallback: {e}")
             try:
                 request_id = idfy_submit_rc_task(rc_id_number, user_id=user_id)
                 idfy_task = idfy_poll_rc_result(request_id, user_id=user_id)
                 vehicle_data = normalize_idfy_to_surepass(idfy_task)
                 upsert_vehicle_details(rc_id_number, vehicle_data)
             except Exception as e:
-                print(f"⚠️ Idify failed → {e}")
+                print(f"⚠️ Idify → {e}")
 
         result = {
             "rcIdNumber": rc_id_number,
@@ -657,7 +657,7 @@ def verify_vehicle_details(**kwargs):
         return error_response(status_code=404, error=f"File not found in S3: {s3_key}")
 
     except requests.exceptions.RequestException as e:
-        print(f"❌ Surepass API error: {e}")
+        print(f"❌ Surepass API : {e}")
         return error_response(status_code=502, error="Failed to fetch vehicle details from Surepass API.")
 
     except Exception as e:
