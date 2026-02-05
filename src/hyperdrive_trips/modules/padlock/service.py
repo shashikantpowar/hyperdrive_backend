@@ -340,7 +340,7 @@ class PadlockProcess():
             """)
         row = self.session.execute(update_q,{"t": trip_id,"l": store_id, "u": str(self.user_id), "src": source, "tid": track_id}).mappings().fetchone()
         
-        if battery_percentage is not None and trip.get("padlock_id"):
+        if battery_percentage is not None and trip.get("padlock_id") and source == "sdk":
             update_padlock_sql = text(f"""
                 UPDATE {HYPERDRIVE_SCHEMA}.padlock_mast
                 SET battery_perc = :bp,
