@@ -435,6 +435,7 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
                         LEFT JOIN master.loc ssml ON tt.loc = ssml.loc
                         WHERE tt.trip_id = t.trip_id 
                         AND tt.loc_type IN ('stop', 'breakdown')
+                        AND tt.is_active IS TRUE
                         ORDER BY tt.sequence_order ASC
                         LIMIT 1
                     ), 
