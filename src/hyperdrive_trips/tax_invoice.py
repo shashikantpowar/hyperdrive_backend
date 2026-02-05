@@ -223,7 +223,12 @@ def generate_tax_invoice(event, token_data=None, auth=None):
         final_df['SlNo'] = range(1,len(final_df)+1)
         final_df['StateCesAmt'] = 0
         final_df['TOTAL_ADVLRM_AMOUNT'] =  final_df['ADVLRM_AMOUNT'].sum()
-        final_item_df= final_df[['SlNo', 'IS_SERVICE','HSN_CODE', 'PRDDESC','QTY_EXPECTED','UOM','UNIT_PRICE','TOTAL_AMNT','AssessibleValue', 'CGST', 'SGST','IGST', 'GST_RATE','CESS','CESS_AMNT','ADVLRM_AMOUNT','StateCesAmt','TOTAL_ITEM_VALUE']]
+        final_df = final_df.assign(CgstAmt = lambda x: (x['TOTAL_AMNT']*x['CGST']/100))
+        final_df = final_df.assign(SgstAmt = lambda x: (x['TOTAL_AMNT']*x['SGST']/100))
+        final_df = final_df.assign(IgstAmt = lambda x: (x['TOTAL_AMNT']*x['IGST']/100))
+
+        final_item_df= final_df[['SlNo', 'IS_SERVICE','HSN_CODE', 'PRDDESC','QTY_EXPECTED','UOM','UNIT_PRICE','TOTAL_AMNT','AssessibleValue', 'CGST', 'SGST','IGST','CgstAmt','SgstAmt','IgstAmt','GST_RATE','CESS','CESS_AMNT','ADVLRM_AMOUNT','StateCesAmt','TOTAL_ITEM_VALUE']]
+
 
         final_item_df = final_item_df.assign(
         CesNonAdvlAmt=0,              
