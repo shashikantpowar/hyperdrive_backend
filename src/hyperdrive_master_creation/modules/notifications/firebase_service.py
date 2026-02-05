@@ -46,7 +46,7 @@ class FirebaseService:
             except Exception as e:
                 logger.error(f"Failed to initialize Firebase app: {e}")
         except Exception as e:
-            logger.error(f"Unexpected error initializing Firebase: {e}")
+            logger.info(f"Unexpected error initializing Firebase: {e}")
 
     def get_tokens(self, conn, user_ids: List[int]) -> List[str]:
         """Fetches distinct FCM tokens for user IDs."""
@@ -89,7 +89,7 @@ class FirebaseService:
                 for idx, resp in enumerate(response.responses):
                     if not resp.success:
                         failed_tokens.append(tokens[idx])
-                        logger.error(f"Failed to send to token {tokens[idx]}: {resp.exception}")
+                        logger.info(f"Failed to send to token {tokens[idx]}: {resp.exception}")
 
         except Exception as e:
             logger.exception(f"Error sending FCM multicast: {e}")
@@ -129,7 +129,7 @@ class FirebaseService:
             conn.execute(delete_sql, {"tokens": tuple(tokens)})
             conn.commit()
         except Exception as e:
-            logger.error(f"Error pruning tokens: {e}")
+            logger.info(f"Error pruning tokens: {e}")
 
     def register_token(self, conn, user_id: str, token: str, device_type: str = "unknown"):
         """Registers or updates a device token for a user."""
@@ -143,5 +143,5 @@ class FirebaseService:
             conn.execute(sql, {"uid": str(user_id), "token": token, "dtype": device_type})
             logger.info(f"Registered FCM token for user {user_id}")
         except Exception as e:
-            logger.error(f"Error registering FCM token: {e}")
+            logger.info(f"Error registering FCM token: {e}")
             raise

@@ -1282,7 +1282,7 @@ def end_trip(payload, token_data=None, _allowed_locations=None):
                             approver_id=None
                         )
                     except Exception as ex:
-                        logger.error(f"Failed to raise approval for trip {trip_id}: {ex}")
+                        logger.info(f"Failed to raise approval for trip {trip_id}: {ex}")
                         return error_response("Failed", 500, f"Error raising approval: {str(ex)}") 
 
             # 1. UPDATE the trip status

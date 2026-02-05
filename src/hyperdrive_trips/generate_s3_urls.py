@@ -74,7 +74,7 @@ def validate_padlock_image(s3_key, trip_id):
             trip_result = connection.execute(trip_padlock_query, {"trip_id": trip_id}).fetchone()
             
             if not trip_result or not trip_result[0]:
-                logger.error(f"No padlock assigned to trip {trip_id}")
+                logger.info(f"No padlock assigned to trip {trip_id}")
                 return None, error_response(
                     error="Failed",
                     status_code=400,
@@ -94,7 +94,7 @@ def validate_padlock_image(s3_key, trip_id):
             }).fetchone()
             
             if not padlock_result:
-                logger.error(f"Padlock mismatch: extracted '{extracted_text}' does not match assigned padlock for trip {trip_id}")
+                logger.info(f"Padlock mismatch: extracted '{extracted_text}' does not match assigned padlock for trip {trip_id}")
                 return None, error_response(
                     error="Failed",
                     status_code=400,
@@ -105,7 +105,7 @@ def validate_padlock_image(s3_key, trip_id):
             return extracted_text, None
 
     except Exception as exc:
-        logger.error(f"Padlock validation issue: {exc}", exc_info=True)
+        logger.info(f"Padlock validation issue: {exc}", exc_info=True)
         return None, error_response(error="Failed", status_code=500, details=f"Padlock validation failed: {str(exc)}")
 
 @require_scope_or_location([TRIP_WRITE], "presigned url generation")
@@ -518,7 +518,7 @@ def delete_trip_image(event: dict, token_data=None, _is_global=False, _allowed_l
         })
 
     except Exception as exc:
-        logger.error(f"Error deleting image for trip {trip_id}: {str(exc)}", exc_info=True)
+        logger.info(f"Error deleting image for trip {trip_id}: {str(exc)}", exc_info=True)
         return error_response(
             error="Failed",
             status_code=500,

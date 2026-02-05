@@ -547,7 +547,7 @@ class ApprovalService:
                     f.result() # Raises exception if failed
                     dispatcher._mark_sent(self.c, job["nid"])
                 except Exception as e:
-                    print(f"Parallel Chat Error for {job['approver']}: {e}")
+                    # print(f"Parallel Chat Error for {job['approver']}: {e}")
                     dispatcher._mark_failed(self.c, job["nid"], str(e))
 
             for f, job in fcm_futures.items():
@@ -560,7 +560,8 @@ class ApprovalService:
                     if failed_tokens:
                         fcm_service._prune_invalid_tokens(self.c, failed_tokens)
                 except Exception as e:
-                    print(f"Parallel FCM Error for {job['approver']}: {e}")
+                    print(f"Parallel FCM for {job['approver']}: {e}")
+                    pass
 
         return group_id
     
