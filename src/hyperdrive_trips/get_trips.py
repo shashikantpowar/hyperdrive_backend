@@ -132,11 +132,8 @@ def handle_get_created_trips(event, token_data=None, _is_global=False, _allowed_
         if 'tripStatus' in query_params:
             where_clauses.append("t.trip_status = :status_param")
             params['status_param'] = query_params['tripStatus']
-        if 'stop' in query_params:
-            where_clauses.append("(l.loc_name ILIKE :stop_param OR l.loc::TEXT ILIKE :stop_param)")
-            params['stop_param'] = f"%{query_params['stop']}%"
         if 'searchKey' in query_params:
-            where_clauses.append("(t.trip_id::TEXT ILIKE :search_param OR ru.route_name ILIKE :search_param OR t.trip_reference ILIKE :search_param)")
+            where_clauses.append("(t.trip_id::TEXT ILIKE :search_param OR ru.route_name ILIKE :search_param OR t.trip_reference ILIKE :search_param OR l.loc_name ILIKE :search_param OR l.loc::TEXT ILIKE :search_param)")
             params['search_param'] = f"%{query_params['searchKey']}%"
 
         where_clause_str = " AND ".join(where_clauses)

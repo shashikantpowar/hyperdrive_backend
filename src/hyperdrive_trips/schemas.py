@@ -32,10 +32,7 @@ TRIPS = {
         },
         "searchKey": {
           "type": "string"
-        },
-        "stop": {
-            "type": "string"
-          }
+        }
     },
     "required": [],
     "additionalProperties": False

@@ -1215,7 +1215,7 @@ def assign_vehicle(event, token_data=None, _is_global=False, _allowed_locations=
                 AND CURRENT_DATE BETWEEN rtm.effective_from AND rtm.effective_to
                 AND fm.fleet_id = :fleet_id
             """.format(schema=HYPERDRIVE_SCHEMA))
-x
+
             rate_id_check_params = {
                 'contract_id': contract_id,
                 'fleet_id': vehicle_id
