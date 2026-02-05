@@ -120,6 +120,7 @@ def _update_main_trip_status_if_both_r2d(connection, trip_id, current_source):
                     LEFT JOIN master.loc ssml ON tt.loc = ssml.loc
                     WHERE tt.trip_id = t.trip_id 
                     AND tt.loc_type IN ('stop', 'breakdown')
+                    AND tt.is_active IS TRUE
                     ORDER BY tt.sequence_order ASC
                     LIMIT 1
                 ), 
