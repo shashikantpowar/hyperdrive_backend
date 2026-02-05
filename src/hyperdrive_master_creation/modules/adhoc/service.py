@@ -746,7 +746,8 @@ class AdhocTripService:
                  :adhoc_approval_status)
             RETURNING trip_id, trip_reference, created_at
         """)
-
+        if not is_fr:
+            rate = None
         try:
             trip_row = (
                 self.c.execute(

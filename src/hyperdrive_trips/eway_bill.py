@@ -1039,7 +1039,7 @@ def generate_bulk_ewaybills_partb(event, token_data=None):
 
     failed_results = [r for r in results if not r['success']]
     if failed_results:
-        logger.error(f"Part B Update Failed for some EWBs: {failed_results}")
+        logger.info(f"Part B Update Failed for some EWBs: {failed_results}")
         raise Exception(f"E-way bill Part B update failed for: {', '.join([r['ewb_no'] for r in failed_results])}")
 
     return {

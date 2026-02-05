@@ -193,7 +193,7 @@ class ChatDispatcher:
             self.send_message_only(email, message)
             self._mark_sent(conn, notification_id)
         except Exception as e:
-            print("ChatDispatcher send error:", e)
+            print("ChatDispatcher send:", e)
             self._mark_failed(conn, notification_id, str(e))
 
     def _mark_sent(self, conn, notification_id: int):

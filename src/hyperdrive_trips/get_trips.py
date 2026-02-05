@@ -133,7 +133,7 @@ def handle_get_created_trips(event, token_data=None, _is_global=False, _allowed_
             where_clauses.append("t.trip_status = :status_param")
             params['status_param'] = query_params['tripStatus']
         if 'searchKey' in query_params:
-            where_clauses.append("(t.trip_id::TEXT ILIKE :search_param OR ru.route_name ILIKE :search_param OR t.trip_reference ILIKE :search_param)")
+            where_clauses.append("(t.trip_id::TEXT ILIKE :search_param OR ru.route_name ILIKE :search_param OR t.trip_reference ILIKE :search_param OR l.loc_name ILIKE :search_param OR l.loc::TEXT ILIKE :search_param)")
             params['search_param'] = f"%{query_params['searchKey']}%"
 
         where_clause_str = " AND ".join(where_clauses)
@@ -145,7 +145,9 @@ def handle_get_created_trips(event, token_data=None, _is_global=False, _allowed_
             INNER JOIN {HYPERDRIVE_SCHEMA}.route_mast ru ON (t.route_id = ru.route_id)
             INNER JOIN master.loc sl ON (ru.source_loc = sl.loc)
             INNER JOIN master.loc dl ON (ru.sink_dest = dl.loc)
+            LEFT JOIN {HYPERDRIVE_SCHEMA}.trip_track tt ON (t.trip_id = tt.trip_id)
             LEFT JOIN master.ad ad ON (t.trip_locked_by = ad.employeeid)
+            LEFT JOIN master.loc l ON (tt.loc = l.loc)
             WHERE {where_clause_str}
         """)
         
@@ -208,6 +210,7 @@ def handle_get_created_trips(event, token_data=None, _is_global=False, _allowed_
             LEFT JOIN {HYPERDRIVE_SCHEMA}.trip_track tt ON (t.trip_id = tt.trip_id) -- Join for non-ops count
             LEFT JOIN cte_wt cw ON (cw.trip_id::bigint = t.trip_id)
             LEFT JOIN cte_progress cp ON (cp.trip_id = t.trip_id)
+            LEFT JOIN master.loc l ON (tt.loc = l.loc)
             WHERE
                 {where_clause_str}
             GROUP BY
@@ -1283,7 +1286,7 @@ def end_trip(payload, token_data=None, _allowed_locations=None):
                             approver_id=None
                         )
                     except Exception as ex:
-                        logger.error(f"Failed to raise approval for trip {trip_id}: {ex}")
+                        logger.info(f"Failed to raise approval for trip {trip_id}: {ex}")
                         return error_response("Failed", 500, f"Error raising approval: {str(ex)}") 
 
             # 1. UPDATE the trip status

@@ -198,7 +198,7 @@ def update_trip_stop_sequence(event, token_data=None, _is_global=False, _allowed
         return to_proxy_response(res)
 
     except Exception as e:
-        logger.error(f"Error updating trip sequence: {str(e)}", exc_info=True)
+        logger.info(f"Error updating trip sequence: {str(e)}", exc_info=True)
         return error_response(
             error="Failed", 
             status_code=500, 
@@ -692,7 +692,7 @@ def propose_updated_distance(event, token_data=None, _is_global=False, _allowed_
         return to_proxy_response(res)
 
     except Exception as e:
-        logger.error(f"Error proposing updated distance for trip: {str(e)}")
+        logger.info(f"Error proposing updated distance for trip: {str(e)}")
         return error_response(error="Failed", status_code=500, details=f"An unexpected error occurred: {str(e)}")
 
 @require_scope_or_location([TRIP_WRITE])
