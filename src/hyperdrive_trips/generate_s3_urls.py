@@ -12,7 +12,11 @@ from utils.constants import TRIP_VIEW, TRIP_WRITE, SUCCESS
 from utils.http_response import *
 
 import sys
-sys.path.append('/mnt/hyperdrive-uat/python3-11')
+if HYPERDRIVE_SCHEMA == 'hyperdrive':
+    sys.path.append('/mnt/hyperdrive/python3-11')
+else:
+    sys.path.append('/mnt/hyperdrive-uat/python3-11')
+
 import google.generativeai as genai
 # Logging setup
 logger = logging.getLogger(__name__)
@@ -101,7 +105,7 @@ def validate_padlock_image(s3_key, trip_id):
             return extracted_text, None
 
     except Exception as exc:
-        logger.error(f"Padlock validation failed: {exc}", exc_info=True)
+        logger.error(f"Padlock validation issue: {exc}", exc_info=True)
         return None, error_response(error="Failed", status_code=500, details=f"Padlock validation failed: {str(exc)}")
 
 @require_scope_or_location([TRIP_WRITE], "presigned url generation")
@@ -180,7 +184,7 @@ def pre_signed_url_post(event: dict, token_data=None, _is_global=False, _allowed
 
 
     except Exception as exc:
-        logger.exception("S3 presigned URL generation failed")
+        logger.exception("S3 presigned URL generation issue")
         return error_response(
             error="Failed",
             status_code=500,

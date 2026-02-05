@@ -20,6 +20,34 @@ formatter = logging.Formatter('%(asctime)s - %(levelname)s - %(message)s')
 handler.setFormatter(formatter)
 logger.addHandler(handler)
 
+def safe_parse_frequency(value):
+    """
+    Ensures the output is always a list. 
+    Parses JSON strings/literals or wraps single strings in a list.
+    """
+    if value is None:
+        return []
+    
+    # If it's already a list (unlikely from SQL, but good for safety)
+    if isinstance(value, list):
+        return value
+
+    if isinstance(value, str):
+        try:
+            # Try parsing if it looks like a list structure
+            if value.startswith('['):
+                parsed = json.loads(value.replace("'", '"')) # Ensure double quotes for JSON
+                return parsed if isinstance(parsed, list) else [parsed]
+            
+            # Fallback for Python literals like "['Mon', 'Tue']"
+            parsed = literal_eval(value)
+            return parsed if isinstance(parsed, list) else [parsed]
+        except (ValueError, SyntaxError, json.JSONDecodeError):
+            # If it's just a plain string like "ONCE", return ["ONCE"]
+            return [value]
+            
+    # For any other data type (int, float), wrap it in a list
+    return [value]
 
 def _get_or_fetch_distance(s, from_loc: int, to_loc: int) -> tuple[float, int]:
     sel = text(f"""
@@ -407,6 +435,7 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
                         LEFT JOIN master.loc ssml ON tt.loc = ssml.loc
                         WHERE tt.trip_id = t.trip_id 
                         AND tt.loc_type IN ('stop', 'breakdown')
+                        AND tt.is_active IS TRUE
                         ORDER BY tt.sequence_order ASC
                         LIMIT 1
                     ), 
@@ -735,7 +764,7 @@ def get_route_details(event, token_data=None, _is_global=False, _allowed_locatio
                 status_code=404,
                 details=f"Route not found with ID: {route_id}"
             )
-        route_details_df['frequency'] = route_details_df['frequency'].apply(literal_eval)
+        route_details_df['frequency'] = route_details_df['frequency'].apply(safe_parse_frequency)
         # Get the route record
         route_record = route_details_df.iloc[0]
         
@@ -917,8 +946,8 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
                     'sequenceOrder', tt_sub.sequence_order,
                     'isCompleted', (tt_sub.loc_dep_act IS NOT NULL),
                     'eta', tt_sub.loc_eta,
-                    'actualArrivalTime', tt_sub.loc_arr_act,
-                    'actualDepartureTime', tt_sub.loc_dep_act,
+                    'actualArrivalTime', (tt_sub.loc_arr_act AT TIME ZONE 'Asia/Kolkata')::varchar,
+                    'actualDepartureTime', (tt_sub.loc_dep_act AT TIME ZONE 'Asia/Kolkata')::varchar,
                     'status', tt_sub.status,
                     'nonOpsReason', tt_sub.nonops_reason,
                     'isActive', tt_sub.is_active,

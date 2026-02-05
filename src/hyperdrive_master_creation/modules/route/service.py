@@ -194,7 +194,7 @@ class RouteService:
         search: str = ""
     ) -> Tuple[List[Dict[str, Any]], str, int]:
 
-        where = ["approval_status in ('approved','Approved') "]
+        where = ["approval_status in ('approved','Approved') and is_adhoc is not TRUE"]
         query_params = {}
 
         contract_id = params.get("contract_id")

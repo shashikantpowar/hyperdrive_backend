@@ -590,16 +590,76 @@ class ApprovalService:
         if not diff:
             return
 
-        set_expr = ", ".join([f"{k} = :{k}" for k in diff.keys()])
-        print("🐍 File: approval/service.py | Line: 346 | apply_diff ~ set_expr",set_expr)
-        update_sql = text(f"""
-            UPDATE {secrets.SCHEMA}.{table_name}
-            SET {set_expr}, updated_at = timezone('Asia/Kolkata', NOW())
-            WHERE {entity_type}_id = :eid
-        """)
-        params = {**{k: v["new"] for k, v in diff.items()}, "eid": approval_row["entity_id"]}
-        self.c.execute(update_sql, params)
-        print(f"✅ Applied diff for {entity_type} {approval_row['entity_id']}")
+        # set_expr = ", ".join([f"{k} = :{k}" for k in diff.keys()])
+        # print("🐍 File: approval/service.py | Line: 346 | apply_diff ~ set_expr",set_expr)
+        # update_sql = text(f"""
+        #     UPDATE {secrets.SCHEMA}.{table_name}
+        #     SET {set_expr}, updated_at = timezone('Asia/Kolkata', NOW())
+        #     WHERE {entity_type}_id = :eid
+        # """)
+        # params = {**{k: v["new"] for k, v in diff.items()}, "eid": approval_row["entity_id"]}
+        # self.c.execute(update_sql, params)
+        # print(f"✅ Applied diff for {entity_type} {approval_row['entity_id']}")
+
+        stops_diff = None
+        if entity_type == "route" and "stops" in diff:
+            stops_diff = diff.pop("stops")
+
+        COLUMN_ALIAS_MAP = {
+            "estimated_km": "est_km",
+            "estimated_time": "est_time",
+        }
+        
+        mapped_diff = {}
+        for k, v in diff.items():
+            actual_col = COLUMN_ALIAS_MAP.get(k, k)
+            mapped_diff[actual_col] = v
+
+        if mapped_diff:
+            set_expr = ", ".join([f"{k} = :{k}" for k in mapped_diff.keys()])
+            print("🐍 File: approval/service.py | Line: 346 | apply_diff ~ set_expr",set_expr)
+            update_sql = text(f"""
+                UPDATE {secrets.SCHEMA}.{table_name}
+                SET {set_expr}, updated_at = timezone('Asia/Kolkata', NOW())
+                WHERE {entity_type}_id = :eid
+            """)
+            params = {**{k: v["new"] for k, v in mapped_diff.items()}, "eid": approval_row["entity_id"]}
+            self.c.execute(update_sql, params)
+            print(f"✅ Applied diff for {entity_type} {approval_row['entity_id']}")
+
+        if stops_diff and entity_type == "route":
+            route_id = approval_row["entity_id"]
+            new_stops = stops_diff.get("new", [])
+            
+            if new_stops:
+                delete_sql = text(f"""
+                    DELETE FROM {secrets.SCHEMA}.store_sequence_mast
+                    WHERE route_id = :route_id
+                """)
+                self.c.execute(delete_sql, {"route_id": route_id})
+                
+                insert_sql = text(f"""
+                    INSERT INTO {secrets.SCHEMA}.store_sequence_mast
+                        (route_id, loc, sequence_order, distance_prev, time_prev)
+                    VALUES
+                        (:route_id, :loc, :sequence_order, :distance_prev, :time_prev)
+                """)
+                
+                for stop in new_stops:
+                    loc = stop.get("loc")
+                    seq = stop.get("sequenceOrder", stop.get("sequence_order", stop.get("sequenceorder")))
+                    dist_prev = stop.get("distancePrev", stop.get("distance_prev", stop.get("distanceprev", 0)))
+                    time_prev = stop.get("timePrev", stop.get("time_prev", stop.get("timeprev", 0)))
+                    
+                    self.c.execute(insert_sql, {
+                        "route_id": route_id,
+                        "loc": int(loc) if loc is not None else None,
+                        "sequence_order": int(seq) if seq is not None else None,
+                        "distance_prev": float(dist_prev) if dist_prev is not None else 0,
+                        "time_prev": int(float(time_prev)) if time_prev is not None else 0,
+                    })
+                
+                print(f"✅ Applied stops update for route {route_id}: {len(new_stops)} stops")
 
     def _sync_rate_effective_dates(self, contract_id: int, new_from: str, new_to: str):
         """

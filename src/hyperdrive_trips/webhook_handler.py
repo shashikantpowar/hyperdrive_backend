@@ -89,8 +89,8 @@ def _update_status_column(connection, trip_id, status, source, column_name):
 
 def _update_main_trip_status_if_both_r2d(connection, trip_id, current_source):
     """
-    Checks if both wms_status and simplus_status are 'R2D'.
-    If so, updates the main trip_status to 'R2D'.
+    Checks if both wms_status and simplus_status are 'R2D', OR if co-location is False.
+    If either condition is met, updates the main trip_status to 'R2D'.
     """
     # Determine which status to check (the opposite of what was just updated)
     other_status_column = 'simplus_status' if current_source == 'wms' else 'wms_status'
@@ -109,9 +109,42 @@ def _update_main_trip_status_if_both_r2d(connection, trip_id, current_source):
 
     other_status = row[0]
     
-    # If the other system also has R2D status, update main trip_status
-    if other_status == 'R2D':
-        logger.info(f"Both systems report R2D for trip {trip_id}. Updating main trip_status to R2D.")
+    # Check co-location status
+    check_coloc_sql = text(f"""
+        SELECT
+            t.trip_id,
+            COALESCE(
+                (   SELECT (sloc.latitude = ssml.latitude
+                            AND sloc.longitude = ssml.longitude)
+                    FROM {HYPERDRIVE_SCHEMA}.trip_track tt
+                    LEFT JOIN master.loc ssml ON tt.loc = ssml.loc
+                    WHERE tt.trip_id = t.trip_id 
+                    AND tt.loc_type IN ('stop', 'breakdown')
+                    AND tt.is_active IS TRUE
+                    ORDER BY tt.sequence_order ASC
+                    LIMIT 1
+                ), 
+                FALSE
+            ) AS is_co_loc
+        FROM {HYPERDRIVE_SCHEMA}.trip t
+        LEFT JOIN {HYPERDRIVE_SCHEMA}.route_mast rm ON rm.route_id = t.route_id
+        LEFT JOIN master.loc sloc ON sloc.loc = rm.source_loc 
+        LEFT JOIN master.loc kloc ON kloc.loc = rm.sink_dest 
+        WHERE t.trip_id = :trip_id
+    """)
+
+    coloc_row = connection.execute(check_coloc_sql, {'trip_id': trip_id}).fetchone()
+
+    if not coloc_row:
+        logger.error(f"Trip {trip_id} not found when checking co-location status")
+        return
+
+    is_co_loc = coloc_row[1]  # Second column is is_co_loc
+    
+    # Update main trip_status if both systems report R2D OR if co-location is False
+    if other_status == 'R2D' or is_co_loc is False:
+        reason = "Both systems report R2D" if other_status == 'R2D' else "Co-location check is False"
+        logger.info(f"{reason} for trip {trip_id}. Updating main trip_status to R2D.")
         
         update_main_status_sql = text(f"""
             UPDATE {HYPERDRIVE_SCHEMA}.trip
@@ -236,7 +269,7 @@ def validate_locs_in_trip(event, token_data=None, _allowed_locations=None):
             FROM {HYPERDRIVE_SCHEMA}.trip_track tt
             LEFT JOIN {HYPERDRIVE_SCHEMA}.trip t ON tt.trip_id = t.trip_id
             WHERE tt.trip_id = :trip_id
-            AND t.trip_date = (timezone('Asia/Kolkata', NOW()) + interval '1 day')::date
+            --AND t.trip_date = (timezone('Asia/Kolkata', NOW()) + interval '1 day')::date
             AND t.is_active is TRUE
         """)
 

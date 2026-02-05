@@ -185,7 +185,7 @@ class PadlockProcess():
             result = {snack_to_camel_case(k): v for k, v in dict(row).items()} if row else {}
             return result
         if store_id:
-            if self.allowed_locations and int(store_id) not in self.allowed_locations:
+            if self.allowed_locations and str(store_id) not in self.allowed_locations:
                 raise Exception("You do not have enough permissions to open the padlock for this store.")
             store = self._get_store_latlng(store_id)
             if not store:
@@ -218,8 +218,9 @@ class PadlockProcess():
             raise Exception(f"Padlock is attached to another trip: {assigned.get('trip_reference')}")
 
         distance_m = self.haversine(float(lat), float(lng), store.get("latitude"), store.get("longitude")) * 1000
-        # if distance_m > 5000:
-        #     raise Exception(f"Location too far: {int(distance_m)} metres")
+        print(distance_m, "DISTANCE")
+        # if distance_m > 2000:
+        #     raise Exception(f"Location is too far from the store ({round(distance_m)}m). Please try again from the correct location.")
         row = {"trip_id": trip_id, "padlock_id": trip.get("device_id"), "pl_open": True}
         result = {snack_to_camel_case(k): v for k, v in dict(row).items()} if row else {}
         return result    
@@ -236,7 +237,7 @@ class PadlockProcess():
         trip = self._get_trip(trip_id)
             
         if store_id:
-            if self.allowed_locations and int(store_id) not in self.allowed_locations:
+            if self.allowed_locations and str(store_id) not in self.allowed_locations:
                 raise Exception("You do not have enough permissions to open the padlock for this store.")
         if not trip:
             raise Exception("Trip does not exist.")
@@ -251,8 +252,10 @@ class PadlockProcess():
         if assigned.trip_id != trip_id:
             raise Exception(f"Padlock is attached to another trip: {assigned.get('trip_reference')}")                
         
-        if not status:
-            raise Exception(f"No devices found nearby")
+        # if not status:
+        #     raise Exception(f"No devices found nearby")        
+
+        source = 'sdk' if status else 'manual'
         
         if trip.get("trip_status").lower() == "breakdown":
             padlock_id = trip.get("padlock_id")
@@ -313,7 +316,13 @@ class PadlockProcess():
         if is_last_stop:
             update_q = text(f"""
                 UPDATE {HYPERDRIVE_SCHEMA}.trip_track
-                SET loc_arr_act = timezone('Asia/Kolkata', NOW()),loc_dep_act = timezone('Asia/Kolkata', NOW()),pl_open = :s,updated_by = :u,updated_at = timezone('Asia/Kolkata', NOW()) ,status = 'Completed'
+                SET loc_arr_act = timezone('Asia/Kolkata', NOW()),
+                    loc_dep_act = timezone('Asia/Kolkata', NOW()),
+                    pl_open = TRUE,
+                    source = :src,
+                    updated_by = :u,
+                    updated_at = timezone('Asia/Kolkata', NOW()),
+                    status = 'Completed'
                 WHERE trip_id = :t AND is_active = TRUE 
                 AND loc = :l AND track_id = :tid
                 RETURNING trip_id as tripId,{trip.get("padlock_id")} as padlockId,pl_open as plOpen, loc_arr_act::varchar as locArrAct,loc_dep_act::varchar as locDepAct,updated_at::varchar as updatedAt;
@@ -321,12 +330,15 @@ class PadlockProcess():
         else:
             update_q = text(f"""
                 UPDATE {HYPERDRIVE_SCHEMA}.trip_track
-                SET loc_arr_act = timezone('Asia/Kolkata', NOW()), pl_open = :s,
-                updated_by = :u, updated_at = timezone('Asia/Kolkata', NOW())
+                SET loc_arr_act = timezone('Asia/Kolkata', NOW()),
+                    pl_open = TRUE,
+                    source = :src,
+                    updated_by = :u,
+                    updated_at = timezone('Asia/Kolkata', NOW())
                 WHERE trip_id = :t AND is_active = TRUE and track_id = :tid
                 RETURNING trip_id as tripId, {trip.get("padlock_id")} as padlockId, pl_open as plOpen, loc_arr_act::varchar as locArrAct, updated_at::varchar as updatedAt;
             """)
-        row = self.session.execute(update_q,{"t": trip_id,"l": store_id, "u": str(self.user_id), "s": status, "tid": track_id}).mappings().fetchone()
+        row = self.session.execute(update_q,{"t": trip_id,"l": store_id, "u": str(self.user_id), "src": source, "tid": track_id}).mappings().fetchone()
         
         if battery_percentage is not None and trip.get("padlock_id"):
             update_padlock_sql = text(f"""

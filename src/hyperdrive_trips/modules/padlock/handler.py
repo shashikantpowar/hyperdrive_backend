@@ -41,10 +41,13 @@ def open_padlock(**kwargs):
         with DBSession() as session:
             pp = PadlockProcess(session, user_id, allowed_locations)
             result = pp.open(payload)
+            # print(error, "Open padlock result")
+            print(result, "Open padlock result")
 
         return success_response(msg="Success", result=result)
 
     except Exception as error:
+        print(error, "Open padlock response")
         return error_response(error=str(error))
 
 @require_scope_or_location([TRIP_WRITE], module="Padlock Management")

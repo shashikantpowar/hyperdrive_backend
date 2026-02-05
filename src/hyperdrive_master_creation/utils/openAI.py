@@ -69,14 +69,14 @@ def extract_rc_id_from_gemini(image_data, api_key, input_type="base64", user_id=
         return None
 
     except json.JSONDecodeError as e:
-        print(f"⚠️ Gemini JSON parse failed: {e}")
+        print(f"⚠️ Gemini JSON parse: {e}")
         print("Raw response:", text)
         return None
     except Exception as e:
         if log_id:
             with session_scope() as session:
                 log_third_party_response(session, log_id, {"error": str(e)})
-        print(f"❌ Gemini OCR error: {e}")
+        print(f"❌ Gemini OCR: {e}")
         return None
 
     # if openai_api_key is None:
