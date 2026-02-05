@@ -132,6 +132,9 @@ def handle_get_created_trips(event, token_data=None, _is_global=False, _allowed_
         if 'tripStatus' in query_params:
             where_clauses.append("t.trip_status = :status_param")
             params['status_param'] = query_params['tripStatus']
+        if 'stop' in query_params:
+            where_clauses.append("(l.loc_name ILIKE :stop_param OR l.loc::TEXT ILIKE :stop_param)")
+            params['stop_param'] = f"%{query_params['stop']}%"
         if 'searchKey' in query_params:
             where_clauses.append("(t.trip_id::TEXT ILIKE :search_param OR ru.route_name ILIKE :search_param OR t.trip_reference ILIKE :search_param)")
             params['search_param'] = f"%{query_params['searchKey']}%"
@@ -145,7 +148,9 @@ def handle_get_created_trips(event, token_data=None, _is_global=False, _allowed_
             INNER JOIN {HYPERDRIVE_SCHEMA}.route_mast ru ON (t.route_id = ru.route_id)
             INNER JOIN master.loc sl ON (ru.source_loc = sl.loc)
             INNER JOIN master.loc dl ON (ru.sink_dest = dl.loc)
+            LEFT JOIN {HYPERDRIVE_SCHEMA}.trip_track tt ON (t.trip_id = tt.trip_id)
             LEFT JOIN master.ad ad ON (t.trip_locked_by = ad.employeeid)
+            LEFT JOIN master.loc l ON (tt.loc = l.loc)
             WHERE {where_clause_str}
         """)
         
@@ -208,6 +213,7 @@ def handle_get_created_trips(event, token_data=None, _is_global=False, _allowed_
             LEFT JOIN {HYPERDRIVE_SCHEMA}.trip_track tt ON (t.trip_id = tt.trip_id) -- Join for non-ops count
             LEFT JOIN cte_wt cw ON (cw.trip_id::bigint = t.trip_id)
             LEFT JOIN cte_progress cp ON (cp.trip_id = t.trip_id)
+            LEFT JOIN master.loc l ON (tt.loc = l.loc)
             WHERE
                 {where_clause_str}
             GROUP BY
@@ -435,6 +441,7 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
                         LEFT JOIN master.loc ssml ON tt.loc = ssml.loc
                         WHERE tt.trip_id = t.trip_id 
                         AND tt.loc_type IN ('stop', 'breakdown')
+                        AND tt.is_active IS TRUE
                         ORDER BY tt.sequence_order ASC
                         LIMIT 1
                     ), 
