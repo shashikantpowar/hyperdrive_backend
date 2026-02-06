@@ -756,7 +756,7 @@ def get_route_details(event, token_data=None, _is_global=False, _allowed_locatio
 
         params = {'route_id': route_id}
 
-        with postgres_c.connect() as connection:
+        with postgres_c.begin() as connection:
             route_details_df = pd.read_sql(base_sql, con=connection, params=params)
 
         # Check if route exists
@@ -837,7 +837,7 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
         ORDER BY t.trip_id DESC
         LIMIT 1""")
 
-        with postgres_c.connect() as connection:
+        with postgres_c.begin() as connection:
             breakdown_check_df = pd.read_sql(breakdown_check_ql, con=connection, params={"trip_id": trip_id, "driver_ph_no": driver_ph_no})
 
         # Check if breakdown exists
