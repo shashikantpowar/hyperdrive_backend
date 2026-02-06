@@ -77,6 +77,7 @@ def session_scope():
         raise
     finally:
         s.close()
+        postgres_c.dispose()
 
 s3_client = boto3.client("s3", region_name="ap-south-1")
 
