@@ -35,14 +35,25 @@ class PadlockProcess():
         print("🐍 File: breakdown/service.py | Line: 28 | _get_trip ~ q",q)
         return self.session.execute(q, {"t": trip_id}).mappings().fetchone()
 
-    def _get_trip_track_details(self, track_id):
-        q = text(f"""
-            SELECT latitude, longitude, loc_type, status
-            FROM {HYPERDRIVE_SCHEMA}.trip_track t
-            WHERE track_id = :t
-        """)
-        print("🐍 File: breakdown/service.py | Line: 28 | _get_trip ~ q",q)
-        return self.session.execute(q, {"t": track_id}).mappings().fetchone()
+    def _get_trip_track_details(self, trip_id=None, track_id=None, store_id=None):
+        if track_id:
+            q = text(f"""
+                SELECT latitude, longitude, loc_type, status
+                FROM {HYPERDRIVE_SCHEMA}.trip_track t
+                WHERE track_id = :t
+            """)
+            print("🐍 File: breakdown/service.py | Line: 28 | _get_trip ~ q",q)
+            return self.session.execute(q, {"t": track_id}).mappings().fetchone()
+        
+        if trip_id and store_id:
+            q = text(f"""
+                SELECT latitude, longitude, loc_type, status, sequence_order, loc
+                FROM {HYPERDRIVE_SCHEMA}.trip_track t
+                WHERE trip_id = :t AND loc = :l and loc_type = 'sink'
+                ORDER BY sequence_order
+            """)
+            return self.session.execute(q, {"t": trip_id, "l": store_id}).mappings().fetchone()
+        return None
 
     def _get_padlock(self, asset_id):
         q = text(f"""
@@ -180,6 +191,7 @@ class PadlockProcess():
         track_id = payload.get("track_id")
         loc_type = "stop"
         trip = self._get_trip(trip_id)
+        is_sink = False
         if trip.get("trip_status").lower() == "breakdown":
             row = {"trip_id": trip_id, "padlock_id": trip.get("device_id"), "pl_open": True}
             result = {snack_to_camel_case(k): v for k, v in dict(row).items()} if row else {}
@@ -190,9 +202,13 @@ class PadlockProcess():
             store = self._get_store_latlng(store_id)
             if not store:
                 raise Exception("Invalid store/location.")
+            trip_track_details = self._get_trip_track_details(track_id=track_id)
+            loc = trip_track_details.get("loc")
+            if store_id == loc:
+                is_sink = True
         else:
             if track_id:
-                trip_track_details = self._get_trip_track_details(track_id)
+                trip_track_details = self._get_trip_track_details(track_id=track_id)
                 if not trip_track_details:
                     raise Exception("Invalid track.")
                 if trip_track_details.get("loc_type").lower() == "breakdown":
@@ -203,6 +219,7 @@ class PadlockProcess():
                 lng = float(trip_track_details.get("longitude"))
                 loc_type = trip_track_details.get("loc_type")
                 status = trip_track_details.get("status")
+                store_id = trip_track_details.get("loc")
 
         if not trip:
             raise Exception("Trip does not exist.")
@@ -216,11 +233,12 @@ class PadlockProcess():
             raise Exception("Padlock is not assigned to any active trip.")
         if assigned.trip_id != trip_id:
             raise Exception(f"Padlock is attached to another trip: {assigned.get('trip_reference')}")
-
-        distance_m = self.haversine(float(lat), float(lng), store.get("latitude"), store.get("longitude")) * 1000
-        print(distance_m, "DISTANCE")
-        # if distance_m > 2000:
-        #     raise Exception(f"Location is too far from the store ({round(distance_m)}m). Please try again from the correct location.")
+        
+        if is_sink:
+            distance_m = self.haversine(float(lat), float(lng), store.get("latitude"), store.get("longitude")) * 1000
+            print(distance_m, "DISTANCE")
+            if distance_m > 2000:
+                raise Exception(f"Location is too far from the store. Please try again from the correct location.")
         row = {"trip_id": trip_id, "padlock_id": trip.get("device_id"), "pl_open": True}
         result = {snack_to_camel_case(k): v for k, v in dict(row).items()} if row else {}
         return result    
