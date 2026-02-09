@@ -74,13 +74,22 @@ def generate_ewaybill(event, token_data=None, auth=None):
         df['TO_LOC'] = buyer_loc
 
         with postgres_c.begin() as connection:
-            seller_details = f"""select gstin as seller_gstin,gst_region as seller_gst_region,replace(bill_addr, E'\n', '') as seller_bill_addr ,bill_city as seller_bill_city ,bill_pincode as seller_bill_pincode,loc as FROM_LOC,gst_region_desc,ship_state,taxpayer_type from master.loc where loc = '{seller_loc}' """
-            buyer_details = f"""select gstin,gst_region,replace(bill_addr, E'\n', '') as bill_addr,bill_city,bill_pincode, loc as TO_LOC,gst_region_desc,ship_state,taxpayer_type from master.loc where loc = '{buyer_loc}' """
+            seller_details = f"""select gstin as seller_gstin,gst_region as seller_gst_region,replace(bill_addr, E'\n', '') as seller_bill_addr ,bill_city as seller_bill_city ,bill_pincode as seller_bill_pincode,loc as FROM_LOC,gst_region_desc,sc.state_code as state_code,taxpayer_type 
+            from master.loc l
+            INNER JOIN master.state_code sc ON l.ship_state = sc.bill_state_code
+            where loc = '{seller_loc}' """
+            buyer_details = f"""select gstin,gst_region,replace(bill_addr, E'\n', '') as bill_addr,bill_city,bill_pincode, loc as TO_LOC,gst_region_desc,sc.state_code as state_code,taxpayer_type 
+            from master.loc l
+            INNER JOIN master.state_code sc ON l.ship_state = sc.bill_state_code
+            where loc = '{buyer_loc}' """
             seller_df = pd.read_sql_query(seller_details,con=connection)
             buyer_df = pd.read_sql_query(buyer_details,con=connection)
 
-        seller_state = seller_df['gst_region_desc'][0].upper()
-        buyer_state = buyer_df['gst_region_desc'][0].upper()
+        seller_state = seller_df['state_code'][0].upper()
+        buyer_state = buyer_df['state_code'][0].upper()
+
+        # seller_state = seller_df['gst_region_desc'][0].upper()
+        # buyer_state = buyer_df['gst_region_desc'][0].upper()
 
         if seller_state == buyer_state:
             subtype = "Others"
