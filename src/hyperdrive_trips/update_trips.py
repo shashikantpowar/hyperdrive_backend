@@ -1189,7 +1189,6 @@ def assign_vehicle(event, token_data=None, _is_global=False, _allowed_locations=
                 })
                 
             # Fetch route_id
-            
             route_id_sql = text("""
             SELECT
                 route_id
@@ -1201,28 +1200,66 @@ def assign_vehicle(event, token_data=None, _is_global=False, _allowed_locations=
             route_df = pd.read_sql(route_id_sql, con=connection, params={'trip_id': trip_id})
             route_id = int(route_df.iloc[0]['route_id'])
 
-            # 3. Fetch the rate_id
-            rate_id_check_sql = text("""
+            # Fetch freight_method
+            freight_method_sql = text("""
             SELECT
-                rate_id
+                cm.freight_method
             FROM
-                {schema}.rate_mast rtm
-                JOIN {schema}.contract_mast cm ON cm.contract_id = rtm.contract_id
-                JOIN {schema}.fleet_mast fm ON fm.vendor_id = cm.vendor_id
-            WHERE
-                cm.contract_id = :contract_id
-                AND fm.payload_wt BETWEEN rtm.payload_capacity_min AND rtm.payload_capacity_max
-                AND CURRENT_DATE BETWEEN rtm.effective_from AND rtm.effective_to
-                AND fm.fleet_id = :fleet_id
+                {schema}.contract_mast cm
+            WHERE contract_id = :contract_id
             """.format(schema=HYPERDRIVE_SCHEMA))
 
-            rate_id_check_params = {
-                'contract_id': contract_id,
-                'fleet_id': vehicle_id
-            }
-            print("🐍 File: hyperdrive_trips/get_trips.py | Line: 993 | assign_vehicle ~ rate_id_check_params",rate_id_check_params)
+            contract_df = pd.read_sql(freight_method_sql, con=connection, params={'contract_id': contract_id})
+            freight_method = contract_df.iloc[0]['freight_method']
 
-            rate_df = pd.read_sql(rate_id_check_sql, con=connection, params=rate_id_check_params)
+            # 3. Fetch the rate_id
+            if freight_method == 'FR':
+                rate_id_check_sql = text("""
+                SELECT
+                    rate_id
+                FROM
+                    {schema}.rate_mast rtm
+                    JOIN {schema}.contract_mast cm ON cm.contract_id = rtm.contract_id
+                    JOIN {schema}.fleet_mast fm ON fm.vendor_id = cm.vendor_id
+                WHERE
+                    cm.contract_id = :contract_id
+                    AND fm.payload_wt BETWEEN rtm.payload_capacity_min AND rtm.payload_capacity_max
+                    AND CURRENT_DATE BETWEEN rtm.effective_from AND rtm.effective_to
+                    AND rtm.trip_rate_route_id = :route_id
+                    AND fm.fleet_id = :fleet_id
+                """.format(schema=HYPERDRIVE_SCHEMA))
+
+                rate_id_check_params = {
+                    'contract_id': contract_id,
+                    'fleet_id': vehicle_id,
+                    'route_id': route_id
+                }
+                print("🐍 File: hyperdrive_trips/get_trips.py | Line: 993 | assign_vehicle ~ rate_id_check_params",rate_id_check_params)
+
+                rate_df = pd.read_sql(rate_id_check_sql, con=connection, params=rate_id_check_params)
+                
+            else:
+                rate_id_check_sql = text("""
+                SELECT
+                    rate_id
+                FROM
+                    {schema}.rate_mast rtm
+                    JOIN {schema}.contract_mast cm ON cm.contract_id = rtm.contract_id
+                    JOIN {schema}.fleet_mast fm ON fm.vendor_id = cm.vendor_id
+                WHERE
+                    cm.contract_id = :contract_id
+                    AND fm.payload_wt BETWEEN rtm.payload_capacity_min AND rtm.payload_capacity_max
+                    AND CURRENT_DATE BETWEEN rtm.effective_from AND rtm.effective_to
+                    AND fm.fleet_id = :fleet_id
+                """.format(schema=HYPERDRIVE_SCHEMA))
+
+                rate_id_check_params = {
+                    'contract_id': contract_id,
+                    'fleet_id': vehicle_id
+                }
+                print("🐍 File: hyperdrive_trips/get_trips.py | Line: 993 | assign_vehicle ~ rate_id_check_params",rate_id_check_params)
+
+                rate_df = pd.read_sql(rate_id_check_sql, con=connection, params=rate_id_check_params)
             
             if rate_df.empty or pd.isna(rate_df.iloc[0]['rate_id']):
                 return error_response(
