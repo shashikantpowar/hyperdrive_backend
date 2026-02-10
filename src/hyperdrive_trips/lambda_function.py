@@ -113,87 +113,60 @@ def main(event, context=None):
         body.get('trip_id') or 
         "0"
     )
-    # user_id = token_data.get('employee_id')
-    # is_demo_mode = str(trip_id_raw).startswith("DEMO_") or query_params.get('mode', '').upper() == 'DEMO' or trip_id_raw == "DEMO"
-    
-    # try:
-    #     if str(trip_id_raw).startswith("DEMO_"):
-    #         trip_id = int(str(trip_id_raw).split('_')[-1])
-    #     elif trip_id_raw == "DEMO":
-    #         trip_id = 0
-    #     else:
-    #         trip_id = int(trip_id_raw)
-    # except (ValueError, TypeError):
-    #     trip_id = 0
-    # try:
-    #     if str(trip_id_raw).startswith("DEMO_"):
-    #         trip_id = int(str(trip_id_raw).split('_')[-1])
-    #     elif trip_id_raw == "DEMO":
-    #         trip_id = 0
-    #     else:
-    #         trip_id = int(trip_id_raw)
-    # except (ValueError, TypeError):
-    #     trip_id = 0
+    is_demo_mode = False
 
-    # if is_demo_mode:
-    #     import demo_service
-    #     logger.info(f"Demo Mode detected. Trip: {trip_id}, User: {user_id}")
-    # if is_demo_mode:
-    #     import demo_service
-    #     logger.info(f"Demo Mode detected. Trip: {trip_id}, User: {user_id}")
+    try:
+        is_demo_mode = str(trip_id_raw).startswith("DEMO_") or query_params.get('mode', '').upper() == 'DEMO' or trip_id_raw == "DEMO"
+        if str(trip_id_raw).startswith("DEMO_"):
+            trip_id = int(str(trip_id_raw).split('_')[-1])
+        elif trip_id_raw == "DEMO":
+            trip_id = 0
+        else:
+            trip_id = int(trip_id_raw)
+    except (ValueError, TypeError):
+        trip_id = 0
+
+    if is_demo_mode:
+        user_id = token_data.get('employee_id')
+
+        import demo_service
+        logger.info(f"Demo Mode detected. Trip: {trip_id}, User: {user_id}")
         
-    #     if raw_path == '/v1/trips/tripsList':
-    #         return demo_service.handle_demo_get_trips(trip_id, user_id)
-    #     if raw_path == '/v1/trips/tripRoute':
-    #         return demo_service.handle_demo_get_route(trip_id, user_id)
-    #     if raw_path == '/v1/trips/assignVehicle':
-    #         return demo_service.handle_demo_assign_vehicle(trip_id, user_id, body)
-    #     if raw_path == '/v1/trips/updateTripStatus':
-    #         return demo_service.handle_demo_update_status(trip_id, user_id, body)
-    #     if raw_path == '/v1/trips/updateTripTrack':
-    #         return demo_service.handle_demo_update_track(trip_id, user_id, body)
-    #     if raw_path == '/v1/trips/endTrip':
-    #         return demo_service.handle_demo_end_trip(trip_id, user_id)
-    #     if raw_path == '/v1/trips/tripProgressDetails':
-    #         return demo_service.handle_demo_progress_details(trip_id, user_id)
-    #     if raw_path == '/v1/trips/assignPadlock':
-    #         return demo_service.handle_demo_assign_padlock(trip_id, user_id, body)
-    #     if raw_path == '/v1/trips/unassignPadlock':
-    #         return demo_service.handle_demo_unassign_padlock(trip_id, user_id)
-    #     if raw_path == '/v1/trips/openPadlock':
-    #         return demo_service.handle_demo_open_padlock(trip_id, user_id, body)
-    #     if raw_path == '/v1/trips/updatePadlockStatus':
-    #         return demo_service.handle_demo_update_padlock_status(trip_id, user_id, body)
-    #     if raw_path == '/v1/trips/updateTripBreakdownVehicle':
-    #         return demo_service.handle_demo_update_breakdown_vehicle(trip_id, user_id, body)
-    #     if raw_path == '/v1/trips/createBrkdownTrip':
-    #         return demo_service.handle_demo_create_breakdown_trip(trip_id, user_id, body)
-    #     if raw_path == '/v1/trips/tripsList':
-    #         return demo_service.handle_demo_get_trips(trip_id, user_id)
-    #     if raw_path == '/v1/trips/tripRoute':
-    #         return demo_service.handle_demo_get_route(trip_id, user_id)
-    #     if raw_path == '/v1/trips/assignVehicle':
-    #         return demo_service.handle_demo_assign_vehicle(trip_id, user_id, body)
-    #     if raw_path == '/v1/trips/updateTripStatus':
-    #         return demo_service.handle_demo_update_status(trip_id, user_id, body)
-    #     if raw_path == '/v1/trips/updateTripTrack':
-    #         return demo_service.handle_demo_update_track(trip_id, user_id, body)
-    #     if raw_path == '/v1/trips/endTrip':
-    #         return demo_service.handle_demo_end_trip(trip_id, user_id)
-    #     if raw_path == '/v1/trips/tripProgressDetails':
-    #         return demo_service.handle_demo_progress_details(trip_id, user_id)
-    #     if raw_path == '/v1/trips/assignPadlock':
-    #         return demo_service.handle_demo_assign_padlock(trip_id, user_id, body)
-    #     if raw_path == '/v1/trips/unassignPadlock':
-    #         return demo_service.handle_demo_unassign_padlock(trip_id, user_id)
-    #     if raw_path == '/v1/trips/openPadlock':
-    #         return demo_service.handle_demo_open_padlock(trip_id, user_id, body)
-    #     if raw_path == '/v1/trips/updatePadlockStatus':
-    #         return demo_service.handle_demo_update_padlock_status(trip_id, user_id, body)
-    #     if raw_path == '/v1/trips/updateTripBreakdownVehicle':
-    #         return demo_service.handle_demo_update_breakdown_vehicle(trip_id, user_id, body)
-    #     if raw_path == '/v1/trips/createBrkdownTrip':
-    #         return demo_service.handle_demo_create_breakdown_trip(trip_id, user_id, body)
+        if raw_path == '/v1/trips/tripsList':
+            return demo_service.handle_demo_get_trips(trip_id, user_id)
+        if raw_path == '/v1/trips/tripRoute':
+            return demo_service.handle_demo_get_route(trip_id, user_id)
+        if raw_path == '/v1/trips/assignVehicle':
+            return demo_service.handle_demo_assign_vehicle(trip_id, user_id, body)
+        if raw_path == '/v1/trips/updateTripStatus':
+            return demo_service.handle_demo_update_status(trip_id, user_id, body)
+        if raw_path == '/v1/trips/updateTripTrack':
+            return demo_service.handle_demo_update_track(trip_id, user_id, body)
+        if raw_path == '/v1/trips/endTrip':
+            return demo_service.handle_demo_end_trip(trip_id, user_id)
+        if raw_path == '/v1/trips/tripProgressDetails':
+            return demo_service.handle_demo_progress_details(trip_id, user_id)
+        if raw_path == '/v1/trips/assignPadlock':
+            return demo_service.handle_demo_assign_padlock(trip_id, user_id, body)
+        if raw_path == '/v1/trips/unassignPadlock':
+            return demo_service.handle_demo_unassign_padlock(trip_id, user_id)
+        if raw_path == '/v1/trips/openPadlock':
+            return demo_service.handle_demo_open_padlock(trip_id, user_id, body)
+        if raw_path == '/v1/trips/updatePadlockStatus':
+            return demo_service.handle_demo_update_padlock_status(trip_id, user_id, body)
+        if raw_path == '/v1/trips/updateTripBreakdownVehicle':
+            return demo_service.handle_demo_update_breakdown_vehicle(trip_id, user_id, body)
+        if raw_path == '/v1/trips/createBrkdownTrip':
+            return demo_service.handle_demo_create_breakdown_trip(trip_id, user_id, body)
+        if raw_path == '/v1/trips/presignedUrl':
+            return demo_service.handle_demo_presigned_url(trip_id, user_id, body)
+        if raw_path == '/v1/updateS3Key':
+            return demo_service.handle_demo_update_s3_key(trip_id, user_id, body)
+        if raw_path == '/v1/trips/docGeneration/bulk':
+            return demo_service.handle_demo_bulk_doc_generation(trip_id, user_id, body)
+        if raw_path == '/v1/trips/proposeUpdatedDistance':
+            return demo_service.handle_demo_propose_updated_distance(trip_id, user_id, body)
+
 
     try:
         if raw_path == '/v1/trips/tripsList':
@@ -597,7 +570,18 @@ def main(event, context=None):
     except Exception as e:
         logger.exception("Unhandled exception")
         return error_response(status_code=400, details=str(e), error="Failed")
-
+    
     finally:
         postgres_c.dispose()  # Cleanup all connections
+        print("connection cleaned")
         postgres_c.pool.dispose()
+
+
+# a = main({'resource': '/v1/trips/tripRoute', 'path': '/v1/trips/tripRoute', 'httpMethod': 'GET', 'headers': {'Accept': 'application/json, text/plain, */*', 'Accept-Encoding': 'gzip, deflate, br, zstd', 'Accept-Language': 'en-GB,en-US;q=0.9,en;q=0.8', 'Authorization': 'eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImVhMzA4YjhiLTQzNTYtNDkwZC1iZWY5LWYzMjhhYmVhZDZlMSJ9.eyJ1c2VyX2lkIjoiM2Q2MzIwOGMtZjBiYy00ZjFkLWJkOGMtZmZlMTBlMzA5MDE3IiwiaWRlbnRpZmllciI6IjQyMTUyMyIsImRvbWFpbl9pZCI6IjQyMTUyMyIsImVtcGxveWVlX2lkIjoiNDIxNTIzIiwibWFuYWdlcl9pZCI6IjM4MTI2MCIsImRlc2lnbmF0aW9uIjoiU0RFIElJICIsImpvYl9iYW5kIjoiOSIsImJ1c2luZXNzX3VuaXQiOiJUZWNoICYgUHJvZHVjdCIsImVtYWlsIjoicmFodWwua2FsbGlsQG1vcmVyZXRhaWwuaW4iLCJhdWQiOiJmbGVldF91YXQiLCJwZXJtaXNzaW9ucyI6eyJyZXNvdXJjZXMiOlsiY29udHJhY3RfdmlldyIsInJvdXRlX3ZpZXciLCJ2ZWhfdmlldyIsInJhdGVfdmlldyIsInRyaXBfdmlldyIsInRyaXBfd3JpdGUiXX0sInNlc3Npb24iOiIyNzM5NmZjMi05MjFkLTRjYWItYTkzNy02NjcyM2IzMDhmOGUiLCJzZXNzaW9uX2lkIjoiM2YyZWNhMjMtODhjYi00NmU3LTkwYzQtZWFiMDk2Mzk3NTMwIiwiaXNzIjoiaWQuZGV2Lm1vcmUuaW4iLCJleHAiOjE3NzA2Mjk2NzcsImlhdCI6MTc3MDYyODc3NywidG9rZW5fdHlwZSI6ImFjY2VzcyJ9.RNIR5dc9rnotll8fzxYz5LjRmeRGw521_qZGiOnavX4q-sz51CE1XycSSZv5mibWMd-Re72Vp4SquBKMk3iunRYdEUE9GzCrHcfJ2bSZWTF4MP7VHS6xT_iT3zGMS1z3mv2vdOToVwuYwSOW1HBf4lygLKAnUqQ0eSdxYO_KLL7Epeg5Ww1cHP8r_p8UUkyjXA6uoswzoH6_c2WC5jpFottt9gU_bOjnMrS__YUqZJbvs0dZh1rssZ8HoDHb0tLw1MQRI80D1hgilsqDqVRROEwcrt4GEoH5DSj_uc05hDRKcp5aA-kRuJF2kEldxLNIsJDMrktTlerXuR2_TRfKYMEfXd-_2KV1eE4x_JgsNtcHbLTRLi3lfk3Tc5Idk0XoIiGVwcZydZTIzEUPROJJlhE_OyoYlKhC9lfTdnvT8MeckBwHzYX_NqXW96oMlZbTMxKU2vqFvBt9JqYOaOYAYB9D8wNbbu_6vl3juyLQ3JjRSBn9y8OObzQElj-FUpyzXI_j26WQTcuOT5KFXmQ5iRixZdBvIJeiT8WyyDIrxOiOV5muL0-XPjmVRbwVHoEhXumz3Ny-Uhk3vBFsAHHnd14Yk6oVBWe3t6V7L-huZ5oParS-qPohAYwhMCBjUzdW5pp7BSP1I1BXaMQA7mKnP1qiXwEczbD4MhAvfnF4PPE', 'CloudFront-Forwarded-Proto': 'https', 'CloudFront-Is-Desktop-Viewer': 'true', 'CloudFront-Is-Mobile-Viewer': 'false', 'CloudFront-Is-SmartTV-Viewer': 'false', 'CloudFront-Is-Tablet-Viewer': 'false', 'CloudFront-Viewer-ASN': '55836', 'CloudFront-Viewer-Country': 'IN', 'Host': 'd9a4qpxns5.execute-api.ap-south-1.amazonaws.com', 'origin': 'https://fleet.dev.more.in', 'priority': 'u=1, i', 'Referer': 'https://fleet.dev.more.in/', 'sec-ch-ua': '"Google Chrome";v="143", "Chromium";v="143", "Not A(Brand";v="24"', 'sec-ch-ua-mobile': '?0', 'sec-ch-ua-platform': '"macOS"', 'sec-fetch-dest': 'empty', 'sec-fetch-mode': 'cors', 'sec-fetch-site': 'cross-site', 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36', 'Via': '2.0 d65e11554ad5b192d1f50f3ad4e882f4.cloudfront.net (CloudFront)', 'X-Amz-Cf-Id': 'HTxqCSWzJ5WfK2XVsqDryWe76V6V-48gh7dCD9rNRc8Oobowg_kNew==', 'X-Amzn-Trace-Id': 'Root=1-6989a84d-09b8f0f77d98498108edfb2e', 'X-Forwarded-For': '137.97.217.246, 3.172.94.80', 'X-Forwarded-Port': '443', 'X-Forwarded-Proto': 'https'}, 'multiValueHeaders': {'Accept': ['application/json, text/plain, */*'], 'Accept-Encoding': ['gzip, deflate, br, zstd'], 'Accept-Language': ['en-GB,en-US;q=0.9,en;q=0.8'], 'Authorization': ['eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImVhMzA4YjhiLTQzNTYtNDkwZC1iZWY5LWYzMjhhYmVhZDZlMSJ9.eyJ1c2VyX2lkIjoiM2Q2MzIwOGMtZjBiYy00ZjFkLWJkOGMtZmZlMTBlMzA5MDE3IiwiaWRlbnRpZmllciI6IjQyMTUyMyIsImRvbWFpbl9pZCI6IjQyMTUyMyIsImVtcGxveWVlX2lkIjoiNDIxNTIzIiwibWFuYWdlcl9pZCI6IjM4MTI2MCIsImRlc2lnbmF0aW9uIjoiU0RFIElJICIsImpvYl9iYW5kIjoiOSIsImJ1c2luZXNzX3VuaXQiOiJUZWNoICYgUHJvZHVjdCIsImVtYWlsIjoicmFodWwua2FsbGlsQG1vcmVyZXRhaWwuaW4iLCJhdWQiOiJmbGVldF91YXQiLCJwZXJtaXNzaW9ucyI6eyJyZXNvdXJjZXMiOlsiY29udHJhY3RfdmlldyIsInJvdXRlX3ZpZXciLCJ2ZWhfdmlldyIsInJhdGVfdmlldyIsInRyaXBfdmlldyIsInRyaXBfd3JpdGUiXX0sInNlc3Npb24iOiIyNzM5NmZjMi05MjFkLTRjYWItYTkzNy02NjcyM2IzMDhmOGUiLCJzZXNzaW9uX2lkIjoiM2YyZWNhMjMtODhjYi00NmU3LTkwYzQtZWFiMDk2Mzk3NTMwIiwiaXNzIjoiaWQuZGV2Lm1vcmUuaW4iLCJleHAiOjE3NzA2Mjk2NzcsImlhdCI6MTc3MDYyODc3NywidG9rZW5fdHlwZSI6ImFjY2VzcyJ9.RNIR5dc9rnotll8fzxYz5LjRmeRGw521_qZGiOnavX4q-sz51CE1XycSSZv5mibWMd-Re72Vp4SquBKMk3iunRYdEUE9GzCrHcfJ2bSZWTF4MP7VHS6xT_iT3zGMS1z3mv2vdOToVwuYwSOW1HBf4lygLKAnUqQ0eSdxYO_KLL7Epeg5Ww1cHP8r_p8UUkyjXA6uoswzoH6_c2WC5jpFottt9gU_bOjnMrS__YUqZJbvs0dZh1rssZ8HoDHb0tLw1MQRI80D1hgilsqDqVRROEwcrt4GEoH5DSj_uc05hDRKcp5aA-kRuJF2kEldxLNIsJDMrktTlerXuR2_TRfKYMEfXd-_2KV1eE4x_JgsNtcHbLTRLi3lfk3Tc5Idk0XoIiGVwcZydZTIzEUPROJJlhE_OyoYlKhC9lfTdnvT8MeckBwHzYX_NqXW96oMlZbTMxKU2vqFvBt9JqYOaOYAYB9D8wNbbu_6vl3juyLQ3JjRSBn9y8OObzQElj-FUpyzXI_j26WQTcuOT5KFXmQ5iRixZdBvIJeiT8WyyDIrxOiOV5muL0-XPjmVRbwVHoEhXumz3Ny-Uhk3vBFsAHHnd14Yk6oVBWe3t6V7L-huZ5oParS-qPohAYwhMCBjUzdW5pp7BSP1I1BXaMQA7mKnP1qiXwEczbD4MhAvfnF4PPE'], 'CloudFront-Forwarded-Proto': ['https'], 'CloudFront-Is-Desktop-Viewer': ['true'], 'CloudFront-Is-Mobile-Viewer': ['false'], 'CloudFront-Is-SmartTV-Viewer': ['false'], 'CloudFront-Is-Tablet-Viewer': ['false'], 'CloudFront-Viewer-ASN': ['55836'], 'CloudFront-Viewer-Country': ['IN'], 'Host': ['d9a4qpxns5.execute-api.ap-south-1.amazonaws.com'], 'origin': ['https://fleet.dev.more.in'], 'priority': ['u=1, i'], 'Referer': ['https://fleet.dev.more.in/'], 'sec-ch-ua': ['"Google Chrome";v="143", "Chromium";v="143", "Not A(Brand";v="24"'], 'sec-ch-ua-mobile': ['?0'], 'sec-ch-ua-platform': ['"macOS"'], 'sec-fetch-dest': ['empty'], 'sec-fetch-mode': ['cors'], 'sec-fetch-site': ['cross-site'], 'User-Agent': ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36'], 'Via': ['2.0 d65e11554ad5b192d1f50f3ad4e882f4.cloudfront.net (CloudFront)'], 'X-Amz-Cf-Id': ['HTxqCSWzJ5WfK2XVsqDryWe76V6V-48gh7dCD9rNRc8Oobowg_kNew=='], 'X-Amzn-Trace-Id': ['Root=1-6989a84d-09b8f0f77d98498108edfb2e'], 'X-Forwarded-For': ['137.97.217.246, 3.172.94.80'], 'X-Forwarded-Port': ['443'], 'X-Forwarded-Proto': ['https']}, 'queryStringParameters': {'mode': 'demo', 'trip_id': '1'}, 'multiValueQueryStringParameters': {'mode': ['demo'], 'trip_id': ['1']}, 'pathParameters': None, 'stageVariables': None, 'requestContext': {'resourceId': 'vmk1bu', 'resourcePath': '/v1/trips/tripRoute', 'httpMethod': 'GET', 'extendedRequestId': 'Ygc8JEwthcwEIYQ=', 'requestTime': '09/Feb/2026:09:26:37 +0000', 'path': '/dev/v1/trips/tripRoute', 'accountId': '174241535978', 'protocol': 'HTTP/1.1', 'stage': 'dev', 'domainPrefix': 'd9a4qpxns5', 'requestTimeEpoch': 1770629197388, 'requestId': 'e2d7284d-fabb-40b9-b15e-62cbf43c9aad', 'identity': {'cognitoIdentityPoolId': None, 'accountId': None, 'cognitoIdentityId': None, 'caller': None, 'sourceIp': '137.97.217.246', 'principalOrgId': None, 'accessKey': None, 'cognitoAuthenticationType': None, 'cognitoAuthenticationProvider': None, 'userArn': None, 'userAgent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36', 'user': None}, 'domainName': 'd9a4qpxns5.execute-api.ap-south-1.amazonaws.com', 'deploymentId': 'qoyna7', 'apiId': 'd9a4qpxns5'}, 'body': None, 'isBase64Encoded': False})
+# print(a)
+
+# a = main( {'resource': '/v1/trips/assignVehicle', 'path': '/v1/trips/assignVehicle', 'httpMethod': 'POST', 'headers': {'Accept': 'application/json, text/plain, */*', 'Accept-Encoding': 'gzip, deflate, br, zstd', 'Accept-Language': 'en-GB,en-US;q=0.9,en;q=0.8', 'Authorization': 'eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImVhMzA4YjhiLTQzNTYtNDkwZC1iZWY5LWYzMjhhYmVhZDZlMSJ9.eyJ1c2VyX2lkIjoiZGFmMWY2MDgtOWM2Ny00NmFjLTk2Y2MtOWVhZDgzNGM2M2JjIiwiaWRlbnRpZmllciI6ImFudXJhZy5zb25rYXIiLCJkb21haW5faWQiOiJhbnVyYWcuc29ua2FyIiwiZW1wbG95ZWVfaWQiOiIzODEyNjAiLCJtYW5hZ2VyX2lkIjoiMzY5ODcyIiwiZGVzaWduYXRpb24iOiJTci4gUHJvZHVjdCBNYW5hZ2VyICIsImpvYl9iYW5kIjoiOCIsImJ1c2luZXNzX3VuaXQiOiJUZWNoICYgUHJvZHVjdCIsImVtYWlsIjoiYW51cmFnLnNvbmthckBtb3JlcmV0YWlsLmluIiwiYXVkIjoiZmxlZXRfdWF0IiwicGVybWlzc2lvbnMiOnsicmVzb3VyY2VzIjpbImNvbnRyYWN0X2FwcHJvdmUiLCJ2ZWhfYXBwcm92ZSIsInRyaXBfdmlldyIsInRyaXBfd3JpdGUiXSwiYWxsQWNjZXNzIjp0cnVlfSwic2Vzc2lvbiI6ImNhYTQ5MzViLWUzZjYtNGQ0ZC05MzlmLWJjZGExZmNhNTkxZCIsInNlc3Npb25faWQiOiI1NDg1MjNhOC1lNWYzLTQxNDgtOTViNi1hY2Y4ZWZjOTdjMmIiLCJpc3MiOiJpZC5kZXYubW9yZS5pbiIsImV4cCI6MTc3MDYzMTg3NCwiaWF0IjoxNzcwNjMwOTc0LCJ0b2tlbl90eXBlIjoiYWNjZXNzIn0.YEPQnctPsHfh4UczyD0lFAl6vFbfQFh3f5MbpYA_EZPJlW5UtDBEHDs_cwRSjzp2bRC9dvVWTc-i4RXo9CHLFSOfcRZbnShp70iOuwI3o98__JB2E8D42grzP7ilikd13uKCx8bW1Q0AidlCdWypjIeN1_lZ-oolZfrI3rSmWJmZkwl31rmdEK4Cbkjz7jggusvj2fT8IxjKLG55yAQoCrGIkgSiJKT1va7s96T85R6s6YDLzp7Jr3KfT23taOO1Ks5dKu_3pKj2Xj3sW0q0a59BPmLGaiyrZnaiwQAAbD9nckLqD4R4CVU929dJVHRoO2XObb9nzLQCwKiE4edpmxq0eK_MttGuCz7BX4q74XBnJn_IrVOSm1_oVwJT9Sabqzw53OjRxXriBFLtWXPs3xRkVfT1KSGK-v5LZ6sdNGLhENZlwQzasBUdbMz3pBwNuN1Ejs8wv-ABUQy8vy3KsDJwUVYIzx2XYSe5ouFUXcoGsjN8xWBuoyH0nsAaRXefiIEKOlau_OGV_d8IoIp6DBhsztsDF1_eGDMDIdGnjfPcyLiWvZ44MdwROIPULDYypuMENU6Pg2tDJ229xcCkpn_6zmom2HLPROMD9h-WGT9VD4E3zEDYPK8-RjrcvLDq08P1cwmygBAetenUZx2inrM8RiaFZerIfRN5JhV2-c0', 'CloudFront-Forwarded-Proto': 'https', 'CloudFront-Is-Desktop-Viewer': 'true', 'CloudFront-Is-Mobile-Viewer': 'false', 'CloudFront-Is-SmartTV-Viewer': 'false', 'CloudFront-Is-Tablet-Viewer': 'false', 'CloudFront-Viewer-ASN': '55836', 'CloudFront-Viewer-Country': 'IN', 'content-type': 'application/json', 'Host': 'd9a4qpxns5.execute-api.ap-south-1.amazonaws.com', 'origin': 'https://fleet.dev.more.in', 'priority': 'u=1, i', 'Referer': 'https://fleet.dev.more.in/', 'sec-ch-ua': '"Google Chrome";v="143", "Chromium";v="143", "Not A(Brand";v="24"', 'sec-ch-ua-mobile': '?0', 'sec-ch-ua-platform': '"macOS"', 'sec-fetch-dest': 'empty', 'sec-fetch-mode': 'cors', 'sec-fetch-site': 'cross-site', 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36', 'Via': '2.0 78a852bbcb97d1f39766bcc9b16d4a88.cloudfront.net (CloudFront)', 'X-Amz-Cf-Id': 'dAr6EyFRe1pSeWU7Z_EOUZnJHY9W6jIagyilufX6h4Z9zR-JFi3FJA==', 'X-Amzn-Trace-Id': 'Root=1-6989b1a3-353477df4bea9aa8468a44a3', 'X-Forwarded-For': '137.97.217.246, 15.158.39.150', 'X-Forwarded-Port': '443', 'X-Forwarded-Proto': 'https'}, 'multiValueHeaders': {'Accept': ['application/json, text/plain, */*'], 'Accept-Encoding': ['gzip, deflate, br, zstd'], 'Accept-Language': ['en-GB,en-US;q=0.9,en;q=0.8'], 'Authorization': ['eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImVhMzA4YjhiLTQzNTYtNDkwZC1iZWY5LWYzMjhhYmVhZDZlMSJ9.eyJ1c2VyX2lkIjoiZGFmMWY2MDgtOWM2Ny00NmFjLTk2Y2MtOWVhZDgzNGM2M2JjIiwiaWRlbnRpZmllciI6ImFudXJhZy5zb25rYXIiLCJkb21haW5faWQiOiJhbnVyYWcuc29ua2FyIiwiZW1wbG95ZWVfaWQiOiIzODEyNjAiLCJtYW5hZ2VyX2lkIjoiMzY5ODcyIiwiZGVzaWduYXRpb24iOiJTci4gUHJvZHVjdCBNYW5hZ2VyICIsImpvYl9iYW5kIjoiOCIsImJ1c2luZXNzX3VuaXQiOiJUZWNoICYgUHJvZHVjdCIsImVtYWlsIjoiYW51cmFnLnNvbmthckBtb3JlcmV0YWlsLmluIiwiYXVkIjoiZmxlZXRfdWF0IiwicGVybWlzc2lvbnMiOnsicmVzb3VyY2VzIjpbImNvbnRyYWN0X2FwcHJvdmUiLCJ2ZWhfYXBwcm92ZSIsInRyaXBfdmlldyIsInRyaXBfd3JpdGUiXSwiYWxsQWNjZXNzIjp0cnVlfSwic2Vzc2lvbiI6ImNhYTQ5MzViLWUzZjYtNGQ0ZC05MzlmLWJjZGExZmNhNTkxZCIsInNlc3Npb25faWQiOiI1NDg1MjNhOC1lNWYzLTQxNDgtOTViNi1hY2Y4ZWZjOTdjMmIiLCJpc3MiOiJpZC5kZXYubW9yZS5pbiIsImV4cCI6MTc3MDYzMTg3NCwiaWF0IjoxNzcwNjMwOTc0LCJ0b2tlbl90eXBlIjoiYWNjZXNzIn0.YEPQnctPsHfh4UczyD0lFAl6vFbfQFh3f5MbpYA_EZPJlW5UtDBEHDs_cwRSjzp2bRC9dvVWTc-i4RXo9CHLFSOfcRZbnShp70iOuwI3o98__JB2E8D42grzP7ilikd13uKCx8bW1Q0AidlCdWypjIeN1_lZ-oolZfrI3rSmWJmZkwl31rmdEK4Cbkjz7jggusvj2fT8IxjKLG55yAQoCrGIkgSiJKT1va7s96T85R6s6YDLzp7Jr3KfT23taOO1Ks5dKu_3pKj2Xj3sW0q0a59BPmLGaiyrZnaiwQAAbD9nckLqD4R4CVU929dJVHRoO2XObb9nzLQCwKiE4edpmxq0eK_MttGuCz7BX4q74XBnJn_IrVOSm1_oVwJT9Sabqzw53OjRxXriBFLtWXPs3xRkVfT1KSGK-v5LZ6sdNGLhENZlwQzasBUdbMz3pBwNuN1Ejs8wv-ABUQy8vy3KsDJwUVYIzx2XYSe5ouFUXcoGsjN8xWBuoyH0nsAaRXefiIEKOlau_OGV_d8IoIp6DBhsztsDF1_eGDMDIdGnjfPcyLiWvZ44MdwROIPULDYypuMENU6Pg2tDJ229xcCkpn_6zmom2HLPROMD9h-WGT9VD4E3zEDYPK8-RjrcvLDq08P1cwmygBAetenUZx2inrM8RiaFZerIfRN5JhV2-c0'], 'CloudFront-Forwarded-Proto': ['https'], 'CloudFront-Is-Desktop-Viewer': ['true'], 'CloudFront-Is-Mobile-Viewer': ['false'], 'CloudFront-Is-SmartTV-Viewer': ['false'], 'CloudFront-Is-Tablet-Viewer': ['false'], 'CloudFront-Viewer-ASN': ['55836'], 'CloudFront-Viewer-Country': ['IN'], 'content-type': ['application/json'], 'Host': ['d9a4qpxns5.execute-api.ap-south-1.amazonaws.com'], 'origin': ['https://fleet.dev.more.in'], 'priority': ['u=1, i'], 'Referer': ['https://fleet.dev.more.in/'], 'sec-ch-ua': ['"Google Chrome";v="143", "Chromium";v="143", "Not A(Brand";v="24"'], 'sec-ch-ua-mobile': ['?0'], 'sec-ch-ua-platform': ['"macOS"'], 'sec-fetch-dest': ['empty'], 'sec-fetch-mode': ['cors'], 'sec-fetch-site': ['cross-site'], 'User-Agent': ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36'], 'Via': ['2.0 78a852bbcb97d1f39766bcc9b16d4a88.cloudfront.net (CloudFront)'], 'X-Amz-Cf-Id': ['dAr6EyFRe1pSeWU7Z_EOUZnJHY9W6jIagyilufX6h4Z9zR-JFi3FJA=='], 'X-Amzn-Trace-Id': ['Root=1-6989b1a3-353477df4bea9aa8468a44a3'], 'X-Forwarded-For': ['137.97.217.246, 15.158.39.150'], 'X-Forwarded-Port': ['443'], 'X-Forwarded-Proto': ['https']}, 'queryStringParameters': {'mode': 'demo'}, 'multiValueQueryStringParameters': {'mode': ['demo']}, 'pathParameters': None, 'stageVariables': None, 'requestContext': {'resourceId': 'ym5apc', 'resourcePath': '/v1/trips/assignVehicle', 'httpMethod': 'POST', 'extendedRequestId': 'YgixpGH7hcwEFKg=', 'requestTime': '09/Feb/2026:10:06:27 +0000', 'path': '/dev/v1/trips/assignVehicle', 'accountId': '174241535978', 'protocol': 'HTTP/1.1', 'stage': 'dev', 'domainPrefix': 'd9a4qpxns5', 'requestTimeEpoch': 1770631587701, 'requestId': '43911047-c888-4c36-88b3-8c1b2b3f2d02', 'identity': {'cognitoIdentityPoolId': None, 'accountId': None, 'cognitoIdentityId': None, 'caller': None, 'sourceIp': '137.97.217.246', 'principalOrgId': None, 'accessKey': None, 'cognitoAuthenticationType': None, 'cognitoAuthenticationProvider': None, 'userArn': None, 'userAgent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36', 'user': None}, 'domainName': 'd9a4qpxns5.execute-api.ap-south-1.amazonaws.com', 'deploymentId': 'qoyna7', 'apiId': 'd9a4qpxns5'}, 'body': '{"tripId":1,"vehicleId":10559,"contractId":22243,"vendorId":4003868,"driverPhNo":"7738198381"}', 'isBase64Encoded': False})
+# print(a)
+
+a = main({'resource': '/v1/trips/docGeneration/bulk', 'path': '/v1/trips/docGeneration/bulk', 'httpMethod': 'POST', 'headers': {'Accept': 'application/json, text/plain, */*', 'Accept-Encoding': 'gzip, deflate, br, zstd', 'Accept-Language': 'en-GB,en-US;q=0.9,en;q=0.8', 'Authorization': 'eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImVhMzA4YjhiLTQzNTYtNDkwZC1iZWY5LWYzMjhhYmVhZDZlMSJ9.eyJ1c2VyX2lkIjoiZGFmMWY2MDgtOWM2Ny00NmFjLTk2Y2MtOWVhZDgzNGM2M2JjIiwiaWRlbnRpZmllciI6ImFudXJhZy5zb25rYXIiLCJkb21haW5faWQiOiJhbnVyYWcuc29ua2FyIiwiZW1wbG95ZWVfaWQiOiIzODEyNjAiLCJtYW5hZ2VyX2lkIjoiMzY5ODcyIiwiZGVzaWduYXRpb24iOiJTci4gUHJvZHVjdCBNYW5hZ2VyICIsImpvYl9iYW5kIjoiOCIsImJ1c2luZXNzX3VuaXQiOiJUZWNoICYgUHJvZHVjdCIsImVtYWlsIjoiYW51cmFnLnNvbmthckBtb3JlcmV0YWlsLmluIiwiYXVkIjoiZmxlZXRfdWF0IiwicGVybWlzc2lvbnMiOnsicmVzb3VyY2VzIjpbImNvbnRyYWN0X2FwcHJvdmUiLCJ2ZWhfYXBwcm92ZSIsInRyaXBfdmlldyIsInRyaXBfd3JpdGUiXSwiYWxsQWNjZXNzIjp0cnVlfSwic2Vzc2lvbiI6ImNhYTQ5MzViLWUzZjYtNGQ0ZC05MzlmLWJjZGExZmNhNTkxZCIsInNlc3Npb25faWQiOiI0OTY4MDQ0Ni00NjVkLTQ2OWMtOGNhNi0wNzYyMzFhYzE5NzUiLCJpc3MiOiJpZC5kZXYubW9yZS5pbiIsImV4cCI6MTc3MDcxNDIyMywiaWF0IjoxNzcwNzEzMzIzLCJ0b2tlbl90eXBlIjoiYWNjZXNzIn0.FJ7XVRgMTIsjn719elp0IuMwSri9d-2K3QyCY3MhWfRgJO-lhQqwVt3RWvquJVCjRb6rx8QFYqNZGvRgaMBKiouYYIskoQXRJ0w9Etj1KDsCaaArQrYy00fiSSOPSSs5yuDLqNkuFSFOEfwxWL-uAdaoJ4xsV0KSFg94iId2GipCBT7c2GkM6JWWvxbx019ZUX0WBoJO4YOWfjnz7DhljEoo_mOA7HvYZZ81bPcDl9Uy7FFLae5491SO2_cc9CucCIbEzxBEynWPi3afMsfTwCxgBfpHWRWb6c13zcvoOHsSsh2V7VWKeBzober0WURb84ETfco1WkVBge3rIVnhAtVM2UKrgYoQCivbO1U5GFN5Npu-lK_jFprbkgatvGW8yK0Us76AoTcdfZ4j8oewiESOIkgPNoc1xWkkPqZCXxxwFqTp3thEP4kWWyYADP2oRzjFDQHPVsDIHpQpS0p_OvN8BNmQksEWWtpLm2lYGSaVpBPjyUyS_opn4sgEKDZ78S_a_E-BPDAW7-j1LasseUAuP57xaPXxwURxCbRCbOL7h5uWG-uNXhoY-Ao3B-fNC9TKRycoIDamqIsChX0_WsNRHWODOVaIj6GdIK9VIJhS5XtzbF-9jlsktTaRNcvls7tsB_itQ1zzOVt6awMJ1_T0yGZ2dQGJ_FYp-ONPluA', 'CloudFront-Forwarded-Proto': 'https', 'CloudFront-Is-Desktop-Viewer': 'true', 'CloudFront-Is-Mobile-Viewer': 'false', 'CloudFront-Is-SmartTV-Viewer': 'false', 'CloudFront-Is-Tablet-Viewer': 'false', 'CloudFront-Viewer-ASN': '55836', 'CloudFront-Viewer-Country': 'IN', 'content-type': 'application/json', 'Host': 'd9a4qpxns5.execute-api.ap-south-1.amazonaws.com', 'origin': 'https://fleet.dev.more.in', 'priority': 'u=1, i', 'Referer': 'https://fleet.dev.more.in/', 'sec-ch-ua': '"Not(A:Brand";v="8", "Chromium";v="144", "Google Chrome";v="144"', 'sec-ch-ua-mobile': '?0', 'sec-ch-ua-platform': '"macOS"', 'sec-fetch-dest': 'empty', 'sec-fetch-mode': 'cors', 'sec-fetch-site': 'cross-site', 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0.0 Safari/537.36', 'Via': '2.0 9a663a1ea8d00cf342838c21f771c6e0.cloudfront.net (CloudFront)', 'X-Amz-Cf-Id': 'yPOl9x27Ev5A_I4-sXRDbxhKNL743pXbSAKp1jfcPTK_5Lf8ggQQBQ==', 'X-Amzn-Trace-Id': 'Root=1-698af2f8-4751681b2640aa4c5935b420', 'X-Forwarded-For': '137.97.217.246, 130.176.104.83', 'X-Forwarded-Port': '443', 'X-Forwarded-Proto': 'https'}, 'multiValueHeaders': {'Accept': ['application/json, text/plain, */*'], 'Accept-Encoding': ['gzip, deflate, br, zstd'], 'Accept-Language': ['en-GB,en-US;q=0.9,en;q=0.8'], 'Authorization': ['eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImVhMzA4YjhiLTQzNTYtNDkwZC1iZWY5LWYzMjhhYmVhZDZlMSJ9.eyJ1c2VyX2lkIjoiZGFmMWY2MDgtOWM2Ny00NmFjLTk2Y2MtOWVhZDgzNGM2M2JjIiwiaWRlbnRpZmllciI6ImFudXJhZy5zb25rYXIiLCJkb21haW5faWQiOiJhbnVyYWcuc29ua2FyIiwiZW1wbG95ZWVfaWQiOiIzODEyNjAiLCJtYW5hZ2VyX2lkIjoiMzY5ODcyIiwiZGVzaWduYXRpb24iOiJTci4gUHJvZHVjdCBNYW5hZ2VyICIsImpvYl9iYW5kIjoiOCIsImJ1c2luZXNzX3VuaXQiOiJUZWNoICYgUHJvZHVjdCIsImVtYWlsIjoiYW51cmFnLnNvbmthckBtb3JlcmV0YWlsLmluIiwiYXVkIjoiZmxlZXRfdWF0IiwicGVybWlzc2lvbnMiOnsicmVzb3VyY2VzIjpbImNvbnRyYWN0X2FwcHJvdmUiLCJ2ZWhfYXBwcm92ZSIsInRyaXBfdmlldyIsInRyaXBfd3JpdGUiXSwiYWxsQWNjZXNzIjp0cnVlfSwic2Vzc2lvbiI6ImNhYTQ5MzViLWUzZjYtNGQ0ZC05MzlmLWJjZGExZmNhNTkxZCIsInNlc3Npb25faWQiOiI0OTY4MDQ0Ni00NjVkLTQ2OWMtOGNhNi0wNzYyMzFhYzE5NzUiLCJpc3MiOiJpZC5kZXYubW9yZS5pbiIsImV4cCI6MTc3MDcxNDIyMywiaWF0IjoxNzcwNzEzMzIzLCJ0b2tlbl90eXBlIjoiYWNjZXNzIn0.FJ7XVRgMTIsjn719elp0IuMwSri9d-2K3QyCY3MhWfRgJO-lhQqwVt3RWvquJVCjRb6rx8QFYqNZGvRgaMBKiouYYIskoQXRJ0w9Etj1KDsCaaArQrYy00fiSSOPSSs5yuDLqNkuFSFOEfwxWL-uAdaoJ4xsV0KSFg94iId2GipCBT7c2GkM6JWWvxbx019ZUX0WBoJO4YOWfjnz7DhljEoo_mOA7HvYZZ81bPcDl9Uy7FFLae5491SO2_cc9CucCIbEzxBEynWPi3afMsfTwCxgBfpHWRWb6c13zcvoOHsSsh2V7VWKeBzober0WURb84ETfco1WkVBge3rIVnhAtVM2UKrgYoQCivbO1U5GFN5Npu-lK_jFprbkgatvGW8yK0Us76AoTcdfZ4j8oewiESOIkgPNoc1xWkkPqZCXxxwFqTp3thEP4kWWyYADP2oRzjFDQHPVsDIHpQpS0p_OvN8BNmQksEWWtpLm2lYGSaVpBPjyUyS_opn4sgEKDZ78S_a_E-BPDAW7-j1LasseUAuP57xaPXxwURxCbRCbOL7h5uWG-uNXhoY-Ao3B-fNC9TKRycoIDamqIsChX0_WsNRHWODOVaIj6GdIK9VIJhS5XtzbF-9jlsktTaRNcvls7tsB_itQ1zzOVt6awMJ1_T0yGZ2dQGJ_FYp-ONPluA'], 'CloudFront-Forwarded-Proto': ['https'], 'CloudFront-Is-Desktop-Viewer': ['true'], 'CloudFront-Is-Mobile-Viewer': ['false'], 'CloudFront-Is-SmartTV-Viewer': ['false'], 'CloudFront-Is-Tablet-Viewer': ['false'], 'CloudFront-Viewer-ASN': ['55836'], 'CloudFront-Viewer-Country': ['IN'], 'content-type': ['application/json'], 'Host': ['d9a4qpxns5.execute-api.ap-south-1.amazonaws.com'], 'origin': ['https://fleet.dev.more.in'], 'priority': ['u=1, i'], 'Referer': ['https://fleet.dev.more.in/'], 'sec-ch-ua': ['"Not(A:Brand";v="8", "Chromium";v="144", "Google Chrome";v="144"'], 'sec-ch-ua-mobile': ['?0'], 'sec-ch-ua-platform': ['"macOS"'], 'sec-fetch-dest': ['empty'], 'sec-fetch-mode': ['cors'], 'sec-fetch-site': ['cross-site'], 'User-Agent': ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0.0 Safari/537.36'], 'Via': ['2.0 9a663a1ea8d00cf342838c21f771c6e0.cloudfront.net (CloudFront)'], 'X-Amz-Cf-Id': ['yPOl9x27Ev5A_I4-sXRDbxhKNL743pXbSAKp1jfcPTK_5Lf8ggQQBQ=='], 'X-Amzn-Trace-Id': ['Root=1-698af2f8-4751681b2640aa4c5935b420'], 'X-Forwarded-For': ['137.97.217.246, 130.176.104.83'], 'X-Forwarded-Port': ['443'], 'X-Forwarded-Proto': ['https']}, 'queryStringParameters': {'mode': 'demo'}, 'multiValueQueryStringParameters': {'mode': ['demo']}, 'pathParameters': None, 'stageVariables': None, 'requestContext': {'resourceId': 'xctnkn', 'resourcePath': '/v1/trips/docGeneration/bulk', 'httpMethod': 'POST', 'extendedRequestId': 'Yjrm6H2rhcwESsQ=', 'requestTime': '10/Feb/2026:08:57:28 +0000', 'path': '/dev/v1/trips/docGeneration/bulk', 'accountId': '174241535978', 'protocol': 'HTTP/1.1', 'stage': 'dev', 'domainPrefix': 'd9a4qpxns5', 'requestTimeEpoch': 1770713848655, 'requestId': 'b3190b18-72b6-42ca-93b3-d1d6c767b943', 'identity': {'cognitoIdentityPoolId': None, 'accountId': None, 'cognitoIdentityId': None, 'caller': None, 'sourceIp': '137.97.217.246', 'principalOrgId': None, 'accessKey': None, 'cognitoAuthenticationType': None, 'cognitoAuthenticationProvider': None, 'userArn': None, 'userAgent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0.0 Safari/537.36', 'user': None}, 'domainName': 'd9a4qpxns5.execute-api.ap-south-1.amazonaws.com', 'deploymentId': 'qoyna7', 'apiId': 'd9a4qpxns5'}, 'body': '{"tripId":1,"fromLoc":[501],"documentType":"all","mode":"auto"}', 'isBase64Encoded': False})
+print(a)
