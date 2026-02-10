@@ -208,8 +208,8 @@ def handle_trip_status_webhook(event):
                 return error_response(f"Trip ID {trip_id} not found", 404)
 
             # Check if both statuses are R2D, then update main trip_status
-            if new_status == 'R2D':
-                _update_main_trip_status_if_both_r2d(connection, trip_id, source)
+            # if new_status == 'R2D':
+            #     _update_main_trip_status_if_both_r2d(connection, trip_id, source)
 
         logger.info(f"Successfully updated trip {trip_id} via webhook.")
 

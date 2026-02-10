@@ -419,19 +419,28 @@ def main(event, context=None):
                         AND s.from_loc = ANY(:from_loc)
                         AND s.bol_no IS NOT NULL
                     """)
+
+                    mark_r2d = text(f"""
+                        UPDATE {HYPERDRIVE_SCHEMA}.trip
+                        SET trip_status = 'R2D'
+                        WHERE trip_id = :trip_id
+                    """)
                     
-                    with postgres_c.begin() as connection:
-                        bol_df = pd.read_sql(bol_sql, con=connection, params={
+                    with session_scope() as session:
+                        # Get BOL data
+                        bol_result = session.execute(bol_sql, {
                             'trip_id': str(trip_id), 
                             'from_loc': from_loc
                         })
-                    
-                    if bol_df.empty:
-                        return error_response(
-                            error="Failed", 
-                            status_code=404, 
-                            details=f"No shipments found for Trip ID {trip_id}"
-                        )
+                        
+                        # Convert to DataFrame
+                        bol_df = pd.DataFrame(bol_result.fetchall(), columns=bol_result.keys())
+                        
+                        # Update trip status
+                        session.execute(mark_r2d, {
+                            'trip_id': int(trip_id)
+                        })
+                        # Commit happens automatically at the end of the context manager
 
                     # Prepare futures dictionary
                     futures = {}
