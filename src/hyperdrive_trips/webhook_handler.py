@@ -49,6 +49,13 @@ def _validate_r2d_transition(connection, trip_id):
 
     current_status, vehicle_id = row
 
+    if current_status == "R2D":
+        logger.warning(f"Trip {trip_id} is already in 'R2D' state transition.")
+        return error_response(
+            f"Trip {trip_id} is already in 'R2D' state.",
+            200
+        )
+
     if current_status != "Assigned":
         logger.warning(f"Webhook failed: Trip {trip_id} is not in 'Assigned' state for R2D transition.")
         return error_response(
@@ -232,8 +239,8 @@ def handle_trip_status_webhook(event):
 def validate_locs_in_trip(event, token_data=None, _allowed_locations=None):
     """
     Validates if specific locations are part of a trip's route.
-    Input: tripId (int), locCodes (array of integers).
-    Returns: { loc_code: boolean }
+    Input: tripId (int), locCodes (array of integers), fromLoc (int).
+    Returns: { loc_code: boolean, fromLocResult: boolean }
     """
     try:
         query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
@@ -250,11 +257,9 @@ def validate_locs_in_trip(event, token_data=None, _allowed_locations=None):
         else:
             # Fallback: parse as comma-separated string or JSON array string
             try:
-                # Try parsing as JSON first (for "[4065, 171, 667]" format)
                 import json
                 loc_codes = json.loads(loc_codes_str) if loc_codes_str else []
             except (json.JSONDecodeError, ValueError):
-                # Fall back to comma-separated format
                 try:
                     loc_codes = [int(code.strip()) for code in loc_codes_str.split(',') if code.strip()]
                 except ValueError:
@@ -263,33 +268,50 @@ def validate_locs_in_trip(event, token_data=None, _allowed_locations=None):
         if not loc_codes:
             return error_response("Failed", 400, "locCodes cannot be empty")
 
-        # 1. Fetch ALL actual stops for this trip from trip_track
+        # Parse fromLoc
+        from_loc_str = query_params.get('fromLoc', '')
+        from_loc = int(from_loc_str) if from_loc_str else None
+
+        # Fetch ALL actual stops for this trip from trip_track (ordered by sequence)
         sql = text(f"""
             SELECT tt.loc 
             FROM {HYPERDRIVE_SCHEMA}.trip_track tt
             LEFT JOIN {HYPERDRIVE_SCHEMA}.trip t ON tt.trip_id = t.trip_id
             WHERE tt.trip_id = :trip_id
+            AND t.is_active IS TRUE
             --AND t.trip_date = (timezone('Asia/Kolkata', NOW()) + interval '1 day')::date
-            AND t.is_active is TRUE
         """)
 
         with postgres_c.begin() as connection:
             result = connection.execute(sql, {'trip_id': trip_id}).fetchall()
             
+            if not result:
+                return error_response("Failed", 404, f"No stops found for trip {trip_id}")
+            
             # Create a set of valid locations for O(1) lookup
-            valid_stops = {row[0] for row in result}
+            valid_stops = {int(row[0]) for row in result}
 
+        # Validate loc_codes
         validation_result = {
             loc: (loc in valid_stops) 
             for loc in loc_codes
         }
+
+        # Validate fromLoc (should be the first stop in the route)
+        from_loc_validation = False
+        if from_loc is not None and result:
+            first_stop = int(result[0][0])  # Get first stop's loc value
+            from_loc_validation = (from_loc == first_stop)
 
         logger.info(f"Validated {len(loc_codes)} locations for trip {trip_id}")
 
         res = {
             "statusCode": 200,
             "msg": "Success",
-            "result": validation_result
+            "result": {
+                "locCodesResult": validation_result,
+                "fromLocResult": from_loc_validation
+            }
         }
         return to_proxy_response(res)
 
