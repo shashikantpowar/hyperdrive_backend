@@ -496,7 +496,7 @@ def main(event, context=None):
                         "msg": "Bulk Generation Complete",
                         "result": results,
                         "metadata": {
-                            "sameGstin": same_gstin,
+                            "sameGstin": "same_gstin",
                             "generatedDocuments": list(results.keys())
                         }
                     })
