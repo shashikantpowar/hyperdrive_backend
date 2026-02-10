@@ -459,21 +459,12 @@ def main(event, context=None):
                             status_code=404, 
                             details=f"No shipments found for Trip ID {trip_id}"
                         )
-                    
-                    # Check if GSTINs are same or different
-                    # Assuming all BOLs in a trip have same from_loc and to_loc
-                    seller_gstin = bol_df['seller_gstin'].iloc[0]
-                    buyer_gstin = bol_df['buyer_gstin'].iloc[0]
-                    
-                    same_gstin = (seller_gstin == buyer_gstin)
-                    
-                    logger.info(f"Trip {trip_id}: Seller GSTIN={seller_gstin}, Buyer GSTIN={buyer_gstin}, Same={same_gstin}")
-                    
+
                     # Prepare futures dictionary
                     futures = {}
-                    
+
                     with ThreadPoolExecutor(max_workers=3) as executor:
-                        # Always generate E-way bill
+                        logger.info("generating Eway Bills")
                         futures['ewayBill'] = executor.submit(
                             _execute_and_extract, 
                             eway_bill.generate_bulk_ewaybills, 
@@ -481,29 +472,25 @@ def main(event, context=None):
                             token_data
                         )
                         
-                        # Conditionally generate Tax Invoice OR Delivery Challan
-                        if same_gstin:
-                            # Same GSTIN -> Generate Delivery Challan only
-                            logger.info("Same GSTIN detected - generating Delivery Challan")
-                            futures['deliveryChallan'] = executor.submit(
-                                _execute_and_extract, 
-                                delivery_challan.generate_bulk_dcs, 
-                                event, 
-                                token_data
-                            )
-                        else:
-                            # Different GSTIN -> Generate Tax Invoice only
-                            logger.info("Different GSTIN detected - generating Tax Invoice")
-                            futures['taxInvoice'] = executor.submit(
-                                _execute_and_extract, 
-                                tax_invoice.generate_bulk_tax_invoices, 
-                                event, 
-                                token_data
-                            )
-                        
+                        logger.info("generating Delivery Challans")
+                        futures['deliveryChallan'] = executor.submit(
+                            _execute_and_extract, 
+                            delivery_challan.generate_bulk_dcs, 
+                            event, 
+                            token_data
+                        )
+
+                        logger.info("generating Tax Invoices")
+                        futures['taxInvoice'] = executor.submit(
+                            _execute_and_extract, 
+                            tax_invoice.generate_bulk_tax_invoices, 
+                            event, 
+                            token_data
+                        )
+
                         # Gather results
                         results = {key: future.result() for key, future in futures.items()}
-                    
+
                     return to_proxy_response({
                         "statusCode": 200,
                         "msg": "Bulk Generation Complete",
