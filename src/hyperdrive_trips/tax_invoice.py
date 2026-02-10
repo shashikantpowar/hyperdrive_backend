@@ -398,11 +398,23 @@ def generate_bulk_tax_invoices(event, token_data=None):
 
         # 2. Get Distinct BOLs for the Trip
         bol_sql = text(f"""
-            SELECT DISTINCT bol_no
-            FROM {TRAN_SCHEMA}.shipment
-            WHERE trip_id = :trip_id
-            AND from_loc = ANY(:from_loc)
-            AND bol_no IS NOT NULL
+            SELECT DISTINCT s.bol_no
+            FROM {TRAN_SCHEMA}.shipment s
+            LEFT JOIN master.loc sl ON s.from_loc = sl.loc
+            LEFT JOIN master.loc bl ON s.to_loc = bl.loc
+            WHERE s.trip_id = :trip_id
+            AND (s.from_loc = ANY(:from_loc)
+                            OR s.to_loc = ANY (
+                            ARRAY(
+                                SELECT DISTINCT loc
+                                FROM {HYPERDRIVE_SCHEMA}.trip_track
+                                WHERE is_active IS TRUE
+                                    AND loc_type = 'stop'
+                                    AND trip_id = :trip_id
+                            )
+                        ))
+            AND s.bol_no IS NOT NULL
+            AND sl.gstin <> bl.gstin
         """)
         
         with postgres_c.begin() as connection:
