@@ -166,9 +166,9 @@ def save_demo_session(trip_id, user_id, state):
         conn.execute(upd, {"uid": user_id, "tid": tid, "state": json.dumps(state)})
 
 def get_all_demo_sessions(user_id):
-    """Retrieves all demo trips started by this user."""
+    """Retrieves all demo trips started by this user ordered by ID."""
     with postgres_c.begin() as conn:
-        sel = text(f"SELECT trip_state FROM {HYPERDRIVE_SCHEMA}.demo_trip_sessions WHERE user_id = :uid")
+        sel = text(f"SELECT trip_state FROM {HYPERDRIVE_SCHEMA}.demo_trip_sessions WHERE user_id = :uid ORDER BY trip_id ASC")
         rows = conn.execute(sel, {"uid": user_id}).mappings().all()
         trips = []
         for row in rows:
@@ -182,17 +182,23 @@ def _get_next_demo_id():
     """Returns the next available integer ID from the demo sessions table."""
     with postgres_c.begin() as conn:
         sel = text(f"SELECT COALESCE(MAX(trip_id), 0) FROM {HYPERDRIVE_SCHEMA}.demo_trip_sessions")
-        max_id = conn.execute(sel).scalar()
-        return (max_id or 0) + 1
+        res = conn.execute(sel).scalar()
+        return (res or 0) + 1
 
 # --- MOCK API HANDLERS ---
 
 def handle_demo_get_trips(trip_id, user_id):
-    """Mocks the /v1/trips/tripsList response. Returns one or all demo trips."""
+    """Mocks the /v1/trips/tripsList response. Returns one or all demo trips, creating a new one if needed."""
     if int(trip_id) == 0:
         trips = get_all_demo_sessions(user_id)
-        if not trips:
-            trips = [get_or_create_demo_session(1, user_id)]
+        
+        if not trips or trips[-1].get("tripStatus") in ["Ended", "NonOps"]:
+            new_tid = _get_next_demo_id()
+            new_state = get_or_create_demo_session(new_tid, user_id)
+            if not trips:
+                trips = [new_state]
+            else:
+                trips.append(new_state)
     else:
         state = get_or_create_demo_session(trip_id, user_id)
         trips = [state]
@@ -275,7 +281,20 @@ def handle_demo_update_track(trip_id, user_id, payload):
     state = get_or_create_demo_session(trip_id, user_id)
     track_id = payload.get("track_id") or payload.get("trackId")
     status = payload.get("status")
+    photo_type = payload.get("photoType")
+    s3_key = payload.get("s3Key")
+    locked_padlock_url = None
     
+    if photo_type == "lockedPadlock" and s3_key:
+        try:
+            locked_padlock_url = s3_client.generate_presigned_url(
+                'get_object',
+                Params={'Bucket': S3_BUCKET, 'Key': s3_key},
+                ExpiresIn=3600
+            )
+        except Exception:
+            locked_padlock_url = None
+
     now_str = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
     
     for stop in state.get("stops", []):
@@ -287,6 +306,9 @@ def handle_demo_update_track(trip_id, user_id, payload):
             elif status == "dispatched":
                 stop["status"] = "Completed"
                 stop["departureActual"] = now_str
+                if photo_type == "lockedPadlock":
+                    stop["lockOpen"] = True
+                    stop["lockedPadlockS3DownloadUrl"] = s3_key
             break
             
     stops = state.get("stops", [])
@@ -304,7 +326,7 @@ def handle_demo_update_track(trip_id, user_id, payload):
             "trackId": track_id, 
             "status": status, 
             "tripImageId": None, 
-            "lockedPadlockS3DownloadUrl": None 
+            "lockedPadlockS3DownloadUrl": locked_padlock_url 
         }
     })
 
@@ -335,6 +357,18 @@ def handle_demo_progress_details(trip_id, user_id):
     
     formatted_stops = []
     for s in state.get("stops", []):
+        stop_locked_url = None
+        s3_key = s.get("lockedPadlockS3DownloadUrl")
+        if s3_key:
+            try:
+                stop_locked_url = s3_client.generate_presigned_url(
+                    'get_object',
+                    Params={'Bucket': S3_BUCKET, 'Key': s3_key},
+                    ExpiresIn=3600
+                )
+            except Exception:
+                stop_locked_url = None
+                
         formatted_stops.append({
             "stopCode": s["stopCode"],
             "stopName": s["stopName"],
@@ -345,6 +379,7 @@ def handle_demo_progress_details(trip_id, user_id):
             "status": s["status"],
             "isActive": s["isActive"],
             "lockOpen": s.get("lockOpen", False),
+            "lockedPadlockS3DownloadUrl": stop_locked_url,
             "trackId": s["trackId"],
             "lat": s["latitude"],
             "long": s["longitude"]
@@ -683,5 +718,41 @@ def handle_demo_propose_updated_distance(trip_id, user_id, payload):
             "tripId": int(trip_id),
             "updatedKm": updated_km,
             "msg": f"Proposed updated distance {updated_km} km for trip ID {trip_id}, status: {status}"
+        }
+    })
+
+def handle_demo_mark_non_ops(trip_id, user_id, payload):
+    """Mocks the /v1/trips/markNonOps response."""
+    state = get_or_create_demo_session(trip_id, user_id)
+    req_type = payload.get("type")
+    is_active = payload.get("isActive")
+    
+    if req_type == "trip":
+        state["isActive"] = is_active
+        if not is_active:
+            state["tripStatus"] = "NonOps"
+        else:
+            if state.get("vehicleId"):
+                state["tripStatus"] = "Assigned"
+            else:
+                state["tripStatus"] = "Created"
+    
+    elif req_type == "route":
+        stop_code = payload.get("stopCode")
+        reason = payload.get("nonopsReason")
+        for stop in state.get("stops", []):
+            if str(stop.get("stopCode")) == str(stop_code):
+                stop["isActive"] = is_active
+                stop["nonOpsReason"] = reason if not is_active else None
+                break
+                
+    save_demo_session(trip_id, user_id, state)
+    return to_proxy_response({
+        "statusCode": 200,
+        "msg": "Success",
+        "result": {
+            "tripId": int(trip_id),
+            "isActive": is_active,
+            "type": req_type
         }
     })
