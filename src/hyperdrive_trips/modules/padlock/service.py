@@ -202,10 +202,11 @@ class PadlockProcess():
             store = self._get_store_latlng(store_id)
             if not store:
                 raise Exception("Invalid store/location.")
-            trip_track_details = self._get_trip_track_details(track_id=track_id)
-            loc = trip_track_details.get("loc")
-            if store_id == loc:
-                is_sink = True
+            trip_track_details = self._get_trip_track_details(trip_id=trip_id,store_id=store_id)
+            if trip_track_details:
+                loc = trip_track_details.get("loc")
+                if store_id == loc:
+                    is_sink = True
         else:
             if track_id:
                 trip_track_details = self._get_trip_track_details(track_id=track_id)
