@@ -348,7 +348,7 @@ def validate_locs_in_trip(event, token_data=None, _allowed_locations=None):
             "msg": "Success",
             "result": {
                 "locCodesResult": validation_result,
-                "fromLocResult": from_loc_validation
+                "fromLocResult": True
             }
         }
         return to_proxy_response(res)
