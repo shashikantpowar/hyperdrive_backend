@@ -780,3 +780,67 @@ def handle_demo_create_breakdown_trip(trip_id, user_id, payload):
             "oldTripId": int(trip_id)
         }
     })
+
+def handle_demo_add_stops(trip_id, user_id, payload):
+    """Mocks the /v1/trips/addStops response. Updates trip sequence and costs."""
+    state = get_or_create_demo_session(trip_id, user_id)
+    
+    estimated_km = payload.get("estimatedKm") or payload.get("estimated_km")
+    toll_payload = payload.get("tollCost") or payload.get("toll_cost")
+    raw_stops = payload.get("stops") or []
+    
+    if len(raw_stops) < 2:
+        return to_proxy_response({"statusCode": 400, "msg": "At least two stops are required"})
+
+    if estimated_km is not None:
+        state["estKm"] = float(estimated_km)
+        fr_method = state.get("freightMethod", "FR")
+        if fr_method == "PKM":
+            state["actualCost"] = float(estimated_km) * 30.0
+        elif fr_method == "MGPKM":
+            state["actualCost"] = float(estimated_km) * 35.0
+            
+    if toll_payload is not None:
+        state["tollCost"] = float(toll_payload)
+    
+    if "actualCost" in state:
+        state["totTripCost"] = state["actualCost"] + state.get("tollCost", 0)
+
+    source_loc = raw_stops[0]
+    sink_loc = raw_stops[-1]
+    intermediate_stops = raw_stops[1:-1]
+    
+    def get_sc(s):
+        if isinstance(s, dict): return int(s.get("loc") or s.get("stopCode"))
+        return int(s)
+
+    state["sourceLocCode"] = get_sc(source_loc)
+    state["sinkLocCode"] = get_sc(sink_loc)
+    
+    new_stops = []
+    for i, s in enumerate(intermediate_stops):
+        sc = get_sc(s)
+        sequence = i + 1
+        new_stops.append({
+            "status": "Pending",
+            "trackId": sequence,
+            "isActive": True,
+            "latitude": "17.4" + str(random.randint(10, 99)),
+            "longitude": "78.4" + str(random.randint(10, 99)),
+            "stopCode": sc,
+            "stopName": f"Store {sc}",
+            "nonOpsReason": None,
+            "arrivalActual": None,
+            "sequenceOrder": sequence,
+            "departureActual": None
+        })
+    
+    state["stops"] = new_stops
+    state["progressPercentage"] = 0
+    
+    save_demo_session(trip_id, user_id, state)
+    return to_proxy_response({
+        "statusCode": 200,
+        "msg": "Trip stops updated successfully.",
+        "result": {"tripId": int(trip_id), "status": "updated"}
+    })
