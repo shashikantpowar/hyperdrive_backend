@@ -41,10 +41,8 @@ def generate_ewaybill(event, token_data=None, auth=None):
         LEFT JOIN master.supplier s ON f.vendor_id = s.supplier
         WHERE sh.bol_no = '{bol_no}'"""
 
+        vendor_df = pd.read_sql(vendor_query, con=postgres_c)
 
-        with postgres_c.begin() as connection:
-            vendor_df = pd.read_sql_query(vendor_query, con=connection)
-        
         trip_id = None
         if not vendor_df.empty:
             trip_id = vendor_df['trip_id'].iloc[0]
@@ -58,13 +56,12 @@ def generate_ewaybill(event, token_data=None, auth=None):
         #irn = 'UP14RT1291'
         irn = ''
 
-        with postgres_c.begin() as connection:
-            rms_query = f"""select s.shipment,s.bol_no,s.ship_date,s.to_loc,s.from_loc, s.item,s.unit_cost,s.expected_qty,i.item_desc as product_name
-                from {TRAN_SCHEMA}.shipment s
-                left join master.item i ON s.item = i.item 
-                where bol_no = '{bol_no}' and expected_qty <> '0'"""
-            df = pd.read_sql_query(rms_query, connection)
-            df.columns = df.columns.str.upper()
+        rms_query = f"""select s.shipment,s.bol_no,s.ship_date,s.to_loc,s.from_loc, s.item,s.unit_cost,s.expected_qty,i.item_desc as product_name
+            from {TRAN_SCHEMA}.shipment s
+            left join master.item i ON s.item = i.item 
+            where bol_no = '{bol_no}' and expected_qty <> '0'"""
+        df = pd.read_sql(rms_query, con=postgres_c)
+        df.columns = df.columns.str.upper()
         df.rename(columns = {'EXPECTED_QTY':'QTY_EXPECTED'}, inplace = True)
 
         seller_loc = df['FROM_LOC'][0]
@@ -73,17 +70,16 @@ def generate_ewaybill(event, token_data=None, auth=None):
         df['FROM_LOC'] = seller_loc
         df['TO_LOC'] = buyer_loc
 
-        with postgres_c.begin() as connection:
-            seller_details = f"""select gstin as seller_gstin,gst_region as seller_gst_region,replace(bill_addr, E'\n', '') as seller_bill_addr ,bill_city as seller_bill_city ,bill_pincode as seller_bill_pincode,loc as FROM_LOC,gst_region_desc,sc.state_code as state_code,taxpayer_type 
-            from master.loc l
-            INNER JOIN master.state_code sc ON l.ship_state = sc.bill_state_code
-            where loc = '{seller_loc}' """
-            buyer_details = f"""select gstin,gst_region,replace(bill_addr, E'\n', '') as bill_addr,bill_city,bill_pincode, loc as TO_LOC,gst_region_desc,sc.state_code as state_code,taxpayer_type 
-            from master.loc l
-            INNER JOIN master.state_code sc ON l.ship_state = sc.bill_state_code
-            where loc = '{buyer_loc}' """
-            seller_df = pd.read_sql_query(seller_details,con=connection)
-            buyer_df = pd.read_sql_query(buyer_details,con=connection)
+        seller_details = f"""select gstin as seller_gstin,gst_region as seller_gst_region,replace(bill_addr, E'\n', '') as seller_bill_addr ,bill_city as seller_bill_city ,bill_pincode as seller_bill_pincode,loc as FROM_LOC,gst_region_desc,sc.state_code as state_code,taxpayer_type 
+        from master.loc l
+        INNER JOIN master.state_code sc ON l.ship_state = sc.bill_state_code
+        where loc = '{seller_loc}' """
+        buyer_details = f"""select gstin,gst_region,replace(bill_addr, E'\n', '') as bill_addr,bill_city,bill_pincode, loc as TO_LOC,gst_region_desc,sc.state_code as state_code,taxpayer_type 
+        from master.loc l
+        INNER JOIN master.state_code sc ON l.ship_state = sc.bill_state_code
+        where loc = '{buyer_loc}' """
+        seller_df = pd.read_sql(seller_details,con=postgres_c)
+        buyer_df = pd.read_sql(buyer_details,con=postgres_c)
 
         seller_state = seller_df['state_code'][0].upper()
         buyer_state = buyer_df['state_code'][0].upper()
@@ -120,25 +116,24 @@ def generate_ewaybill(event, token_data=None, auth=None):
         item_str = str(tuple(str(i) for i in df3.ITEM.unique())).replace(',)',')')
 
 
-        with postgres_c.begin() as connection:
-            item_query = f"""select hsn as HSN , tax_cat as TAX_CAT ,uom as UOM ,item as ITEM from master.item where item in {item_str}"""
-            item_df = pd.read_sql_query(item_query,con=connection)
-            item_cat_str=str(tuple(str(i) for i in item_df.tax_cat.unique())).replace(',)',')')
-            item_hsn_str=str(tuple(str(i) for i in item_df.hsn.unique())).replace(',)',')')
+        item_query = f"""select hsn as HSN , tax_cat as TAX_CAT ,uom as UOM ,item as ITEM from master.item where item in {item_str}"""
+        item_df = pd.read_sql(item_query,con=postgres_c)
+        item_cat_str=str(tuple(str(i) for i in item_df.tax_cat.unique())).replace(',)',')')
+        item_hsn_str=str(tuple(str(i) for i in item_df.hsn.unique())).replace(',)',')')
 
-            tax_item_query = f"""select igst AS IGST,
-                                            cgst AS CGST,
-                                            sgst  AS SGST ,cess as CESS ,vat as VAT ,ad_valorem as ADVLRM_AMOUNT,hsn as HSN,tax_cat as TAX_CAT 
-                                            from master.gst 
-                                            where tax_cat in {item_cat_str} and hsn in {item_hsn_str} and from_taxpayer_type = '{seller_df['taxpayer_type'][0]}'  and to_taxpayer_type= '{buyer_df['taxpayer_type'][0]}'"""
+        tax_item_query = f"""select igst AS IGST,
+                                        cgst AS CGST,
+                                        sgst  AS SGST ,cess as CESS ,vat as VAT ,ad_valorem as ADVLRM_AMOUNT,hsn as HSN,tax_cat as TAX_CAT 
+                                        from master.gst 
+                                        where tax_cat in {item_cat_str} and hsn in {item_hsn_str} and from_taxpayer_type = '{seller_df['taxpayer_type'][0]}'  and to_taxpayer_type= '{buyer_df['taxpayer_type'][0]}'"""
 
 
-            tax_df = pd.read_sql_query(tax_item_query,con=connection)
-            tax_df = tax_df.fillna(0)
-            if seller_df['seller_gst_region'][0]  == buyer_df['gst_region'][0] : 
-                tax_df[['cgst', 'sgst', 'igst', 'cess', 'vat', 'ad_valorem']] = 0
-            if seller_df['seller_gst_region'][0]  != buyer_df['gst_region'][0] : 
-                tax_df[['cgst', 'sgst']] = 0
+        tax_df = pd.read_sql(tax_item_query,con=postgres_c)
+        tax_df = tax_df.fillna(0)
+        if seller_df['seller_gst_region'][0]  == buyer_df['gst_region'][0] : 
+            tax_df[['cgst', 'sgst', 'igst', 'cess', 'vat', 'ad_valorem']] = 0
+        if seller_df['seller_gst_region'][0]  != buyer_df['gst_region'][0] : 
+            tax_df[['cgst', 'sgst']] = 0
                 
                 
         item_tax_df = pd.merge(item_df, tax_df, how="left", on=["hsn","tax_cat"]) 
@@ -387,9 +382,7 @@ def generate_bulk_ewaybills(event, token_data=None):
                         ))
             AND s.bol_no IS NOT NULL
         """)
-        
-        with postgres_c.begin() as connection:
-            bol_df = pd.read_sql(bol_sql, con=connection, params={'trip_id': str(trip_id), 'from_loc': from_loc})
+        bol_df = pd.read_sql(bol_sql, con=postgres_c, params={'trip_id': str(trip_id), 'from_loc': from_loc})
 
         bol_list = bol_df['bol_no'].tolist()
         

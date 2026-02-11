@@ -25,60 +25,59 @@ def generate_challan(event, token_data=None, auth=None):
     auth = auth
     
     try:
-        with postgres_c.begin() as connection:
-            # 1. SECURE QUERY: Item and Shipment Details
-            rms_sql = text(f"""
-                SELECT 
-                    s.item, s.expected_qty as qty, i.item_desc, i.hsn, i.uom, ROUND(s.unit_cost,2) AS rate, 
-                    ROUND(s.unit_cost * s.expected_qty,2) AS taxable_val, 
-                    ROUND(COALESCE(gst.igst, 0),2) AS igst_pr, 
-                    ROUND(COALESCE(gst.igst, 0) * s.unit_cost * s.expected_qty / 100,2) AS igst_amt,
-                    ROUND(s.unit_cost * s.expected_qty + COALESCE(gst.igst, 0) * s.unit_cost * s.expected_qty / 100,2) AS total_val,
-                    s.from_loc, s.to_loc, COALESCE(s.invoice_date, CURRENT_DATE)::DATE AS invoice_date, s.order_no
-                FROM {TRAN_SCHEMA}.shipment s
-                LEFT JOIN master.item i ON s.item = i.item 
-                LEFT JOIN master.gst gst ON i.tax_cat = gst.tax_cat 
-                    AND i.hsn = gst.hsn AND gst.from_taxpayer_type = 'R' AND gst.to_taxpayer_type = 'R'
-                WHERE s.bol_no = :bol_no_param AND s.expected_qty <> '0'
-            """)
-            
-            items_df = pd.read_sql(rms_sql, con=connection, params={'bol_no_param': bol_no})
-            
-            if items_df.empty:
-                return error_response(error="Failed", status_code=404, details=f"Data not available for BOL No. {bol_no}")
+        # 1. SECURE QUERY: Item and Shipment Details
+        rms_sql = text(f"""
+            SELECT 
+                s.item, s.expected_qty as qty, i.item_desc, i.hsn, i.uom, ROUND(s.unit_cost,2) AS rate, 
+                ROUND(s.unit_cost * s.expected_qty,2) AS taxable_val, 
+                ROUND(COALESCE(gst.igst, 0),2) AS igst_pr, 
+                ROUND(COALESCE(gst.igst, 0) * s.unit_cost * s.expected_qty / 100,2) AS igst_amt,
+                ROUND(s.unit_cost * s.expected_qty + COALESCE(gst.igst, 0) * s.unit_cost * s.expected_qty / 100,2) AS total_val,
+                s.from_loc, s.to_loc, COALESCE(s.invoice_date, CURRENT_DATE)::DATE AS invoice_date, s.order_no
+            FROM {TRAN_SCHEMA}.shipment s
+            LEFT JOIN master.item i ON s.item = i.item 
+            LEFT JOIN master.gst gst ON i.tax_cat = gst.tax_cat 
+                AND i.hsn = gst.hsn AND gst.from_taxpayer_type = 'R' AND gst.to_taxpayer_type = 'R'
+            WHERE s.bol_no = :bol_no_param AND s.expected_qty <> '0'
+        """)
+        
+        items_df = pd.read_sql(rms_sql, con=postgres_c, params={'bol_no_param': bol_no})
+        
+        if items_df.empty:
+            return error_response(error="Failed", status_code=404, details=f"Data not available for BOL No. {bol_no}")
 
-            # Prepare location parameters
-            from_loc_code = int(items_df["from_loc"].iloc[0])
-            to_loc_code = int(items_df["to_loc"].iloc[0])
+        # Prepare location parameters
+        from_loc_code = int(items_df["from_loc"].iloc[0])
+        to_loc_code = int(items_df["to_loc"].iloc[0])
 
-            seller_details = f"""select gstin as seller_gstin,gst_region as seller_gst_region,replace(bill_addr, E'\n', '') as seller_bill_addr ,bill_city as seller_bill_city ,bill_pincode as seller_bill_pincode,loc as FROM_LOC,taxpayer_type,bill_state as State,'8108138000' as Ph, 'contactus@moreretail.in' as Em, loc_name as TrdNm from master.loc where loc = '{from_loc_code}' """
-            buyer_details = f"""select gstin,gst_region,replace(bill_addr, E'\n', '') as bill_addr,bill_city,bill_pincode, loc as TO_LOC,taxpayer_type, bill_state as State,'8108138000' as Ph, 'contactus@moreretail.in' as Em, loc_name as TrdNm from master.loc where loc = '{to_loc_code}' """
+        seller_details = f"""select gstin as seller_gstin,gst_region as seller_gst_region,replace(bill_addr, E'\n', '') as seller_bill_addr ,bill_city as seller_bill_city ,bill_pincode as seller_bill_pincode,loc as FROM_LOC,taxpayer_type,bill_state as State,'8108138000' as Ph, 'contactus@moreretail.in' as Em, loc_name as TrdNm from master.loc where loc = '{from_loc_code}' """
+        buyer_details = f"""select gstin,gst_region,replace(bill_addr, E'\n', '') as bill_addr,bill_city,bill_pincode, loc as TO_LOC,taxpayer_type, bill_state as State,'8108138000' as Ph, 'contactus@moreretail.in' as Em, loc_name as TrdNm from master.loc where loc = '{to_loc_code}' """
 
-            seller_df = pd.read_sql_query(seller_details,con=connection)
-            buyer_df = pd.read_sql_query(buyer_details,con=connection)
+        seller_df = pd.read_sql(seller_details,con=postgres_c)
+        buyer_df = pd.read_sql(buyer_details,con=postgres_c)
 
-            if seller_df['seller_gstin'].values[0] != buyer_df['gstin'].values[0]:
-                return error_response(error='Failed', details=f"Tax invoice generation is required for bol_no {bol_no} as buyer and seller GSTINs are not same {from_loc_code}: {seller_df['seller_gstin'].values[0]}, {to_loc_code}: {buyer_df['gstin'].values[0]}", status_code=404)
+        if seller_df['seller_gstin'].values[0] != buyer_df['gstin'].values[0]:
+            return error_response(error='Failed', details=f"Tax invoice generation is required for bol_no {bol_no} as buyer and seller GSTINs are not same {from_loc_code}: {seller_df['seller_gstin'].values[0]}, {to_loc_code}: {buyer_df['gstin'].values[0]}", status_code=404)
 
-            # 2. SECURE QUERY: From Location Details
-            from_loc_details_sql = text("""
-                SELECT bill_state AS floc_state, loc AS floc_code, loc_name AS floc_name, bill_contact_name AS fcontact_name,
-                replace(bill_addr, E'\n', '') AS f_addr1, concat(bill_city,',',bill_state,',',bill_country,'-',bill_pincode) AS f_addr2,
-                bill_city AS f_bill_city, bill_state AS f_bill_state, bill_pincode AS f_bill_pincode,
-                gstin AS f_gstin
-                FROM master.loc WHERE loc = :floc_code
-            """)
-            from_loc_df = pd.read_sql(from_loc_details_sql, con=connection, params={'floc_code': from_loc_code})
+        # 2. SECURE QUERY: From Location Details
+        from_loc_details_sql = text("""
+            SELECT bill_state AS floc_state, loc AS floc_code, loc_name AS floc_name, bill_contact_name AS fcontact_name,
+            replace(bill_addr, E'\n', '') AS f_addr1, concat(bill_city,',',bill_state,',',bill_country,'-',bill_pincode) AS f_addr2,
+            bill_city AS f_bill_city, bill_state AS f_bill_state, bill_pincode AS f_bill_pincode,
+            gstin AS f_gstin
+            FROM master.loc WHERE loc = :floc_code
+        """)
+        from_loc_df = pd.read_sql(from_loc_details_sql, con=postgres_c, params={'floc_code': from_loc_code})
 
-            # 3. SECURE QUERY: To Location Details
-            to_loc_details_sql = text("""
-                SELECT loc AS tloc_code, loc_name AS tloc_name, ship_contact_name AS tcontact_name,
-                replace(ship_addr, E'\n', '') AS to_addr1, concat(ship_city,',',ship_state,',',ship_country,'-',ship_pincode) AS to_addr2,
-                ship_city AS t_ship_city, ship_state AS t_ship_state, ship_pincode AS t_ship_pincode,
-                gstin AS t_gstin
-                FROM master.loc WHERE loc = :tloc_code
-            """)
-            to_loc_df = pd.read_sql(to_loc_details_sql, con=connection, params={'tloc_code': to_loc_code})
+        # 3. SECURE QUERY: To Location Details
+        to_loc_details_sql = text("""
+            SELECT loc AS tloc_code, loc_name AS tloc_name, ship_contact_name AS tcontact_name,
+            replace(ship_addr, E'\n', '') AS to_addr1, concat(ship_city,',',ship_state,',',ship_country,'-',ship_pincode) AS to_addr2,
+            ship_city AS t_ship_city, ship_state AS t_ship_state, ship_pincode AS t_ship_pincode,
+            gstin AS t_gstin
+            FROM master.loc WHERE loc = :tloc_code
+        """)
+        to_loc_df = pd.read_sql(to_loc_details_sql, con=postgres_c, params={'tloc_code': to_loc_code})
         
         # --- END DATABASE TRANSACTION ---
 
@@ -264,10 +263,8 @@ def generate_bulk_dcs(event, token_data=None):
             AND s.bol_no IS NOT NULL
             AND sl.gstin = bl.gstin
         """)
-        
-        with postgres_c.begin() as connection:
-            bol_df = pd.read_sql(bol_sql, con=connection, params={'trip_id': str(trip_id), 'from_loc': from_loc})
-        
+        bol_df = pd.read_sql(bol_sql, con=postgres_c, params={'trip_id': str(trip_id), 'from_loc': from_loc})
+
         bol_list = bol_df['bol_no'].tolist()
         
         if not bol_list:
