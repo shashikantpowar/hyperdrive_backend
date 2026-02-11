@@ -203,18 +203,29 @@ def handle_demo_get_trips(trip_id, user_id):
         state = get_or_create_demo_session(trip_id, user_id)
         trips = [state]
     
-    # Inject fresh URLs for each trip
+    formatted_trips = []
     for t in trips:
         _inject_demo_presigned_urls(t)
+        stops = t.get("stops", [])
+        s_count = sum(1 for s in stops if s.get("isActive") is True)
+        n_count = sum(1 for s in stops if s.get("isActive") is False)
+        
+        trip_record = {
+            **t,
+            "stopsCount": s_count,
+            "nonOpsCount": n_count,
+            "stops": [s.get("stopCode") for s in stops]
+        }
+        formatted_trips.append(trip_record)
         
     return to_proxy_response({
         "statusCode": 200,
         "msg": "Success",
         "result": {
-            "totalRecords": str(len(trips)),
+            "totalRecords": str(len(formatted_trips)),
             "page": "1",
             "pageSize": "10",
-            "trips": trips
+            "trips": formatted_trips
         }
     })
 
@@ -475,28 +486,6 @@ def handle_demo_update_breakdown_vehicle(trip_id, user_id, payload):
         }
     })
 
-def handle_demo_create_breakdown_trip(trip_id, user_id, payload):
-    state = get_or_create_demo_session(trip_id, user_id)
-    state["tripStatus"] = "Breakdown"
-    
-    new_trip_id = _get_next_demo_id()
-    new_state = get_initial_demo_state(new_trip_id, user_id)
-    new_state["tripReference"] = f"BRK-{state['tripReference']}"
-    new_state["vehicleId"] = payload.get("vehicleId") or 999
-    new_state["tripStatus"] = "Assigned"
-    
-    save_demo_session(trip_id, user_id, state)
-    save_demo_session(new_trip_id, user_id, new_state)
-    
-    return to_proxy_response({
-        "statusCode": 200,
-        "msg": "Breakdown trip created (Demo Mode)",
-        "result": {
-            "originalTripId": int(trip_id),
-            "newTripId": new_trip_id,
-            "status": "Success"
-        }
-    })
 
 def handle_demo_presigned_url(trip_id, user_id, payload):
     """Mocks the /v1/trips/presignedUrl response."""
@@ -754,5 +743,40 @@ def handle_demo_mark_non_ops(trip_id, user_id, payload):
             "tripId": int(trip_id),
             "isActive": is_active,
             "type": req_type
+        }
+    })
+
+def handle_demo_create_breakdown_trip(trip_id, user_id, payload):
+    
+    old_state = get_or_create_demo_session(trip_id, user_id)
+    
+    new_vehicle_id = payload.get("vehicleId") or payload.get("vehicle_id")
+    new_vehicle_number = payload.get("newVehicleNumber") or payload.get("new_vehicle_number")
+    
+    old_state["tripStatus"] = "Breakdown"
+    old_state["isActive"] = False
+    save_demo_session(trip_id, user_id, old_state)
+    
+    new_state = json.loads(json.dumps(old_state))
+    
+    new_tid = _get_next_demo_id()
+    new_state["tripId"] = new_tid
+    new_state["tripReference"] = f"BD-{old_state.get('tripReference', 'DEMO')}"
+    new_state["tripStatus"] = "Assigned"
+    new_state["isActive"] = True
+    new_state["vehicleId"] = new_vehicle_id or 99999
+    if new_vehicle_number:
+        new_state["vehicleNumber"] = new_vehicle_number
+    
+    new_state["breakdownVehicleId"] = None
+    
+    save_demo_session(new_tid, user_id, new_state)
+    
+    return to_proxy_response({
+        "statusCode": 200,
+        "msg": "Updated successfully",
+        "result": {
+            "tripId": new_tid,
+            "oldTripId": int(trip_id)
         }
     })
