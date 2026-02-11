@@ -440,15 +440,13 @@ def main(event, context=None):
                             'trip_id': str(trip_id), 
                             'from_loc': from_loc
                         })
-                        
-                        # Convert to DataFrame
-                        bol_df = pd.DataFrame(bol_result.fetchall(), columns=bol_result.keys())
-                        
-                        # Update trip status
-                        session.execute(mark_r2d, {
-                            'trip_id': int(trip_id)
-                        })
-                        # Commit happens automatically at the end of the context manager
+                    
+                    if bol_df.empty:
+                        return error_response(
+                            error="Failed", 
+                            status_code=404, 
+                            details=f"No shipments found for Trip ID {trip_id}"
+                        )
 
                     # Prepare futures dictionary
                     futures = {}
@@ -486,7 +484,7 @@ def main(event, context=None):
                         "msg": "Bulk Generation Complete",
                         "result": results,
                         "metadata": {
-                            "sameGstin": same_gstin,
+                            "sameGstin": "same_gstin",
                             "generatedDocuments": list(results.keys())
                         }
                     })

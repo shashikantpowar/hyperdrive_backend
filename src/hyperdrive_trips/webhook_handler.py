@@ -49,6 +49,13 @@ def _validate_r2d_transition(connection, trip_id):
 
     current_status, vehicle_id = row
 
+    if current_status == "R2D":
+        logger.warning(f"Trip {trip_id} is already in 'R2D' state transition.")
+        return error_response(
+            f"Trip {trip_id} is already in 'R2D' state.",
+            200
+        )
+
     if current_status != "Assigned":
         logger.warning(f"Webhook failed: Trip {trip_id} is not in 'Assigned' state for R2D transition.")
         return error_response(
@@ -272,6 +279,7 @@ def validate_locs_in_trip(event, token_data=None, _allowed_locations=None):
             LEFT JOIN {HYPERDRIVE_SCHEMA}.trip t ON tt.trip_id = t.trip_id
             WHERE tt.trip_id = :trip_id
             AND t.is_active IS TRUE
+            ORDER BY tt.sequence_order
             --AND t.trip_date = (timezone('Asia/Kolkata', NOW()) + interval '1 day')::date
         """)
 
@@ -290,11 +298,48 @@ def validate_locs_in_trip(event, token_data=None, _allowed_locations=None):
             for loc in loc_codes
         }
 
+        # Check co-location status
+        check_coloc_sql = text(f"""
+            SELECT
+                t.trip_id,
+                COALESCE(
+                    (   SELECT (sloc.latitude = ssml.latitude
+                                AND sloc.longitude = ssml.longitude)
+                        FROM {HYPERDRIVE_SCHEMA}.trip_track tt
+                        LEFT JOIN master.loc ssml ON tt.loc = ssml.loc
+                        WHERE tt.trip_id = t.trip_id 
+                        AND tt.loc_type IN ('stop', 'breakdown')
+                        AND tt.is_active IS TRUE
+                        ORDER BY tt.sequence_order ASC
+                        LIMIT 1
+                    ), 
+                    FALSE
+                ) AS is_co_loc
+            FROM {HYPERDRIVE_SCHEMA}.trip t
+            LEFT JOIN {HYPERDRIVE_SCHEMA}.route_mast rm ON rm.route_id = t.route_id
+            LEFT JOIN master.loc sloc ON sloc.loc = rm.source_loc 
+            LEFT JOIN master.loc kloc ON kloc.loc = rm.sink_dest 
+            WHERE t.trip_id = :trip_id
+        """)
+
+        with postgres_c.begin() as connection:
+            coloc_row = connection.execute(check_coloc_sql, {'trip_id': trip_id}).fetchone()
+
+        if not coloc_row:
+            logger.error(f"Trip {trip_id} not found when checking co-location status")
+            return
+
+        is_co_loc = coloc_row[1]  # Second column is is_co_loc
+
         # Validate fromLoc (should be the first stop in the route)
         from_loc_validation = False
         if from_loc is not None and result:
-            first_stop = int(result[0][0])  # Get first stop's loc value
-            from_loc_validation = (from_loc == first_stop)
+            if is_co_loc:
+                first_stop = int(result[1][0])  # Get second stop's loc value
+                from_loc_validation = (from_loc == first_stop)
+            else:
+                first_stop = int(result[0][0])  # Get first stop's loc value
+                from_loc_validation = (from_loc == first_stop)
 
         logger.info(f"Validated {len(loc_codes)} locations for trip {trip_id}")
 
