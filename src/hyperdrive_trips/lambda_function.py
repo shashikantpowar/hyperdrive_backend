@@ -32,6 +32,7 @@ from modules.breakdown.handler import update_trip_breakdown_vehicle, create_brkd
 from modules.padlock.handler import assign_padlock, open_padlock, update_padlock_status, un_assign_padlock
 import update_trips
 import webhook_handler
+from modules.trips.handler import add_stops
 
 init_sso_config(
  public_key_uri=MORE_SSO_PUBLIC_KEY_URI,
@@ -356,6 +357,13 @@ def main(event, context=None):
             payload = get_payload(event)
             validate(event=payload, schema=schemas.UPDATE_TRIP_SEQUENCE)
             return update_trips.update_trip_stop_sequence(event, token_data=token_data)
+
+        if raw_path == '/v1/trips/addStops':
+            body = event.get("body")
+            json_body = json.loads(body) if body else {}
+            payload = {camel_to_snake_case(k): v for k, v in json_body.items()}
+            response = add_stops(payload=payload, token_data=token_data)
+            return to_proxy_response(response)
         
         # if raw_path == '/v1/trips/docGeneration/bulk':
         #     payload = get_payload(event)
