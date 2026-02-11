@@ -1191,7 +1191,8 @@ def assign_vehicle(event, token_data=None, _is_global=False, _allowed_locations=
             # Fetch route_id
             route_id_sql = text("""
             SELECT
-                route_id
+                route_id,
+                is_adhoc_fr
             FROM
                 {schema}.trip
             WHERE trip_id = :trip_id
@@ -1199,6 +1200,7 @@ def assign_vehicle(event, token_data=None, _is_global=False, _allowed_locations=
 
             route_df = pd.read_sql(route_id_sql, con=connection, params={'trip_id': trip_id})
             route_id = int(route_df.iloc[0]['route_id'])
+            is_fr = route_df.iloc[0]['is_adhoc_fr']
 
             # Fetch freight_method
             freight_method_sql = text("""
@@ -1214,29 +1216,32 @@ def assign_vehicle(event, token_data=None, _is_global=False, _allowed_locations=
 
             # 3. Fetch the rate_id
             if freight_method == 'FR':
-                rate_id_check_sql = text("""
-                SELECT
-                    rate_id
-                FROM
-                    {schema}.rate_mast rtm
-                    JOIN {schema}.contract_mast cm ON cm.contract_id = rtm.contract_id
-                    JOIN {schema}.fleet_mast fm ON fm.vendor_id = cm.vendor_id
-                WHERE
-                    cm.contract_id = :contract_id
-                    AND fm.payload_wt BETWEEN rtm.payload_capacity_min AND rtm.payload_capacity_max
-                    AND CURRENT_DATE BETWEEN rtm.effective_from AND rtm.effective_to
-                    AND rtm.trip_rate_route_id = :route_id
-                    AND fm.fleet_id = :fleet_id
-                """.format(schema=HYPERDRIVE_SCHEMA))
+                if not is_fr:
+                    rate_id_check_sql = text("""
+                    SELECT
+                        rate_id
+                    FROM
+                        {schema}.rate_mast rtm
+                        JOIN {schema}.contract_mast cm ON cm.contract_id = rtm.contract_id
+                        JOIN {schema}.fleet_mast fm ON fm.vendor_id = cm.vendor_id
+                    WHERE
+                        cm.contract_id = :contract_id
+                        AND fm.payload_wt BETWEEN rtm.payload_capacity_min AND rtm.payload_capacity_max
+                        AND CURRENT_DATE BETWEEN rtm.effective_from AND rtm.effective_to
+                        AND rtm.trip_rate_route_id = :route_id
+                        AND fm.fleet_id = :fleet_id
+                    """.format(schema=HYPERDRIVE_SCHEMA))
 
-                rate_id_check_params = {
-                    'contract_id': contract_id,
-                    'fleet_id': vehicle_id,
-                    'route_id': route_id
-                }
-                print("🐍 File: hyperdrive_trips/get_trips.py | Line: 993 | assign_vehicle ~ rate_id_check_params",rate_id_check_params)
+                    rate_id_check_params = {
+                        'contract_id': contract_id,
+                        'fleet_id': vehicle_id,
+                        'route_id': route_id
+                    }
+                    print("🐍 File: hyperdrive_trips/get_trips.py | Line: 993 | assign_vehicle ~ rate_id_check_params",rate_id_check_params)
 
-                rate_df = pd.read_sql(rate_id_check_sql, con=connection, params=rate_id_check_params)
+                    rate_df = pd.read_sql(rate_id_check_sql, con=connection, params=rate_id_check_params)
+                else:
+                    pass
                 
             else:
                 rate_id_check_sql = text("""
@@ -1261,14 +1266,18 @@ def assign_vehicle(event, token_data=None, _is_global=False, _allowed_locations=
 
                 rate_df = pd.read_sql(rate_id_check_sql, con=connection, params=rate_id_check_params)
             
-            if rate_df.empty or pd.isna(rate_df.iloc[0]['rate_id']):
-                return error_response(
-                    error="Failed",
-                    status_code=409,
-                    details=f"No valid rate configuration found for vehicle {vehicle_id} and trip {trip_id}. Please verify contract and rate master data."
-                )
-            
-            rate_id = int(rate_df.iloc[0]['rate_id'])
+            rate_id = None
+            if is_fr:
+                pass
+            else:
+                if rate_df.empty or pd.isna(rate_df.iloc[0]['rate_id']):
+                    return error_response(
+                        error="Failed",
+                        status_code=409,
+                        details=f"No valid rate configuration found for vehicle {vehicle_id} and trip {trip_id}. Please verify contract and rate master data."
+                    )
+                
+                rate_id = int(rate_df.iloc[0]['rate_id'])
 
             # 4. Update the trip record
             update_sql = text("""

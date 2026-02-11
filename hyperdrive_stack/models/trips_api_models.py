@@ -296,6 +296,50 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
             }
         )
     )
+
+    add_stops_model = apigw.Model(
+        scope, "AddStopsModel",
+        rest_api=rest_api,
+        content_type="application/json",
+        schema=apigw.JsonSchema(
+            type=apigw.JsonSchemaType.OBJECT,
+            required=[
+                "tripId", "stops","estimatedKm"
+            ],
+            properties={
+                "tripId": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.INTEGER,
+                    description="tripId"
+                ),
+                "stops": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.ARRAY,
+                    description="Ordered list of stops for the route",
+                    items=apigw.JsonSchema(
+                        type=apigw.JsonSchemaType.OBJECT,
+                        required=["loc"],
+                        properties={
+                            "loc": apigw.JsonSchema(
+                                type=apigw.JsonSchemaType.STRING,
+                                description="Location ID"
+                            ),
+                            "distancePrev": apigw.JsonSchema(
+                                type=apigw.JsonSchemaType.NUMBER,
+                                description="Distance from previous stop (km)"
+                            ),
+                            "timePrev": apigw.JsonSchema(
+                                type=apigw.JsonSchemaType.NUMBER,
+                                description="Travel time from previous stop (minutes)"
+                            )
+                        }
+                    )
+                ),
+                "estimatedKm": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.NUMBER,
+                    description="Total estimated distance (km)"
+                ),
+            }
+        )
+    )
     
     return {
         "presigned_url": presigned_url_model,
@@ -314,5 +358,6 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
         "create_brkdown_trip_model": create_brkdown_trip_model,
         "doc_gen_model": doc_gen_model,
         "doc_gen_status_webhook_model": doc_gen_status_webhook_model,
-        "unassign_padlock_model": unassign_padlock_model
+        "unassign_padlock_model": unassign_padlock_model,
+        "add_stops": add_stops_model
     }

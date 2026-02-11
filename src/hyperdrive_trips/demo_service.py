@@ -1,85 +1,133 @@
 import json
 import logging
+import random
 from datetime import datetime
 from sqlalchemy import text
-from config import postgres_c, HYPERDRIVE_SCHEMA
+from config import postgres_c, HYPERDRIVE_SCHEMA, s3_client, S3_BUCKET
 from utils.http_response import to_proxy_response, error_response
+from config import S3_BUCKET, S3_FOLDER
 
 logger = logging.getLogger(__name__)
 
 def get_initial_demo_state(trip_id, user_id):
-    """Returns a fresh JSON state for a new demo trip."""
+    """Returns a fresh JSON state for a new demo trip matching the actual flow response."""
     tid = int(trip_id)
+    now_str = datetime.now().strftime('%Y-%m-%d')
+    
     return {
+        "vendorId": None,
+        "vendorName": "Demo Logistics Ltd.",
+        "contractId": None,
+        "contractDetails": None,
         "tripId": tid,
-        "tripReference": f"DEMO-{tid:04d}",
-        "tripDate": datetime.now().strftime('%Y-%m-%d'),
+        "vehicleId": None,
+        "driverPhNo": None,
+        "breakdownVehicleId": None,
+        "isActive": True,
+        "isAdhoc": False,
         "tripStatus": "Created",
+        "preloadS3FilePath": None,
+        "postloadS3FilePath": None,
+        "padlockVehImg": None,
+        "proposedDistanceImg": None,
+        "freightMethod": None,
+        "routeId": 43323,
         "routeName": "Hyderabad Local Delivery",
         "sourceLocCode": 501,
         "sourceLocName": "Hyderabad DC",
+        "sourceLocLatitude": "17.3850",
+        "sourceLocLongitude": "78.4867",
+        "dcCity": "Hyderabad",
+        "isCoLoc": False,
+        "colocs": [],
+        "dcName": None,
         "sinkLocCode": 504,
         "sinkLocName": "Uppal Store",
-        "vehicleId": None,
-        "driverPhNo": None,
-        "vendorName": "Demo Logistics Ltd.",
-        "progressPercentage": 0,
+        "sinkLocLatitude": "17.3911",
+        "sinkLocLongitude": "78.5534",
+        "estKm": 153.98,
+        "estTime": 245.0,
+        "frequency": ["Mon", "Tue", "Wed", "Thu", "Fri"],
+        "tollCost": 0.0,
+        "effectiveFrom": now_str,
+        "padlockAssigned": False,
         "stops": [
             {
-                "track_id": 1,
-                "stop_code": 501,
-                "stop_name": "Store 1",
-                "sequence_order": 1,
                 "status": "Pending",
-                "is_active": True,
-                "latitude": "17.3850",
-                "longitude": "78.4867",
-                "arrival_actual": None,
-                "departure_actual": None
-            },
-            {
-                "track_id": 2,
-                "stop_code": 502,
-                "stop_name": "Store 2",
-                "sequence_order": 2,
-                "status": "Pending",
-                "is_active": True,
+                "trackId": 1,
+                "isActive": True,
                 "latitude": "17.4399",
+                "stopCode": 502,
+                "stopName": "Begumpet Store",
                 "longitude": "78.4983",
-                "arrival_actual": None,
-                "departure_actual": None
+                "nonOpsReason": None,
+                "arrivalActual": None,
+                "sequenceOrder": 1,
+                "departureActual": None
             },
             {
-                "track_id": 3,
-                "stop_code": 503,
-                "stop_name": "Store 3",
-                "sequence_order": 3,
                 "status": "Pending",
-                "is_active": True,
+                "trackId": 2,
+                "isActive": True,
                 "latitude": "17.4126",
+                "stopCode": 503,
+                "stopName": "Kukatpally Store",
                 "longitude": "78.4358",
-                "arrival_actual": None,
-                "departure_actual": None
-            },
-            {
-                "track_id": 4,
-                "stop_code": 504,
-                "stop_name": "Store 4",
-                "sequence_order": 4,
-                "status": "Pending",
-                "is_active": True,
-                "latitude": "17.3911",
-                "longitude": "78.5534",
-                "arrival_actual": None,
-                "departure_actual": None
+                "nonOpsReason": None,
+                "arrivalActual": None,
+                "sequenceOrder": 2,
+                "departureActual": None
             }
         ],
-        "documents": {
-            "502": {"eway_bills": [], "tax_invoices": [], "del_challans": []},
-            "503": {"eway_bills": [], "tax_invoices": [], "del_challans": []},
-            "504": {"eway_bills": [], "tax_invoices": [], "del_challans": []}
-        }
+        "documents": [],
+        "tripReference": f"DEMO-{tid:04d}",
+        "tripDate": now_str,
+        "progressPercentage": 0
     }
+
+def _inject_demo_presigned_urls(state):
+    """
+    Dynamically generates fresh presigned URLs for all S3 keys in the state.
+    Modifies the state dictionary in place.
+    """
+    key_mapping = {
+        "preloadS3FilePath": "preloadS3DownloadUrl",
+        "postloadS3FilePath": "postloadS3DownloadUrl",
+        "padlockVehImg": "padlockDownloadUrl",
+        "proposedDistanceImg": "proposedDistanceUrl"
+    }
+
+    def get_url(s3_key):
+        if not s3_key: return ""
+        try:
+            return s3_client.generate_presigned_url('get_object', Params={'Bucket': S3_BUCKET, 'Key': s3_key}, ExpiresIn=3600)
+        except Exception:
+            return f"https://{S3_BUCKET}.s3.amazonaws.com/{s3_key}?X-Amz-Signature=expired"
+
+    for s3_field, download_field in key_mapping.items():
+        if state.get(s3_field):
+            state[download_field] = get_url(state[s3_field])
+
+    docs = state.get("documents")
+    if isinstance(docs, dict):
+        for key, val in docs.items():
+            if isinstance(val, dict):
+                sub_keys = ["ewayBills", "delChallans", "taxInvoices"]
+                if any(k in val for k in sub_keys):
+                    for sk in sub_keys:
+                        for item in val.get(sk, []):
+                            if item.get("s3Key"):
+                                item["url"] = get_url(item["s3Key"])
+                elif key in ["ewayBill", "taxInvoice", "deliveryChallan"] and "details" in val:
+                    for detail in val["details"]:
+                        if detail.get("s3Key"):
+                            detail["downloadUrl"] = get_url(detail["s3Key"])
+    elif isinstance(docs, list):
+        for doc in docs:
+            if "s3Key" in doc:
+                doc["downloadUrl"] = get_url(doc["s3Key"])
+    
+    return state
 
 # --- DATABASE OPERATIONS ---
 
@@ -88,7 +136,7 @@ def get_or_create_demo_session(trip_id, user_id):
     tid = int(trip_id)
     with postgres_c.begin() as conn:
         sel = text(f"SELECT trip_state FROM {HYPERDRIVE_SCHEMA}.demo_trip_sessions WHERE user_id = :uid AND trip_id = :tid")
-        row = conn.execute(sel, {"uid": user_id, "tid": str(tid)}).mappings().first()
+        row = conn.execute(sel, {"uid": user_id, "tid": tid}).mappings().first()
         
         if row:
             state = row["trip_state"]
@@ -111,15 +159,16 @@ def get_or_create_demo_session(trip_id, user_id):
         return new_state
 
 def save_demo_session(trip_id, user_id, state):
+    print(state, "STATE111")
     tid = int(trip_id)
     with postgres_c.begin() as conn:
-        upd = text(f"UPDATE {HYPERDRIVE_SCHEMA}.demo_trip_sessions SET trip_state = :state WHERE user_id = :uid AND trip_id = :tid")
+        upd = text(f"UPDATE {HYPERDRIVE_SCHEMA}.demo_trip_sessions SET trip_state = :state, updated_at = NOW() WHERE user_id = :uid AND trip_id = :tid")
         conn.execute(upd, {"uid": user_id, "tid": tid, "state": json.dumps(state)})
 
 def get_all_demo_sessions(user_id):
-    """Retrieves all demo trips started by this user."""
+    """Retrieves all demo trips started by this user ordered by ID."""
     with postgres_c.begin() as conn:
-        sel = text(f"SELECT trip_state FROM {HYPERDRIVE_SCHEMA}.demo_trip_sessions WHERE user_id = :uid")
+        sel = text(f"SELECT trip_state FROM {HYPERDRIVE_SCHEMA}.demo_trip_sessions WHERE user_id = :uid ORDER BY trip_id ASC")
         rows = conn.execute(sel, {"uid": user_id}).mappings().all()
         trips = []
         for row in rows:
@@ -133,34 +182,56 @@ def _get_next_demo_id():
     """Returns the next available integer ID from the demo sessions table."""
     with postgres_c.begin() as conn:
         sel = text(f"SELECT COALESCE(MAX(trip_id), 0) FROM {HYPERDRIVE_SCHEMA}.demo_trip_sessions")
-        max_id = conn.execute(sel).scalar()
-        return (max_id or 0) + 1
+        res = conn.execute(sel).scalar()
+        return (res or 0) + 1
 
 # --- MOCK API HANDLERS ---
 
 def handle_demo_get_trips(trip_id, user_id):
-    """Mocks the /v1/trips/tripsList response. Returns one or all demo trips."""
+    """Mocks the /v1/trips/tripsList response. Returns one or all demo trips, creating a new one if needed."""
     if int(trip_id) == 0:
         trips = get_all_demo_sessions(user_id)
-        if not trips:
-            trips = [get_or_create_demo_session(1, user_id)]
+        
+        if not trips or trips[-1].get("tripStatus") in ["Ended", "NonOps"]:
+            new_tid = _get_next_demo_id()
+            new_state = get_or_create_demo_session(new_tid, user_id)
+            if not trips:
+                trips = [new_state]
+            else:
+                trips.append(new_state)
     else:
         state = get_or_create_demo_session(trip_id, user_id)
         trips = [state]
+    
+    formatted_trips = []
+    for t in trips:
+        _inject_demo_presigned_urls(t)
+        stops = t.get("stops", [])
+        s_count = sum(1 for s in stops if s.get("isActive") is True)
+        n_count = sum(1 for s in stops if s.get("isActive") is False)
+        
+        trip_record = {
+            **t,
+            "stopsCount": s_count,
+            "nonOpsCount": n_count,
+            "stops": [s.get("stopCode") for s in stops]
+        }
+        formatted_trips.append(trip_record)
         
     return to_proxy_response({
         "statusCode": 200,
         "msg": "Success",
         "result": {
-            "totalRecords": str(len(trips)),
+            "totalRecords": str(len(formatted_trips)),
             "page": "1",
             "pageSize": "10",
-            "trips": trips
+            "trips": formatted_trips
         }
     })
 
 def handle_demo_get_route(trip_id, user_id):
     state = get_or_create_demo_session(trip_id, user_id)
+    _inject_demo_presigned_urls(state)
     return to_proxy_response({
         "statusCode": 200,
         "msg": "Success",
@@ -169,9 +240,12 @@ def handle_demo_get_route(trip_id, user_id):
 
 def handle_demo_assign_vehicle(trip_id, user_id, payload):
     state = get_or_create_demo_session(trip_id, user_id)
+    print(state , "STATE")
     state["tripStatus"] = "Assigned"
     state["vehicleId"] = payload.get("vehicleId")
     state["driverPhNo"] = payload.get("driverPhNo")
+    state["vendorId"] = payload.get("vendorId")
+    state["contractId"] = payload.get("contractId")
     save_demo_session(trip_id, user_id, state)
     return to_proxy_response({
         "statusCode": 200, 
@@ -216,23 +290,43 @@ def handle_demo_end_trip(trip_id, user_id):
 
 def handle_demo_update_track(trip_id, user_id, payload):
     state = get_or_create_demo_session(trip_id, user_id)
-    track_id = payload.get("track_id")
+    track_id = payload.get("track_id") or payload.get("trackId")
     status = payload.get("status")
+    photo_type = payload.get("photoType")
+    s3_key = payload.get("s3Key")
+    locked_padlock_url = None
     
+    if photo_type == "lockedPadlock" and s3_key:
+        try:
+            locked_padlock_url = s3_client.generate_presigned_url(
+                'get_object',
+                Params={'Bucket': S3_BUCKET, 'Key': s3_key},
+                ExpiresIn=3600
+            )
+        except Exception:
+            locked_padlock_url = None
+
     now_str = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
     
     for stop in state.get("stops", []):
-        if stop.get("track_id") == track_id:
+        # Compare as strings to ensure matching despite type differences
+        if str(stop.get("trackId")) == str(track_id):
             if status == "arrived":
                 stop["status"] = "Arrived"
                 stop["arrivalActual"] = now_str
             elif status == "dispatched":
                 stop["status"] = "Completed"
                 stop["departureActual"] = now_str
+                if photo_type == "lockedPadlock":
+                    stop["lockOpen"] = True
+                    stop["lockedPadlockS3DownloadUrl"] = s3_key
             break
             
-    completed = sum(1 for s in state["stops"] if s["status"] == "Completed")
-    state["progressPercentage"] = int((completed / (len(state["stops"]) + 1)) * 100)
+    stops = state.get("stops", [])
+    if stops:
+        completed = sum(1 for s in stops if s["status"] == "Completed")
+        # Recalculate progress: completed / total * 100
+        state["progressPercentage"] = int((completed / len(stops)) * 100)
     
     save_demo_session(trip_id, user_id, state)
     return to_proxy_response({
@@ -243,23 +337,24 @@ def handle_demo_update_track(trip_id, user_id, payload):
             "trackId": track_id, 
             "status": status, 
             "tripImageId": None, 
-            "lockedPadlockS3DownloadUrl": None 
+            "lockedPadlockS3DownloadUrl": locked_padlock_url 
         }
     })
 
 def handle_demo_progress_details(trip_id, user_id):
     state = get_or_create_demo_session(trip_id, user_id)
-    
+    fr_methods = ["FR","PKM","MGPKM"]
+    freight_method = random.choice(fr_methods)
     response_data = {
         **state,
         "vendorId": 5001,
         "contractId": 9001,
         "contractName": "Demo Annual Contract",
-        "freightMethod": "FR",
-        "sourceLat": "17.3850",
-        "sourceLong": "78.4867",
-        "sinkLat": "17.3911",
-        "sinkLong": "78.5534",
+        "freightMethod": freight_method,
+        "sourceLat": state.get("sourceLocLatitude", "17.3850"),
+        "sourceLong": state.get("sourceLocLongitude", "78.4867"),
+        "sinkLat": state.get("sinkLocLatitude", "17.3911"),
+        "sinkLong": state.get("sinkLocLongitude", "78.5534"),
         "isCoLoc": False,
         "colocs": [],
         "actualKm": 150.5,
@@ -273,17 +368,30 @@ def handle_demo_progress_details(trip_id, user_id):
     
     formatted_stops = []
     for s in state.get("stops", []):
+        stop_locked_url = None
+        s3_key = s.get("lockedPadlockS3DownloadUrl")
+        if s3_key:
+            try:
+                stop_locked_url = s3_client.generate_presigned_url(
+                    'get_object',
+                    Params={'Bucket': S3_BUCKET, 'Key': s3_key},
+                    ExpiresIn=3600
+                )
+            except Exception:
+                stop_locked_url = None
+                
         formatted_stops.append({
-            "stopCode": s["stop_code"],
-            "stopName": s["stop_name"],
-            "sequenceOrder": s["sequence_order"],
+            "stopCode": s["stopCode"],
+            "stopName": s["stopName"],
+            "sequenceOrder": s["sequenceOrder"],
             "isCompleted": s["status"] == "Completed",
-            "actualArrivalTime": s["arrival_actual"],
-            "actualDepartureTime": s["departure_actual"],
+            "actualArrivalTime": s["arrivalActual"],
+            "actualDepartureTime": s["departureActual"],
             "status": s["status"],
-            "isActive": s["is_active"],
-            "lockOpen": s.get("lock_open", False),
-            "trackId": s["track_id"],
+            "isActive": s["isActive"],
+            "lockOpen": s.get("lockOpen", False),
+            "lockedPadlockS3DownloadUrl": stop_locked_url,
+            "trackId": s["trackId"],
             "lat": s["latitude"],
             "long": s["longitude"]
         })
@@ -339,8 +447,8 @@ def handle_demo_update_padlock_status(trip_id, user_id, payload):
     track_id = payload.get("trackId")
     
     for stop in state.get("stops", []):
-        if stop.get("track_id") == track_id:
-            stop["lock_open"] = status
+        if stop.get("trackId") == track_id:
+            stop["lockOpen"] = True
             break
             
     save_demo_session(trip_id, user_id, state)
@@ -378,25 +486,361 @@ def handle_demo_update_breakdown_vehicle(trip_id, user_id, payload):
         }
     })
 
-def handle_demo_create_breakdown_trip(trip_id, user_id, payload):
+
+def handle_demo_presigned_url(trip_id, user_id, payload):
+    """Mocks the /v1/trips/presignedUrl response."""
+    photo_type = payload.get("photo_type", "unknown")
+    mock_key = f"demo/trips/2026/02/09/{photo_type}/{trip_id}_mock.jpg"
+    content_type = payload.get("content_type", "image/jpeg")
+    import uuid
+    ymd_path = datetime.now().strftime('%Y-%m-%d')
+    final_key = f"{S3_FOLDER}/trips/demo/{ymd_path}/{photo_type}/{trip_id}_{uuid.uuid4()}.jpg"
+
+    # --- Generate presigned POST ---
+    try:
+        response = s3_client.generate_presigned_post(
+            Bucket=S3_BUCKET,
+            Key=final_key,
+            Fields={"Content-Type": content_type},
+            Conditions=[{"Content-Type": content_type}],
+            ExpiresIn=1800, 
+        )
+
+        res = {
+            "statusCode": 200,
+            "msg": "Success",
+            "result": response
+        }
+        return to_proxy_response(res)
+    except Exception as exc:
+        logger.exception("S3 presigned URL generation issue")
+        return error_response(
+            error="Failed",
+            status_code=500,
+            details=f"Failed to generate presigned URL: {exc}"
+        )
+
+
+def handle_demo_update_s3_key(trip_id, user_id, payload):
+    """Mocks the /v1/updateS3Key response. Updates internal state with the mock URL."""
     state = get_or_create_demo_session(trip_id, user_id)
-    state["tripStatus"] = "Breakdown"
+    photo_type = payload.get("photoType")
+    s3_key = payload.get("s3Key")
     
-    new_trip_id = _get_next_demo_id()
-    new_state = get_initial_demo_state(new_trip_id, user_id)
-    new_state["tripReference"] = f"BRK-{state['tripReference']}"
-    new_state["vehicleId"] = payload.get("vehicleId") or 999
-    new_state["tripStatus"] = "Assigned"
+    # Generate a real presigned URL for the mock key 
+    # Even if file doesn't exist, this provides a "properly signed" URL structure for the frontend
+    try:
+        mock_view_url = s3_client.generate_presigned_url(
+            'get_object',
+            Params={'Bucket': S3_BUCKET, 'Key': s3_key},
+            ExpiresIn=3600
+        )
+    except Exception as e:
+        logger.error(f"Error generating demo presigned URL: {e}")
+        mock_view_url = f"https://{S3_BUCKET}.s3.amazonaws.com/{s3_key}?X-Amz-Signature=demo_mode"
     
+    if photo_type == "preload":
+        state["preloadS3FilePath"] = s3_key
+        state["tripStatus"] = "R2D"
+    elif photo_type == "postload":
+        state["postloadS3FilePath"] = s3_key
+    elif photo_type == "padlock":
+        state["padlockVehImg"] = s3_key
+    elif photo_type == "proposedDistance":
+        state["proposedDistanceImg"] = s3_key
+    elif photo_type == "lockedPadlock":
+        state["lockedPadlockS3DownloadUrl"] = s3_key
+            
     save_demo_session(trip_id, user_id, state)
-    save_demo_session(new_trip_id, user_id, new_state)
     
     return to_proxy_response({
         "statusCode": 200,
-        "msg": "Breakdown trip created (Demo Mode)",
+        "msg": "S3 Key updated (Demo Mode)",
         "result": {
-            "originalTripId": int(trip_id),
-            "newTripId": new_trip_id,
-            "status": "Success"
+            "tripId": int(trip_id),
+            "s3Key": s3_key,
+            "photoType": photo_type,
+            "presignedUrl": mock_view_url
         }
+    })
+
+def handle_demo_bulk_doc_generation(trip_id, user_id, payload):
+    """Mocks the /v1/trips/docGeneration/bulk response. Sets up stop-wise documents."""
+    state = get_or_create_demo_session(trip_id, user_id)
+    import uuid
+    
+    # Initialize documents as dict if it's currently a list (empty start state)
+    current_docs = state.get("documents", {})
+    if isinstance(current_docs, list):
+        current_docs = {}
+
+    # Identify requested from locations
+    from_locs_payload = payload.get("fromLoc")
+    if not from_locs_payload:
+        return error_response("fromLoc is required", 400)
+        
+    target_from_loc = str(from_locs_payload[0]) if isinstance(from_locs_payload, list) else str(from_locs_payload)
+    
+    source_code = str(state.get("sourceLocCode", "501"))
+    sink_code = str(state.get("sinkLocCode", "504"))
+    
+    # Construct full sequence of potential delivery targets (intermediate stops + sink)
+    delivery_targets = []
+    for s in state.get("stops", []):
+        delivery_targets.append({"stopCode": str(s["stopCode"]), "stopName": s["stopName"]})
+    delivery_targets.append({
+        "stopCode": sink_code,
+        "stopName": state.get("sinkLocName", "Sink Store")
+    })
+
+    start_index = 0
+    if target_from_loc != source_code:
+        found = False
+        for i, target in enumerate(delivery_targets):
+            if target["stopCode"] == target_from_loc:
+                start_index = i + 1
+                found = True
+                break
+        if not found:
+            start_index = 0
+
+    response_ewbs = []
+    response_dcns = []
+    response_invs = []
+
+    for target in delivery_targets[start_index:]:
+        sc = target["stopCode"]
+        sc_str = str(sc)
+        
+        doc_from_loc = int(target_from_loc)
+
+        # Mocking documents for this stop
+        ewb = {
+            "url": f"https://docuverse.more.in/documents/?docId={uuid.uuid4()}&filterUniversal=true",
+            "bolNo": f"20022{random.randint(10000, 99999)}",
+            "status": "Success",
+            "docType": "EWB",
+            "fromLoc": doc_from_loc,
+            "stopCode": int(sc),
+            "docuverseId": str(uuid.uuid4())
+        }
+        dcn = {
+            "url": f"https://docuverse.more.in/documents/?docId={uuid.uuid4()}&filterUniversal=true",
+            "bolNo": f"20022{random.randint(10000, 99999)}",
+            "status": "Success",
+            "docType": "DCN",
+            "fromLoc": doc_from_loc,
+            "stopCode": int(sc),
+            "docuverseId": str(uuid.uuid4())
+        }
+        
+        response_ewbs.append(ewb)
+        response_dcns.append(dcn)
+
+    # Store all generated docs for this from_loc hit under one key
+    current_docs[target_from_loc] = {
+        "ewayBills": response_ewbs,
+        "delChallans": response_dcns,
+        "taxInvoices": [],
+        "ewayBillsPartB": []
+    }
+
+    state["documents"] = current_docs
+    save_demo_session(trip_id, user_id, state)
+
+    bulk_result = {
+        "ewayBill": {"details": response_ewbs},
+        "taxInvoice": {"details": response_invs},
+        "deliveryChallan": {"details": response_dcns}
+    }
+
+    return to_proxy_response({
+        "statusCode": 200,
+        "msg": "Bulk Generation Complete",
+        "result": bulk_result,
+        "metadata": {
+            "sameGstin": False,
+            "generatedDocuments": ["ewayBill", "taxInvoice", "deliveryChallan"]
+        }
+    })
+
+def handle_demo_propose_updated_distance(trip_id, user_id, payload):
+    """Mocks the /v1/trips/proposeUpdatedDistance response."""
+    state = get_or_create_demo_session(trip_id, user_id)
+    
+    updated_km = payload.get("updatedKm", 0)
+    reason = payload.get("reason", "No reason provided")
+    toll_cost = payload.get("tollCost", 0)
+    other_charges = payload.get("otherCharges", 0)
+    
+    state["manual_rev_km"] = updated_km
+    state["manual_rev_km_reason"] = reason
+    state["tollCost"] = toll_cost
+    state["otherCharges"] = other_charges
+    
+    fr_method = state.get("freightMethod", "FR")
+    base_cost = state.get("actualCost", 4500.0)
+    
+    if fr_method == "PKM":
+        calculated_cost = updated_km * 30.0
+    elif fr_method == "MGPKM":
+        calculated_cost = updated_km * 35.0
+    else:
+        calculated_cost = base_cost
+
+    actual_km_state = state.get("actualKm", 150.5)
+    
+    if abs(updated_km - actual_km_state) < 100:
+        status = "Approved"
+        state["actualKm"] = updated_km
+        state["actualCost"] = calculated_cost
+        state["totTripCost"] = calculated_cost + toll_cost + other_charges
+    else:
+        status = "Pending Approval"
+        
+    save_demo_session(trip_id, user_id, state)
+    
+    return to_proxy_response({
+        "statusCode": 200,
+        "msg": "Success",
+        "result": {
+            "tripId": int(trip_id),
+            "updatedKm": updated_km,
+            "msg": f"Proposed updated distance {updated_km} km for trip ID {trip_id}, status: {status}"
+        }
+    })
+
+def handle_demo_mark_non_ops(trip_id, user_id, payload):
+    """Mocks the /v1/trips/markNonOps response."""
+    state = get_or_create_demo_session(trip_id, user_id)
+    req_type = payload.get("type")
+    is_active = payload.get("isActive")
+    
+    if req_type == "trip":
+        state["isActive"] = is_active
+        if not is_active:
+            state["tripStatus"] = "NonOps"
+        else:
+            if state.get("vehicleId"):
+                state["tripStatus"] = "Assigned"
+            else:
+                state["tripStatus"] = "Created"
+    
+    elif req_type == "route":
+        stop_code = payload.get("stopCode")
+        reason = payload.get("nonopsReason")
+        for stop in state.get("stops", []):
+            if str(stop.get("stopCode")) == str(stop_code):
+                stop["isActive"] = is_active
+                stop["nonOpsReason"] = reason if not is_active else None
+                break
+                
+    save_demo_session(trip_id, user_id, state)
+    return to_proxy_response({
+        "statusCode": 200,
+        "msg": "Success",
+        "result": {
+            "tripId": int(trip_id),
+            "isActive": is_active,
+            "type": req_type
+        }
+    })
+
+def handle_demo_create_breakdown_trip(trip_id, user_id, payload):
+    
+    old_state = get_or_create_demo_session(trip_id, user_id)
+    
+    new_vehicle_id = payload.get("vehicleId") or payload.get("vehicle_id")
+    new_vehicle_number = payload.get("newVehicleNumber") or payload.get("new_vehicle_number")
+    
+    old_state["tripStatus"] = "Breakdown"
+    old_state["isActive"] = False
+    save_demo_session(trip_id, user_id, old_state)
+    
+    new_state = json.loads(json.dumps(old_state))
+    
+    new_tid = _get_next_demo_id()
+    new_state["tripId"] = new_tid
+    new_state["tripReference"] = f"BD-{old_state.get('tripReference', 'DEMO')}"
+    new_state["tripStatus"] = "Assigned"
+    new_state["isActive"] = True
+    new_state["vehicleId"] = new_vehicle_id or 99999
+    if new_vehicle_number:
+        new_state["vehicleNumber"] = new_vehicle_number
+    
+    new_state["breakdownVehicleId"] = None
+    
+    save_demo_session(new_tid, user_id, new_state)
+    
+    return to_proxy_response({
+        "statusCode": 200,
+        "msg": "Updated successfully",
+        "result": {
+            "tripId": new_tid,
+            "oldTripId": int(trip_id)
+        }
+    })
+
+def handle_demo_add_stops(trip_id, user_id, payload):
+    """Mocks the /v1/trips/addStops response. Updates trip sequence and costs."""
+    state = get_or_create_demo_session(trip_id, user_id)
+    
+    estimated_km = payload.get("estimatedKm") or payload.get("estimated_km")
+    toll_payload = payload.get("tollCost") or payload.get("toll_cost")
+    raw_stops = payload.get("stops") or []
+    
+    if len(raw_stops) < 2:
+        return to_proxy_response({"statusCode": 400, "msg": "At least two stops are required"})
+
+    if estimated_km is not None:
+        state["estKm"] = float(estimated_km)
+        fr_method = state.get("freightMethod", "FR")
+        if fr_method == "PKM":
+            state["actualCost"] = float(estimated_km) * 30.0
+        elif fr_method == "MGPKM":
+            state["actualCost"] = float(estimated_km) * 35.0
+            
+    if toll_payload is not None:
+        state["tollCost"] = float(toll_payload)
+    
+    if "actualCost" in state:
+        state["totTripCost"] = state["actualCost"] + state.get("tollCost", 0)
+
+    source_loc = raw_stops[0]
+    sink_loc = raw_stops[-1]
+    intermediate_stops = raw_stops[1:-1]
+    
+    def get_sc(s):
+        if isinstance(s, dict): return int(s.get("loc") or s.get("stopCode"))
+        return int(s)
+
+    state["sourceLocCode"] = get_sc(source_loc)
+    state["sinkLocCode"] = get_sc(sink_loc)
+    
+    new_stops = []
+    for i, s in enumerate(intermediate_stops):
+        sc = get_sc(s)
+        sequence = i + 1
+        new_stops.append({
+            "status": "Pending",
+            "trackId": sequence,
+            "isActive": True,
+            "latitude": "17.4" + str(random.randint(10, 99)),
+            "longitude": "78.4" + str(random.randint(10, 99)),
+            "stopCode": sc,
+            "stopName": f"Store {sc}",
+            "nonOpsReason": None,
+            "arrivalActual": None,
+            "sequenceOrder": sequence,
+            "departureActual": None
+        })
+    
+    state["stops"] = new_stops
+    state["progressPercentage"] = 0
+    
+    save_demo_session(trip_id, user_id, state)
+    return to_proxy_response({
+        "statusCode": 200,
+        "msg": "Trip stops updated successfully.",
+        "result": {"tripId": int(trip_id), "status": "updated"}
     })
