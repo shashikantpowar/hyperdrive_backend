@@ -169,6 +169,8 @@ def main(event, context=None):
             return demo_service.handle_demo_propose_updated_distance(trip_id, user_id, body)
         if raw_path == '/v1/trips/markNonOps':
             return demo_service.handle_demo_mark_non_ops(trip_id, user_id, body)
+        if raw_path == '/v1/trips/addStops':
+            return demo_service.handle_demo_add_stops(trip_id, user_id, body)
 
 
     try:
