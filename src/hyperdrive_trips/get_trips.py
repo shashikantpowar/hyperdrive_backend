@@ -1205,7 +1205,7 @@ def end_trip(payload, token_data=None, _allowed_locations=None):
             incomplete_stops_sql = text(f"""
                 SELECT COUNT(*)
                 FROM {HYPERDRIVE_SCHEMA}.trip_track
-                WHERE trip_id = :trip_id
+                WHERE trip_id = :trip_id AND is_active = True
                 AND NOT (
                     -- A stop is "complete" if it has both timestamps
                     (loc_arr_act IS NOT NULL AND loc_dep_act IS NOT NULL)

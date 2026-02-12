@@ -1082,7 +1082,7 @@ def assign_vehicle(event, token_data=None, _is_global=False, _allowed_locations=
 
         trip_id = payload.get('tripId')
         vehicle_id = payload.get('vehicleId')
-        contract_id = payload.get('contractId')
+        contract_id = payload.get('contractId', None)
         vendor_id = payload.get('vendorId')
         driver_ph_no = payload.get('driverPhNo')
 
@@ -1203,16 +1203,18 @@ def assign_vehicle(event, token_data=None, _is_global=False, _allowed_locations=
             is_fr = route_df.iloc[0]['is_adhoc_fr']
 
             # Fetch freight_method
-            freight_method_sql = text("""
-            SELECT
-                cm.freight_method
-            FROM
-                {schema}.contract_mast cm
-            WHERE contract_id = :contract_id
-            """.format(schema=HYPERDRIVE_SCHEMA))
+            freight_method = None
+            if not is_fr:
+                freight_method_sql = text("""
+                SELECT
+                    cm.freight_method
+                FROM
+                    {schema}.contract_mast cm
+                WHERE contract_id = :contract_id
+                """.format(schema=HYPERDRIVE_SCHEMA))
 
-            contract_df = pd.read_sql(freight_method_sql, con=connection, params={'contract_id': contract_id})
-            freight_method = contract_df.iloc[0]['freight_method']
+                contract_df = pd.read_sql(freight_method_sql, con=connection, params={'contract_id': contract_id})
+                freight_method = contract_df.iloc[0]['freight_method']
 
             # 3. Fetch the rate_id
             if freight_method == 'FR':
