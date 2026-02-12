@@ -332,7 +332,11 @@ class PadlockProcess():
         last_track_id = last_stop["track_id"]
         
         is_last_stop = (int(store_id) == int(last_loc) and int(track_id) == int(last_track_id))
+
         if is_last_stop:
+            if not status:
+                raise Exception(f"No devices found nearby")        
+
             update_q = text(f"""
                 UPDATE {HYPERDRIVE_SCHEMA}.trip_track
                 SET loc_arr_act = timezone('Asia/Kolkata', NOW()),

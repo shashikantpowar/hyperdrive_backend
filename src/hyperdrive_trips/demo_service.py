@@ -159,11 +159,15 @@ def get_or_create_demo_session(trip_id, user_id):
         return new_state
 
 def save_demo_session(trip_id, user_id, state):
-    print(state, "STATE111")
     tid = int(trip_id)
     with postgres_c.begin() as conn:
-        upd = text(f"UPDATE {HYPERDRIVE_SCHEMA}.demo_trip_sessions SET trip_state = :state, updated_at = NOW() WHERE user_id = :uid AND trip_id = :tid")
-        conn.execute(upd, {"uid": user_id, "tid": tid, "state": json.dumps(state)})
+        upsert = text(f"""
+            INSERT INTO {HYPERDRIVE_SCHEMA}.demo_trip_sessions (user_id, trip_id, trip_state, updated_at)
+            VALUES (:uid, :tid, :state, NOW())
+            ON CONFLICT (user_id, trip_id) 
+            DO UPDATE SET trip_state = :state, updated_at = NOW()
+        """)
+        conn.execute(upsert, {"uid": user_id, "tid": tid, "state": json.dumps(state)})
 
 def get_all_demo_sessions(user_id):
     """Retrieves all demo trips started by this user ordered by ID."""
@@ -747,28 +751,58 @@ def handle_demo_mark_non_ops(trip_id, user_id, payload):
     })
 
 def handle_demo_create_breakdown_trip(trip_id, user_id, payload):
-    
     old_state = get_or_create_demo_session(trip_id, user_id)
-    
-    new_vehicle_id = payload.get("vehicleId") or payload.get("vehicle_id")
-    new_vehicle_number = payload.get("newVehicleNumber") or payload.get("new_vehicle_number")
     
     old_state["tripStatus"] = "Breakdown"
     old_state["isActive"] = False
     save_demo_session(trip_id, user_id, old_state)
     
+    new_tid = _get_next_demo_id()
     new_state = json.loads(json.dumps(old_state))
     
-    new_tid = _get_next_demo_id()
     new_state["tripId"] = new_tid
+    new_state["tripBrkdwnId"] = int(trip_id)
     new_state["tripReference"] = f"BD-{old_state.get('tripReference', 'DEMO')}"
-    new_state["tripStatus"] = "Assigned"
+    new_state["tripStatus"] = "InTransit"
     new_state["isActive"] = True
+    
+    new_vehicle_id = payload.get("vehicleId") or payload.get("vehicle_id")
+    new_vehicle_number = payload.get("newVehicleNumber") or payload.get("new_vehicle_number")
     new_state["vehicleId"] = new_vehicle_id or 99999
     if new_vehicle_number:
         new_state["vehicleNumber"] = new_vehicle_number
     
     new_state["breakdownVehicleId"] = None
+    
+    old_stops = old_state.get("stops", [])
+    remaining_stops = [s for s in old_stops if s.get("status") != "Completed"]
+    
+    now_str = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    breakdown_marker = {
+        "status": "Completed", 
+        "trackId": 0,
+        "isActive": True,
+        "latitude": "17.4" + str(random.randint(10, 99)),
+        "longitude": "78.4" + str(random.randint(10, 99)),
+        "stopCode": None,
+        "stopName": "Breakdown Location",
+        "nonOpsReason": None,
+        "arrivalActual": now_str,
+        "sequenceOrder": 0,
+        "departureActual": now_str,
+        "locType": "breakdown"
+    }
+    
+    new_tracks = [breakdown_marker] + remaining_stops
+    
+    for i, t in enumerate(new_tracks, start=1):
+        t["trackId"] = i
+        t["sequenceOrder"] = i
+        
+    new_state["stops"] = new_tracks
+    
+    completed = sum(1 for s in new_tracks if s.get("status") == "Completed")
+    new_state["progressPercentage"] = int((completed / len(new_tracks)) * 100) if new_tracks else 0
     
     save_demo_session(new_tid, user_id, new_state)
     
