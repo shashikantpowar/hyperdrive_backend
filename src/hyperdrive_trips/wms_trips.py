@@ -110,8 +110,7 @@ def get_trips(event):
 
         logger.info(f"Executing trips retrieval query with params: {params}")
 
-        with postgres_c.begin() as connection:
-            trips_df = pd.read_sql(trips_sql, con=connection, params=params)
+        trips_df = pd.read_sql(trips_sql, con=postgres_c, params=params)
 
         if trips_df.empty:
             logger.warning("No active trips found based on criteria.")
