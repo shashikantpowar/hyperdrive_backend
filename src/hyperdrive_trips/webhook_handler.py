@@ -240,7 +240,10 @@ def validate_locs_in_trip(event, token_data=None, _allowed_locations=None):
     """
     Validates if specific locations are part of a trip's route.
     Input: tripId (int), locCodes (array of integers), fromLoc (int).
-    Returns: { loc_code: boolean, fromLocResult: boolean }
+    Returns: {
+        locCodesResult: { loc_code: boolean } - checks existence only,
+        fromLocResult: boolean - true if ALL locCodes come after fromLoc
+    }
     """
     try:
         query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
@@ -274,7 +277,7 @@ def validate_locs_in_trip(event, token_data=None, _allowed_locations=None):
 
         # Fetch ALL actual stops for this trip from trip_track (ordered by sequence)
         sql = text(f"""
-            SELECT tt.loc 
+            SELECT tt.loc, tt.sequence_order
             FROM {HYPERDRIVE_SCHEMA}.trip_track tt
             LEFT JOIN {HYPERDRIVE_SCHEMA}.trip t ON tt.trip_id = t.trip_id
             WHERE tt.trip_id = :trip_id
@@ -289,66 +292,55 @@ def validate_locs_in_trip(event, token_data=None, _allowed_locations=None):
             if not result:
                 return error_response("Failed", 404, f"No stops found for trip {trip_id}")
             
-            # Create a set of valid locations for O(1) lookup
+            # Create a set of valid locations for existence check
             valid_stops = {int(row[0]) for row in result}
 
-        # Validate loc_codes
+            # Create a dict mapping loc to ALL sequence_orders (for duplicate locations)
+            from collections import defaultdict
+            loc_sequences = defaultdict(list)
+            for row in result:
+                loc, seq = int(row[0]), int(row[1])
+                loc_sequences[loc].append(seq)
+
+        # Step 1: Validate loc_codes existence (irrespective of sequence)
         validation_result = {
             loc: (loc in valid_stops) 
             for loc in loc_codes
         }
 
-        # Check co-location status
-        check_coloc_sql = text(f"""
-            SELECT
-                t.trip_id,
-                COALESCE(
-                    (   SELECT (sloc.latitude = ssml.latitude
-                                AND sloc.longitude = ssml.longitude)
-                        FROM {HYPERDRIVE_SCHEMA}.trip_track tt
-                        LEFT JOIN master.loc ssml ON tt.loc = ssml.loc
-                        WHERE tt.trip_id = t.trip_id 
-                        AND tt.loc_type IN ('stop', 'breakdown')
-                        AND tt.is_active IS TRUE
-                        ORDER BY tt.sequence_order ASC
-                        LIMIT 1
-                    ), 
-                    FALSE
-                ) AS is_co_loc
-            FROM {HYPERDRIVE_SCHEMA}.trip t
-            LEFT JOIN {HYPERDRIVE_SCHEMA}.route_mast rm ON rm.route_id = t.route_id
-            LEFT JOIN master.loc sloc ON sloc.loc = rm.source_loc 
-            LEFT JOIN master.loc kloc ON kloc.loc = rm.sink_dest 
-            WHERE t.trip_id = :trip_id
-        """)
+        # Step 2: Validate fromLocResult - check if ALL locCodes come after fromLoc
+        from_loc_result = True
 
-        with postgres_c.begin() as connection:
-            coloc_row = connection.execute(check_coloc_sql, {'trip_id': trip_id}).fetchone()
-
-        if not coloc_row:
-            logger.error(f"Trip {trip_id} not found when checking co-location status")
-            return
-
-        is_co_loc = coloc_row[1]  # Second column is is_co_loc
-
-        # Validate fromLoc (should be the first stop in the route)
-        from_loc_validation = False
-        if from_loc is not None and result:
-            if is_co_loc:
-                first_stop = int(result[1][0])  # Get second stop's loc value
-                from_loc_validation = (from_loc == first_stop)
+        if from_loc is not None:
+            # First, check if fromLoc exists in the trip
+            if from_loc not in valid_stops:
+                from_loc_result = False
+                logger.warning(f"fromLoc {from_loc} not found in trip {trip_id}")
             else:
-                first_stop = int(result[0][0])  # Get first stop's loc value
-                from_loc_validation = (from_loc == first_stop)
+                # Get the sequence_order of fromLoc (use minimum if it appears multiple times)
+                from_loc_sequence = min(loc_sequences[from_loc])
 
-        logger.info(f"Validated {len(loc_codes)} locations for trip {trip_id}")
+                # Check if ALL locCodes have at least one occurrence after fromLoc
+                for loc in loc_codes:
+                    if loc not in valid_stops:
+                        # If location doesn't exist in trip, fromLocResult is false
+                        from_loc_result = False
+                        break
+
+                    # Check if ANY occurrence of this location is after fromLoc
+                    if not any(seq > from_loc_sequence for seq in loc_sequences[loc]):
+                        from_loc_result = False
+                        break
+
+        logger.info(f"Validated {len(loc_codes)} locations for trip {trip_id}" +
+                   (f" from location {from_loc}" if from_loc else ""))
 
         res = {
             "statusCode": 200,
             "msg": "Success",
             "result": {
                 "locCodesResult": validation_result,
-                "fromLocResult": True
+                "fromLocResult": from_loc_result
             }
         }
         return to_proxy_response(res)
