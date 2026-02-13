@@ -33,16 +33,16 @@ def get_initial_demo_state(trip_id, user_id):
         "freightMethod": None,
         "routeId": 43323,
         "routeName": "Hyderabad Local Delivery",
-        "sourceLocCode": 501,
-        "sourceLocName": "Hyderabad DC",
+        "sourceLocCode": 342,
+        "sourceLocName": "Hyderabad Dry DC",
         "sourceLocLatitude": "17.3850",
         "sourceLocLongitude": "78.4867",
         "dcCity": "Hyderabad",
         "isCoLoc": False,
         "colocs": [],
         "dcName": None,
-        "sinkLocCode": 504,
-        "sinkLocName": "Uppal Store",
+        "sinkLocCode": 342,
+        "sinkLocName": "Hyderabad Dry DC",
         "sinkLocLatitude": "17.3911",
         "sinkLocLongitude": "78.5534",
         "estKm": 153.98,
@@ -57,8 +57,8 @@ def get_initial_demo_state(trip_id, user_id):
                 "trackId": 1,
                 "isActive": True,
                 "latitude": "17.4399",
-                "stopCode": 502,
-                "stopName": "Begumpet Store",
+                "stopCode": 3230,
+                "stopName": "Kaman Circle Karim Nagar",
                 "longitude": "78.4983",
                 "nonOpsReason": None,
                 "arrivalActual": None,
@@ -70,8 +70,8 @@ def get_initial_demo_state(trip_id, user_id):
                 "trackId": 2,
                 "isActive": True,
                 "latitude": "17.4126",
-                "stopCode": 503,
-                "stopName": "Kukatpally Store",
+                "stopCode": 1964,
+                "stopName": "SM Hyderabad Jyotinagar",
                 "longitude": "78.4358",
                 "nonOpsReason": None,
                 "arrivalActual": None,
@@ -367,7 +367,10 @@ def handle_demo_progress_details(trip_id, user_id):
         "tollCost": 0.0,
         "otherCharges": 0.0,
         "padlockId": state.get("padlockId"),
-        "behindSchedule": False
+        "behindSchedule": False,
+        "tripBrkdwnId": state.get("tripBrkdwnId"),
+        "breakdownChildTripIds": state.get("breakdownChildTripIds"),
+        "hasBreakdownChildTrip": bool(state.get("breakdownChildTripIds"))
     }
     
     formatted_stops = []
@@ -753,15 +756,18 @@ def handle_demo_mark_non_ops(trip_id, user_id, payload):
 def handle_demo_create_breakdown_trip(trip_id, user_id, payload):
     old_state = get_or_create_demo_session(trip_id, user_id)
     
+    new_tid = _get_next_demo_id()
+
     old_state["tripStatus"] = "Breakdown"
     old_state["isActive"] = False
+    old_state["breakdownChildTripIds"] = [new_tid]
     save_demo_session(trip_id, user_id, old_state)
     
-    new_tid = _get_next_demo_id()
     new_state = json.loads(json.dumps(old_state))
     
     new_state["tripId"] = new_tid
     new_state["tripBrkdwnId"] = int(trip_id)
+    new_state["breakdownChildTripIds"] = None
     new_state["tripReference"] = f"BD-{old_state.get('tripReference', 'DEMO')}"
     new_state["tripStatus"] = "InTransit"
     new_state["isActive"] = True
@@ -848,21 +854,44 @@ def handle_demo_add_stops(trip_id, user_id, payload):
         if isinstance(s, dict): return int(s.get("loc") or s.get("stopCode"))
         return int(s)
 
-    state["sourceLocCode"] = get_sc(source_loc)
-    state["sinkLocCode"] = get_sc(sink_loc)
+    all_stop_codes = list(set([get_sc(s) for s in raw_stops]))
+    loc_meta = {}
+    with postgres_c.begin() as conn:
+        q = text("SELECT loc, loc_name, latitude, longitude FROM master.loc WHERE loc = ANY(:locs)")
+        rows = conn.execute(q, {"locs": all_stop_codes}).mappings().fetchall()
+        for r in rows:
+            loc_meta[int(r["loc"])] = r
+
+    src_sc = get_sc(source_loc)
+    snk_sc = get_sc(sink_loc)
+    state["sourceLocCode"] = src_sc
+    state["sinkLocCode"] = snk_sc
+    
+    if src_sc in loc_meta:
+        m = loc_meta[src_sc]
+        state["sourceLocName"] = m["loc_name"]
+        state["sourceLocLatitude"] = str(m["latitude"])
+        state["sourceLocLongitude"] = str(m["longitude"])
+        
+    if snk_sc in loc_meta:
+        m = loc_meta[snk_sc]
+        state["sinkLocName"] = m["loc_name"]
+        state["sinkLocLatitude"] = str(m["latitude"])
+        state["sinkLocLongitude"] = str(m["longitude"])
     
     new_stops = []
     for i, s in enumerate(intermediate_stops):
         sc = get_sc(s)
         sequence = i + 1
+        m = loc_meta.get(sc, {})
         new_stops.append({
             "status": "Pending",
             "trackId": sequence,
             "isActive": True,
-            "latitude": "17.4" + str(random.randint(10, 99)),
-            "longitude": "78.4" + str(random.randint(10, 99)),
+            "latitude": str(m.get("latitude", "17.4")),
+            "longitude": str(m.get("longitude", "78.4")),
             "stopCode": sc,
-            "stopName": f"Store {sc}",
+            "stopName": m.get("loc_name", f"{sc}"),
             "nonOpsReason": None,
             "arrivalActual": None,
             "sequenceOrder": sequence,
