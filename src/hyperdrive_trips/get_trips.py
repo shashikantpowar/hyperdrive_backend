@@ -1138,10 +1138,13 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
                         continue
                     from_loc = int(trip_stops.loc[i - 1, "loc"])
                     to_loc   = int(trip_stops.loc[i, "loc"])
-                    with DBSession() as session:
-                        distance_km, duration_min = _get_or_fetch_distance(session, from_loc, to_loc)
-                    total_km  += distance_km
-                    total_min += duration_min + 30 
+                    if from_loc == to_loc:
+                        distance_km, duration_min = 0, 0
+                    else:
+                        with DBSession() as session:
+                            distance_km, duration_min = _get_or_fetch_distance(session, from_loc, to_loc)
+                        total_km  += distance_km
+                        total_min += duration_min + 30 
                 IST = timezone(timedelta(hours=5, minutes=30))
                 now = datetime.now(IST)
                 minutes_since_departure = (now - departure_dt).total_seconds() / 60.0

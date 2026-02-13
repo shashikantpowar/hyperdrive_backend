@@ -282,6 +282,7 @@ def validate_locs_in_trip(event, token_data=None, _allowed_locations=None):
             LEFT JOIN {HYPERDRIVE_SCHEMA}.trip t ON tt.trip_id = t.trip_id
             WHERE tt.trip_id = :trip_id
             AND t.is_active IS TRUE
+            AND t.trip_status = 'Assigned'
             ORDER BY tt.sequence_order
             --AND t.trip_date = (timezone('Asia/Kolkata', NOW()) + interval '1 day')::date
         """)
