@@ -367,7 +367,10 @@ def handle_demo_progress_details(trip_id, user_id):
         "tollCost": 0.0,
         "otherCharges": 0.0,
         "padlockId": state.get("padlockId"),
-        "behindSchedule": False
+        "behindSchedule": False,
+        "tripBrkdwnId": state.get("tripBrkdwnId"),
+        "breakdownChildTripIds": state.get("breakdownChildTripIds"),
+        "hasBreakdownChildTrip": bool(state.get("breakdownChildTripIds"))
     }
     
     formatted_stops = []
@@ -753,15 +756,18 @@ def handle_demo_mark_non_ops(trip_id, user_id, payload):
 def handle_demo_create_breakdown_trip(trip_id, user_id, payload):
     old_state = get_or_create_demo_session(trip_id, user_id)
     
+    new_tid = _get_next_demo_id()
+
     old_state["tripStatus"] = "Breakdown"
     old_state["isActive"] = False
+    old_state["breakdownChildTripIds"] = [new_tid]
     save_demo_session(trip_id, user_id, old_state)
     
-    new_tid = _get_next_demo_id()
     new_state = json.loads(json.dumps(old_state))
     
     new_state["tripId"] = new_tid
     new_state["tripBrkdwnId"] = int(trip_id)
+    new_state["breakdownChildTripIds"] = None
     new_state["tripReference"] = f"BD-{old_state.get('tripReference', 'DEMO')}"
     new_state["tripStatus"] = "InTransit"
     new_state["isActive"] = True
