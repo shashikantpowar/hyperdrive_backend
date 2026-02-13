@@ -832,6 +832,18 @@ def handle_demo_add_stops(trip_id, user_id, payload):
     if len(raw_stops) < 2:
         return to_proxy_response({"statusCode": 400, "msg": "At least two stops are required"})
 
+    last_val = None
+    for s in raw_stops:
+        current_val = int(s.get("loc") or s.get("stopCode")) if isinstance(s, dict) else int(s)
+        if last_val is not None and current_val == last_val:
+            return error_response(
+                error=f"Consecutive stops cannot be the same (Stop {current_val}).",
+                status_code=400,
+                details=f"Consecutive stops cannot be the same (Stop {current_val})."
+            )
+
+        last_val = current_val
+
     if estimated_km is not None:
         state["estKm"] = float(estimated_km)
         fr_method = state.get("freightMethod", "FR")
