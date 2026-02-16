@@ -270,6 +270,15 @@ def update_trip_status(event, token_data, _is_global=False, _allowed_locations=N
             if len(colo_num) != 1:
                 is_coloc = False
                 
+            source_loc_sql = text(f"""
+                SELECT loc 
+                FROM {HYPERDRIVE_SCHEMA}.trip_track 
+                WHERE trip_id = :trip_id AND sequence_order = 1
+            """)
+            source_loc_res = connection.execute(source_loc_sql, {'trip_id': trip_id}).fetchone()
+            trip_source = source_loc_res[0] if source_loc_res else None
+            is_limited_loc = (trip_source is not None and int(trip_source) in [833, 342])
+
             # 3. Perform the Update
             update_sql = text(f"""
                 UPDATE {HYPERDRIVE_SCHEMA}.trip
@@ -298,7 +307,10 @@ def update_trip_status(event, token_data, _is_global=False, _allowed_locations=N
                         loc_arr_act = timezone('Asia/Kolkata', NOW()),
                         loc_dep_act = timezone('Asia/Kolkata', NOW()),
                         status = 'Completed',
-                        pl_open = CASE WHEN sequence_order = 2 THEN TRUE ELSE pl_open END,
+                        pl_open = CASE 
+                                    WHEN sequence_order = 2 AND :is_limited = FALSE THEN TRUE 
+                                    ELSE pl_open 
+                                  END,
                         updated_by = :user_id,
                         updated_at = timezone('Asia/Kolkata', NOW())
                     WHERE trip_id = :trip_id
@@ -307,10 +319,12 @@ def update_trip_status(event, token_data, _is_global=False, _allowed_locations=N
                     
                     params = {
                         'trip_id': trip_id,
-                        'user_id': user_id
+                        'user_id': user_id,
+                        'is_limited': is_limited_loc
                     }
 
                     connection.execute(update_tt_sql, params)
+
                     
                 else:
                     update_tt_sql = text(f"""
