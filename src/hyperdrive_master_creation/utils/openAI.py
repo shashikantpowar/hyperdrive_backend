@@ -79,67 +79,114 @@ def extract_rc_id_from_gemini(image_data, api_key, input_type="base64", user_id=
         print(f"❌ Gemini OCR: {e}")
         return None
 
-    # if openai_api_key is None:
-    #     print("❌ No OpenAI API key provided for fallback.")
-    #     return None
+def extract_vehicle_details_from_gemini(image_data, api_key, input_type="base64", user_id=None):
+    """
+    Extracts full vehicle details from an image using Gemini vision model.
+    """
+    genai.configure(api_key=api_key)
+    model = genai.GenerativeModel("models/gemini-2.0-flash")
 
-    # try:
-    #     client = OpenAI(api_key=openai_api_key)
+    if input_type == "base64":
+        parts = [{"inline_data": {"mime_type": "image/jpeg", "data": image_data}}]
+    else:
+        parts = [{"file_data": {"mime_type": "image/jpeg", "file_uri": image_data}}]
 
-    #     if input_type == "base64":
-    #         img_bytes = base64.b64decode(image_data)
-    #     else:
-    #         # URL — let OpenAI pull it directly
-    #         img_bytes = None
+    prompt = """
+    Extract all available vehicle details from this Certificate of Registration image.
+    Return strictly JSON in this format:
+    {
+      "rc_number": "",
+      "owner_name": "",
+      "father_name": "",
+      "maker_model": "",
+      "maker_description": "",
+      "fuel_type": "",
+      "vehicle_category": "",
+      "vehicle_category_description": "",
+      "registration_date": "YYYY-MM-DD",
+      "manufacturing_date_formatted": "MM/YYYY",
+      "insurance_upto": "YYYY-MM-DD",
+      "insurance_company": "",
+      "insurance_policy_number": "",
+      "vehicle_engine_number": "",
+      "vehicle_chasi_number": "",
+      "registered_at": "",
+      "present_address": "",
+      "permanent_address": "",
+      "cubic_capacity": "",
+      "wheelbase": "",
+      "seat_capacity": "",
+      "norms_type": "",
+      "color": "",
+      "rc_status": "ACTIVE",
+      "blacklist_status": "",
+      "financed": "",
+      "financer": "",
+      "permit_number": "",
+      "permit_type": "",
+      "permit_valid_upto": "YYYY-MM-DD",
+      "tax_upto": "YYYY-MM-DD",
+      "fit_up_to": "YYYY-MM-DD",
+      "pucc_upto": "YYYY-MM-DD",
+      "vehicle_gross_weight": "", (in Kgs)
+      "unladen_weight": "", (in Kgs)
+      "body_type": "",
+      "no_cylinders": "",
+      "state": ""
+    }
+    If a field is not found, leave it as an empty string.
+    Ensure dates are in YYYY-MM-DD format if possible.
+    """
 
-    #     prompt_openai = """
-    #     Extract only the vehicle registration number (RC ID) from this image.
-    #     Return strictly JSON:
-    #     {"id_number": "<RC_NUMBER>", "enrich": true}
-    #     """
+    try:
+        log_id = None
+        req_payload = {"prompt": prompt, "input_type": input_type}
+        try:
+             with session_scope() as session:
+                log_id = log_third_party_request(session, "Gemini", "ExtractFullVehicleDetails", user_id, req_payload)
+        except Exception:
+            pass
 
-    #     if img_bytes:
-    #         result = client.chat.completions.create(
-    #             model="gpt-4o",
-    #             messages=[
-    #                 {
-    #                     "role": "user",
-    #                     "content": [
-    #                         {"type": "text", "text": prompt_openai},
-    #                         {"type": "image", "image": img_bytes},
-    #                     ],
-    #                 }
-    #             ],
-    #         )
-    #     else:
-    #         result = client.chat.completions.create(
-    #             model="gpt-4o",
-    #             messages=[
-    #                 {
-    #                     "role": "user",
-    #                     "content": [
-    #                         {"type": "text", "text": prompt_openai},
-    #                         {"type": "input_image", "image_url": image_data},
-    #                     ],
-    #                 }
-    #             ],
-    #         )
+        response = model.generate_content([prompt] + parts)
+        text = response.text.strip()
+        
+        if log_id:
+            with session_scope() as session:
+                log_third_party_response(session, log_id, {"text": text})
 
-    #     output_text = result.choices[0].message.content.strip()
+        text = re.sub(r"^```(?:json)?", "", text.strip())
+        text = re.sub(r"```$", "", text.strip())
+        text = text.strip()
 
-    #     # Clean JSON
-    #     output_text = re.sub(r"^```(?:json)?", "", output_text)
-    #     output_text = re.sub(r"```$", "", output_text)
-    #     parsed = json.loads(output_text)
+        parsed = json.loads(text)
+        
+        def safe_float(val):
+            if not val: return 0.0
+            try:
+                clean_val = re.sub(r'[^\d.]', '', str(val))
+                return float(clean_val)
+            except:
+                return 0.0
 
-    #     rc_id = parsed.get("id_number")
-    #     if rc_id:
-    #         print("⭐ OpenAI fallback success →", rc_id)
-    #         return rc_id.strip()
+        gross = safe_float(parsed.get("vehicle_gross_weight"))
+        unladen = safe_float(parsed.get("unladen_weight"))
+        
+        if gross > 0:
+            parsed["vehicle_gross_weight"] = str(round(gross / 1000, 3))
+            parsed["unladen_weight"] = str(round(unladen / 1000, 3))
+            parsed["payload_wt"] = str(round((gross - unladen) / 1000, 3))
+        
+        return {
+            "data": parsed,
+            "success": True,
+            "status_code": 200,
+            "message": "Extracted via Gemini AI",
+            "source": "gemini"
+        }
 
-    #     print("⚠️ OpenAI did not return id_number.")
-    #     return None
-
-    # except Exception as e:
-    #     print(f"❌ Fallback OpenAI OCR failed: {e}")
-    #     return None
+    except Exception as e:
+        if log_id:
+            with session_scope() as session:
+                log_third_party_response(session, log_id, {"error": str(e)})
+        print(f"❌ Gemini Extraction failed: {e}")
+        return None
