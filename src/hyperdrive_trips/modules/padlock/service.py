@@ -274,7 +274,16 @@ class PadlockProcess():
         # if not status:
         #     raise Exception(f"No devices found nearby")        
 
-        source = 'sdk' if status else 'manual'
+        # source = 'sdk' if status else 'manual'
+        
+        limited_locations = [833, 342]
+        trip_source = trip.get("routes")[0] if trip.get("routes") else None
+        is_limited_loc = (trip_source is not None and int(trip_source) in limited_locations)
+        
+        if is_limited_loc:
+            source = None
+        else:
+            source = 'sdk' if status else 'manual'
         
         if trip.get("trip_status").lower() == "breakdown":
             padlock_id = trip.get("padlock_id")
@@ -334,14 +343,14 @@ class PadlockProcess():
         is_last_stop = (int(store_id) == int(last_loc) and int(track_id) == int(last_track_id))
 
         if is_last_stop:
-            if not status:
+            if not status and not is_limited_loc:
                 raise Exception(f"No devices found nearby")        
 
             update_q = text(f"""
                 UPDATE {HYPERDRIVE_SCHEMA}.trip_track
                 SET loc_arr_act = timezone('Asia/Kolkata', NOW()),
                     loc_dep_act = timezone('Asia/Kolkata', NOW()),
-                    pl_open = TRUE,
+                    {"" if is_limited_loc else "pl_open = TRUE,"}
                     source = :src,
                     updated_by = :u,
                     updated_at = timezone('Asia/Kolkata', NOW()),
@@ -354,7 +363,7 @@ class PadlockProcess():
             update_q = text(f"""
                 UPDATE {HYPERDRIVE_SCHEMA}.trip_track
                 SET loc_arr_act = timezone('Asia/Kolkata', NOW()),
-                    pl_open = TRUE,
+                    {"" if is_limited_loc else "pl_open = TRUE,"}
                     source = :src,
                     updated_by = :u,
                     updated_at = timezone('Asia/Kolkata', NOW())
@@ -376,6 +385,7 @@ class PadlockProcess():
 
         result = {snack_to_camel_case(k): v for k, v in dict(row).items()} if row else {}
         return result
+
 
 
 
