@@ -488,8 +488,8 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
                         'status', tt.status,
                         'isActive', tt.is_active,
                         'nonOpsReason', tt.nonops_reason,
-                        'arrivalActual', tt.loc_arr_act,
-                        'departureActual', tt.loc_dep_act
+                        'arrivalActual', to_char(tt.loc_arr_act, 'YYYY-MM-DD HH24:MI:SS'),
+                        'departureActual', to_char(tt.loc_dep_act, 'YYYY-MM-DD HH24:MI:SS')
                     ) ORDER BY tt.sequence_order),'[]'::json)::text
                     FROM {HYPERDRIVE_SCHEMA}.trip_track tt
                     LEFT JOIN master.loc ssml ON tt.loc = ssml.loc
@@ -867,8 +867,8 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
             t.route_id,
             t.rate_id,
             t.trip_status,
-            t.trip_start_time::varchar,
-            t.trip_end_time::varchar,
+            to_char(t.trip_start_time, 'YYYY-MM-DD HH24:MI:SS') as trip_start_time,
+            to_char(t.trip_end_time, 'YYYY-MM-DD HH24:MI:SS') as trip_end_time,
             t.vehicle_id,
             t.driver_ph_no,
             t.manual_rev_km,
@@ -945,9 +945,9 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
                     'stopName', loc_detail.loc_name,
                     'sequenceOrder', tt_sub.sequence_order,
                     'isCompleted', (tt_sub.loc_dep_act IS NOT NULL),
-                    'eta', tt_sub.loc_eta,
-                    'actualArrivalTime', (tt_sub.loc_arr_act AT TIME ZONE 'Asia/Kolkata')::varchar,
-                    'actualDepartureTime', (tt_sub.loc_dep_act AT TIME ZONE 'Asia/Kolkata')::varchar,
+                    'eta', to_char(tt_sub.loc_eta, 'YYYY-MM-DD HH24:MI:SS'),
+                    'actualArrivalTime', to_char(tt_sub.loc_arr_act, 'YYYY-MM-DD HH24:MI:SS'),
+                    'actualDepartureTime', to_char(tt_sub.loc_dep_act, 'YYYY-MM-DD HH24:MI:SS'),
                     'status', tt_sub.status,
                     'nonOpsReason', tt_sub.nonops_reason,
                     'isActive', tt_sub.is_active,
@@ -1115,7 +1115,7 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
         logger.info(f"Successfully retrieved details for trip_id: {trip_id}")
 
         trip_stops_sql = text(f"""
-            SELECT loc, loc_dep_act::varchar
+            SELECT loc, to_char(loc_dep_act, 'YYYY-MM-DD HH24:MI:SS') as loc_dep_act
             FROM {HYPERDRIVE_SCHEMA}.trip_track t
             where trip_id = :trip_id and is_active = True and loc is not null order by sequence_order;
         """)
@@ -1134,7 +1134,8 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
 
             initial_departure_time = trip_stops.loc[0, "loc_dep_act"]
             if initial_departure_time not in ("None", "", None):
-                departure_dt = datetime.fromisoformat(initial_departure_time)
+                IST = timezone(timedelta(hours=5, minutes=30))
+                departure_dt = datetime.fromisoformat(initial_departure_time).replace(tzinfo=IST)
 
                 for i in range(len(trip_stops)):
                     if i == 0:
@@ -1148,7 +1149,7 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
                             distance_km, duration_min = _get_or_fetch_distance(session, from_loc, to_loc)
                         total_km  += distance_km
                         total_min += duration_min + 30 
-                IST = timezone(timedelta(hours=5, minutes=30))
+                
                 now = datetime.now(IST)
                 minutes_since_departure = (now - departure_dt).total_seconds() / 60.0
                 behind_schedule = minutes_since_departure > total_min
