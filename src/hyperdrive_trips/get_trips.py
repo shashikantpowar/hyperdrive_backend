@@ -407,7 +407,7 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
         base_sql = text(f"""
             SELECT
                 cm.vendor_id,
-                s.sup_name AS vendor_name,
+                COALESCE(s.sup_name, s1.sup_name) AS vendor_name,
                 cm.contract_id,
                 cm.contract_details,
                 t.trip_id,
@@ -583,6 +583,8 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
             LEFT JOIN master.loc sloc ON sloc.loc = rm.source_loc 
             LEFT JOIN master.loc kloc ON kloc.loc = rm.sink_dest 
             LEFT JOIN master.supplier s ON cm.vendor_id = s.supplier
+            LEFT JOIN {HYPERDRIVE_SCHEMA}.fleet_mast fm ON t.vehicle_id = fm.fleet_id
+            LEFT JOIN master.supplier s1 ON fm.vendor_id = s1.supplier
             WHERE t.trip_id = :trip_id
         """)
         params = {'trip_id': trip_id}
@@ -871,7 +873,7 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
             t.driver_ph_no,
             t.manual_rev_km,
             supp.supplier as vendor_id,
-            supp.sup_name as vendor_name,
+            COALESCE(supp.sup_name, s1.sup_name) AS vendor_name,
             cm.contract_id as contract_id,
             cm.contract_name as contract_name,
             cm.freight_method as freight_method,
@@ -1082,6 +1084,7 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
             {HYPERDRIVE_SCHEMA}.contract_mast cm ON t.contract_id = cm.contract_id
         LEFT JOIN
             master.supplier supp ON cm.vendor_id = supp.supplier
+        LEFT JOIN master.supplier s1 ON fm.vendor_id = s1.supplier
         LEFT JOIN
             trip_progress tp ON t.trip_id = tp.trip_id
         LEFT JOIN LATERAL (
