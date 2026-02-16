@@ -179,7 +179,7 @@ ASSIGN_VEHICLE={
       "type": "string"
     }
   },
-  "required": [ "tripId", "vehicleId", "vendorId", "contractId", "driverPhNo"]
+  "required": [ "tripId", "vehicleId", "vendorId",  "driverPhNo"]
 }
 
 UPDATE_S3_KEY={
