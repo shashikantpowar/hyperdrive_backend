@@ -251,6 +251,9 @@ class PadlockProcess():
         sdk_response = payload.get("sdk_response")
         status = payload.get("status", False)
         battery_percentage = payload.get("battery_percentage")
+        lat = float(payload.get("lat"))
+        lng = float(payload.get("lng"))
+
         print("🐍 File: padlock/service.py | Line: 177 | update ~ sdk_response",sdk_response)
 
         trip = self._get_trip(trip_id)
@@ -258,6 +261,17 @@ class PadlockProcess():
         if store_id:
             if self.allowed_locations and str(store_id) not in self.allowed_locations:
                 raise Exception("You do not have enough permissions to open the padlock for this store.")
+
+        if store_id:
+            if self.allowed_locations and str(store_id) not in self.allowed_locations:
+                raise Exception("You do not have enough permissions to open the padlock for this store.")
+            store = self._get_store_latlng(store_id)
+            if not store:
+                raise Exception("Invalid store/location.")
+            distance_m = self.haversine(float(lat), float(lng), store.get("latitude"), store.get("longitude")) * 1000
+            if distance_m > 2000:
+                raise Exception(f"Location is too far from the store. Please try again from the correct location.")
+
         if not trip:
             raise Exception("Trip does not exist.")
         if not trip.is_active:
