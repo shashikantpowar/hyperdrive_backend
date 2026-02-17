@@ -406,7 +406,7 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
 
         base_sql = text(f"""
             SELECT
-                cm.vendor_id,
+                COALESCE(cm.vendor_id, s1.supplier) as vendor_id,
                 COALESCE(s.sup_name, s1.sup_name) AS vendor_name,
                 cm.contract_id,
                 cm.contract_details,
@@ -872,7 +872,7 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
             t.vehicle_id,
             t.driver_ph_no,
             t.manual_rev_km,
-            supp.supplier as vendor_id,
+            COALESCE(supp.supplier, s1.supplier) as vendor_id,
             COALESCE(supp.sup_name, s1.sup_name) AS vendor_name,
             cm.contract_id as contract_id,
             cm.contract_name as contract_name,
