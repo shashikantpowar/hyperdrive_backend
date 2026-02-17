@@ -281,8 +281,8 @@ class PadlockProcess():
                 if not store:
                     raise Exception("Invalid store/location.")
                 distance_m = self.haversine(float(lat), float(lng), store.get("latitude"), store.get("longitude")) * 1000
-                if distance_m > 2000:
-                    raise Exception(f"Location is too far from the store. Please try again from the correct location.")
+                # if distance_m > 2000:
+                #     raise Exception(f"Location is too far from the store. Please try again from the correct location.")
 
         else:
             source = 'sdk' if status else 'manual'
@@ -358,33 +358,34 @@ class PadlockProcess():
         is_last_stop = (int(store_id) == int(last_loc) and int(track_id) == int(last_track_id))
 
         if is_last_stop:
-            if not status and not is_limited_loc:
+            if not status and is_limited_loc:
                 raise Exception(f"No devices found nearby")        
 
             update_q = text(f"""
                 UPDATE {HYPERDRIVE_SCHEMA}.trip_track
                 SET loc_arr_act = timezone('Asia/Kolkata', NOW()),
                     loc_dep_act = timezone('Asia/Kolkata', NOW()),
-                    {"" if is_limited_loc else "pl_open = TRUE,"}
+                    {status if is_limited_loc else "pl_open = FALSE,"}
                     source = :src,
                     updated_by = :u,
                     updated_at = timezone('Asia/Kolkata', NOW()),
                     status = 'Completed'
                 WHERE trip_id = :t AND is_active = TRUE 
                 AND loc = :l AND track_id = :tid
-                RETURNING trip_id as tripId,{trip.get("padlock_id")} as padlockId,pl_open as plOpen, loc_arr_act::varchar as locArrAct,loc_dep_act::varchar as locDepAct,updated_at::varchar as updatedAt;
+                RETURNING trip_id as tripId, pl_open as plOpen, loc_arr_act::varchar as locArrAct,loc_dep_act::varchar as locDepAct,updated_at::varchar as updatedAt;
             """)            
         else:
             update_q = text(f"""
                 UPDATE {HYPERDRIVE_SCHEMA}.trip_track
                 SET loc_arr_act = timezone('Asia/Kolkata', NOW()),
-                    {"" if is_limited_loc else "pl_open = TRUE,"}
+                    {status if is_limited_loc else "pl_open = FALSE,"}
                     source = :src,
                     updated_by = :u,
                     updated_at = timezone('Asia/Kolkata', NOW())
                 WHERE trip_id = :t AND is_active = TRUE and track_id = :tid
-                RETURNING trip_id as tripId, {trip.get("padlock_id")} as padlockId, pl_open as plOpen, loc_arr_act::varchar as locArrAct, updated_at::varchar as updatedAt;
+                RETURNING trip_id as tripId, pl_open as plOpen, loc_arr_act::varchar as locArrAct, updated_at::varchar as updatedAt;
             """)
+        
         row = self.session.execute(update_q,{"t": trip_id,"l": store_id, "u": str(self.user_id), "src": source, "tid": track_id}).mappings().fetchone()
         
         if battery_percentage is not None and trip.get("padlock_id") and source == "sdk":

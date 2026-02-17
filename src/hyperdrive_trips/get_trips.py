@@ -937,7 +937,11 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
             dl.loc_name AS sink_loc_name,
             dl.latitude AS sink_lat,
             dl.longitude AS sink_long,
-            tt_in.pl_open as sink_lock_open,
+            -- tt_in.pl_open as sink_lock_open,
+            CASE WHEN t.padlock_id is null and tt_in.loc_arr_act is not null THEN TRUE 
+            WHEN t.padlock_id is not null and tt_in.pl_open is FALSE THEN FALSE
+            WHEN t.padlock_id is not null and tt_in.pl_open is TRUE THEN TRUE
+            END AS sink_lock_open,
             tt_in.track_id as sink_track_id,
             t.actual_km,
             t.actual_cost,
@@ -1084,7 +1088,7 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
             ) AS documents
         FROM
             {HYPERDRIVE_SCHEMA}.trip t
-        LEFT JOIN (select trip_id , pl_open, track_id from {HYPERDRIVE_SCHEMA}.trip_track tt 
+        LEFT JOIN (select trip_id , pl_open, track_id, loc_arr_act from {HYPERDRIVE_SCHEMA}.trip_track tt 
                     where tt.trip_id = :trip_id and tt.loc_type = 'sink') 
                 tt_in on t.trip_id = tt_in.trip_id
         LEFT JOIN

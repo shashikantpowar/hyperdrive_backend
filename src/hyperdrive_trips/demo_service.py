@@ -557,6 +557,8 @@ def handle_demo_update_s3_key(trip_id, user_id, payload):
         state["proposedDistanceImg"] = s3_key
     elif photo_type == "lockedPadlock":
         state["lockedPadlockS3DownloadUrl"] = s3_key
+    elif photo_type == "vehicle":
+        state["vehicleNumberImg"] = s3_key
             
     save_demo_session(trip_id, user_id, state)
     
@@ -918,4 +920,63 @@ def handle_demo_add_stops(trip_id, user_id, payload):
         "statusCode": 200,
         "msg": "Trip stops updated successfully.",
         "result": {"tripId": int(trip_id), "status": "updated"}
+    })
+
+def handle_demo_delete_trip_image(trip_id, user_id, payload):
+    """Mocks the /v1/trips/deleteTripImage response."""
+    state = get_or_create_demo_session(trip_id, user_id)
+    photo_type = payload.get("photoType")
+    
+    if not photo_type:
+        return error_response(
+            error="Failed",
+            status_code=400,
+            details="Missing required parameter: photoType"
+        )
+        
+    s3_path = None
+    
+    if photo_type == "preload":
+        s3_path = state.get("preloadS3FilePath")
+        state["preloadS3FilePath"] = None
+    elif photo_type == "postload":
+        s3_path = state.get("postloadS3FilePath")
+        state["postloadS3FilePath"] = None
+    elif photo_type == "padlock":
+        s3_path = state.get("padlockVehImg")
+        state["padlockVehImg"] = None
+    elif photo_type == "proposedDistance":
+        s3_path = state.get("proposedDistanceImg")
+        state["proposedDistanceImg"] = None
+    elif photo_type == "lockedPadlock":
+        s3_path = state.get("lockedPadlockS3DownloadUrl")
+        state["lockedPadlockS3DownloadUrl"] = None
+        # Also check in stops
+        for stop in state.get("stops", []):
+            if stop.get("lockedPadlockS3DownloadUrl"):
+                s3_path = stop["lockedPadlockS3DownloadUrl"]
+                stop["lockedPadlockS3DownloadUrl"] = None
+                stop["lockOpen"] = False
+    elif photo_type == "vehicle":
+        s3_path = state.get("vehicleNumberImg")
+        state["vehicleNumberImg"] = None
+
+    if not s3_path:
+        return error_response(
+            error="Failed",
+            status_code=404,
+            details=f"No {photo_type} image found for trip {trip_id} (Demo Mode)."
+        )
+
+    save_demo_session(trip_id, user_id, state)
+    
+    return to_proxy_response({
+        "statusCode": 200,
+        "msg": "Success (Demo Mode)",
+        "result": {
+            "tripId": int(trip_id),
+            "photoType": photo_type,
+            "deletedS3Path": s3_path,
+            "message": f"{photo_type} image successfully deleted"
+        }
     })
