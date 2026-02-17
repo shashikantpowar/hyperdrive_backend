@@ -421,6 +421,7 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
                 postload.image AS postload_s3_file_path,
                 padlock.image AS padlock_veh_img,
                 proposed_distance.image as proposed_distance_img,
+                vehicle.image as vehicle_img,
                 coalesce(cm.freight_method, CASE WHEN t.is_adhoc_fr IS TRUE THEN 'FR' ELSE NULL END) as freight_method,
                 rm.route_id,
                 rm.route_name,
@@ -578,6 +579,7 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
             LEFT JOIN {HYPERDRIVE_SCHEMA}.trip_images postload ON postload.trip_id = t.trip_id AND postload.entity_type = 'postload'
             LEFT JOIN {HYPERDRIVE_SCHEMA}.trip_images padlock ON padlock.trip_id = t.trip_id AND padlock.entity_type = 'padlock'
             LEFT JOIN {HYPERDRIVE_SCHEMA}.trip_images proposed_distance ON proposed_distance.trip_id = t.trip_id AND proposed_distance.entity_type = 'proposed_distance'
+            LEFT JOIN {HYPERDRIVE_SCHEMA}.trip_images vehicle ON vehicle.trip_id = t.trip_id AND vehicle.entity_type = 'vehicle'
             LEFT JOIN {HYPERDRIVE_SCHEMA}.route_mast rm ON rm.route_id = t.route_id
             LEFT JOIN {HYPERDRIVE_SCHEMA}.contract_mast cm ON cm.contract_id = t.contract_id
             LEFT JOIN master.loc sloc ON sloc.loc = rm.source_loc 
@@ -601,6 +603,7 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
         # print("🐍 File: hyperdrive_trips/get_trips.py | Line: 507 | get_trip_route ~ route_df",route_df)
         postload_key = route_df['postload_s3_file_path'].iloc[0]
         padlock_key = route_df['padlock_veh_img'].iloc[0]
+        vehicle_key = route_df['vehicle_img'].iloc[0]
         proposed_distance_key = route_df['proposed_distance_img'].iloc[0]
         stops =  route_df["stops"].apply(lambda x: json.loads(x) if isinstance(x, str) else x).iloc[0]
         # stops.insert(0,route_df["source_loc_code"])
@@ -663,13 +666,24 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
                 )
             except botocore.exceptions.ClientError as e:
                 logger.error(f"Error generating URL for postload photo: {e}")
-
+        
+        vehicle_url = ""
+        if vehicle_key:
+            try:
+                vehicle_url = s3_client.generate_presigned_url(
+                    'get_object',
+                    Params={'Bucket': S3_BUCKET, 'Key': vehicle_key},
+                    ExpiresIn=3600
+                )
+            except botocore.exceptions.ClientError as e:
+                logger.error(f"Error generating URL for postload photo: {e}")
 
         # Add the URLs to the DataFrame
         route_df['preload_s3_download_url'] = preload_url
         route_df['postload_s3_download_url'] = postload_url
         route_df['padlock_download_url'] = padlock_url
         route_df['proposed_distance_url'] = proposed_distance_url
+        route_df['vehicle_download_url'] = vehicle_url
         route_df['frequency'] = route_df['frequency']
         
         route_df['effective_from'] = route_df['effective_from'].astype(str)

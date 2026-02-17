@@ -17,7 +17,7 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
             required=["trip_id", "photo_type", "content_type"],
             properties={
                 "trip_id": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
-                "photo_type": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, enum=["preload", "postload", "padlock", "proposedDistance", "lockedPadlock"]),
+                "photo_type": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, enum=["preload", "postload", "padlock", "proposedDistance", "lockedPadlock", "vehicle"]),
                 "content_type": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING)
             }
         )
