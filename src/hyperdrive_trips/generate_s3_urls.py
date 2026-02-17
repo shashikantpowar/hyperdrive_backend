@@ -30,7 +30,7 @@ logger.addHandler(handler)
 session = boto3.session.Session()
 s3_client = boto3.client("s3", region_name="ap-south-1")
 
-def validate_padlock_image(s3_key, trip_id):
+def validate_padlock_image(s3_key, trip_id, action="padlock"):
     """
     Common function to extract padlock number using AI and validate it against the database.
     Returns (extracted_text, error_response_dict)
@@ -46,7 +46,42 @@ def validate_padlock_image(s3_key, trip_id):
         genai.configure(api_key=GEMINI_API_KEY)
         model = genai.GenerativeModel("models/gemini-2.0-flash")
 
-        prompt = "Extract the large, bold number printed directly on the center of the black padlock face. Return ONLY the number. Ignore the numbers on the white sticker at the bottom. If you cannot find the number return 'not found'"
+        if action == "padlock":
+            prompt = "Extract the large, bold number printed directly on the center of the black padlock face. Return ONLY the number. Ignore the numbers on the white sticker at the bottom. If you cannot find the number return 'not found'"
+        elif action == "vehicle":
+            prompt = """You are an OCR system specialized in Indian vehicle registration plates.
+                        Indian vehicle registration format:
+                        - 2 letters (State Code)
+                        - 2 digits (RTO Code)
+                        - 1–2 letters (Series)
+                        - 1–4 digits (Number)
+
+                        Examples:
+                        MH12AB1234
+                        KL07CA0001
+                        DL01AA9999
+
+                        TASK:
+                        Extract the Indian vehicle registration number from the provided image.
+
+                        STRICT RULES:
+                        1. Return ONLY valid JSON.
+                        2. Do NOT include markdown.
+                        3. Do NOT include explanation.
+                        4. Remove all spaces.
+                        5. Convert all letters to UPPERCASE.
+                        6. The vehicle number MUST match this regex:
+                        ^[A-Z]{2}[0-9]{2}[A-Z]{1,2}[0-9]{1,4}$
+                        7. If multiple numbers are visible, return the most prominent valid one.
+                        8. If no valid vehicle number is found, set vehicle_number to null and confidence to "LOW".
+
+                        OUTPUT FORMAT (STRICT):
+
+                        {
+                        "vehicle_number": "STRING or null",
+                        "confidence": "HIGH | MEDIUM | LOW"
+                        }
+                        """
         
         mime_type, _ = mimetypes.guess_type(s3_key)
         if not mime_type:
@@ -56,52 +91,109 @@ def validate_padlock_image(s3_key, trip_id):
             {'mime_type': mime_type, 'data': image_data},
             prompt
         ])
-        if response.text.strip() == "not found":
-            return None, error_response(
-                error="Failed. Please scan the padlock image again.",
-                status_code=400,
-                details=""
-            )
-        extracted_text = response.text.strip()
-        logger.info("AI scan result: %s", extracted_text)
         
+        raw_text = response.text.strip()
+        logger.info("AI scan raw result: %s", raw_text)
+
+        if action == "padlock":
+            if raw_text == "not found":
+                return None, error_response(
+                    error="Failed. Please scan the padlock image again.",
+                    status_code=400,
+                    details=""
+                )
+            extracted_text = raw_text
+        elif action == "vehicle":
+            import re
+            json_text = re.sub(r"^```(?:json)?", "", raw_text.strip())
+            json_text = re.sub(r"```$", "", json_text.strip()).strip()
+            try:
+                parsed_json = json.loads(json_text)
+                extracted_text = parsed_json.get("vehicle_number")
+                if not extracted_text:
+                    return None, error_response(
+                        error="Failed. No valid vehicle registration number found in the image.",
+                        status_code=400,
+                        details=""
+                    )
+            except Exception as e:
+                logger.info(f"Vehicle OCR JSON: {e}")
+                return None, error_response(
+                    error="Failed. Error parsing vehicle registration details from scan.",
+                    status_code=400,
+                    details=str(e)
+                )
+
         with postgres_c.begin() as connection:
-            trip_padlock_query = text(f"""
-                SELECT padlock_id
-                FROM {HYPERDRIVE_SCHEMA}.trip
-                WHERE trip_id = :trip_id
-            """)
-            trip_result = connection.execute(trip_padlock_query, {"trip_id": trip_id}).fetchone()
-            
-            if not trip_result or not trip_result[0]:
-                logger.info(f"No padlock assigned to trip {trip_id}")
-                return None, error_response(
-                    error="Failed",
-                    status_code=400,
-                    details="No padlock assigned to this trip"
-                )
-            
-            trip_padlock_id = trip_result[0]
-            
-            padlock_verify_query = text(f"""
-                SELECT lock_id
-                FROM {HYPERDRIVE_SCHEMA}.padlock_mast
-                WHERE id = :padlock_id AND lock_id = :extracted_lock_id
-            """)
-            padlock_result = connection.execute(padlock_verify_query, {
-                "padlock_id": trip_padlock_id,
-                "extracted_lock_id": extracted_text
-            }).fetchone()
-            
-            if not padlock_result:
-                logger.info(f"Padlock mismatch: extracted '{extracted_text}' does not match assigned padlock for trip {trip_id}")
-                return None, error_response(
-                    error="Failed",
-                    status_code=400,
-                    details=f"Padlock number mismatch. The scanned padlock '{extracted_text}' does not match the assigned padlock for this trip."
-                )
-            
-            logger.info(f"Padlock validation successful: {extracted_text} matches trip {trip_id}")
+            if action == "padlock":
+                trip_padlock_query = text(f"""
+                    SELECT padlock_id
+                    FROM {HYPERDRIVE_SCHEMA}.trip
+                    WHERE trip_id = :trip_id
+                """)
+                trip_result = connection.execute(trip_padlock_query, {"trip_id": trip_id}).fetchone()
+                
+                if not trip_result or not trip_result[0]:
+                    logger.info(f"No padlock assigned to trip {trip_id}")
+                    return None, error_response(
+                        error="Failed",
+                        status_code=400,
+                        details="No padlock assigned to this trip"
+                    )
+                
+                trip_padlock_id = trip_result[0]
+                
+                padlock_verify_query = text(f"""
+                    SELECT lock_id
+                    FROM {HYPERDRIVE_SCHEMA}.padlock_mast
+                    WHERE id = :padlock_id AND lock_id = :extracted_lock_id
+                """)
+                padlock_result = connection.execute(padlock_verify_query, {
+                    "padlock_id": trip_padlock_id,
+                    "extracted_lock_id": extracted_text
+                }).fetchone()
+                
+                if not padlock_result:
+                    logger.info(f"Padlock mismatch: extracted '{extracted_text}' does not match assigned padlock for trip {trip_id}")
+                    return None, error_response(
+                        error="Failed",
+                        status_code=400,
+                        details=f"Padlock number mismatch. The scanned padlock '{extracted_text}' does not match the assigned padlock for this trip."
+                    )
+                
+            elif action == "vehicle":
+                vehicle_verify_query = text(f"""
+                    SELECT fm.vehicle_num
+                    FROM {HYPERDRIVE_SCHEMA}.trip t
+                    JOIN {HYPERDRIVE_SCHEMA}.fleet_mast fm ON t.vehicle_id = fm.fleet_id
+                    WHERE t.trip_id = :trip_id 
+                    AND (REPLACE(fm.vehicle_num, ' ', '') = :extracted_veh_num OR REPLACE(fm.vehicle_num, ' ', '') = REPLACE(:extracted_veh_num, ' ', ''))
+                """)
+                
+                veh_result = connection.execute(vehicle_verify_query, {
+                    "trip_id": trip_id,
+                    "extracted_veh_num": extracted_text
+                }).fetchone()
+                
+                if not veh_result:
+                    # Fetch expected vehicle number for better error message
+                    expected_query = text(f"""
+                        SELECT fm.vehicle_num
+                        FROM {HYPERDRIVE_SCHEMA}.trip t
+                        JOIN {HYPERDRIVE_SCHEMA}.fleet_mast fm ON t.vehicle_id = fm.fleet_id
+                        WHERE t.trip_id = :trip_id
+                    """)
+                    expected_res = connection.execute(expected_query, {"trip_id": trip_id}).fetchone()
+                    expected_num = expected_res[0] if expected_res else "Unknown"
+                    
+                    logger.info(f"Vehicle mismatch: extracted '{extracted_text}' does not match assigned vehicle '{expected_num}' for trip {trip_id}")
+                    return None, error_response(
+                        error="Failed",
+                        status_code=400,
+                        details=f"Vehicle registration mismatch. Scanned: '{extracted_text}', Expected: '{expected_num}'"
+                    )
+
+            logger.info(f"{action.capitalize()} validation successful: {extracted_text} matches trip {trip_id}")
             return extracted_text, None
 
     except Exception as exc:
@@ -245,14 +337,10 @@ def update_s3_key(event: dict, token_data=None, _is_global=False, _allowed_locat
                 connection.commit()
             
         if photo_type == 'vehicle':
-            with postgres_c.begin() as connection:
-                delete_sql = text(f"""
-                    DELETE FROM {HYPERDRIVE_SCHEMA}.trip_images WHERE 
-                    trip_id =:trip_id AND entity_type = 'vehicle'
-                """)
-                connection.execute(delete_sql, {"trip_id": trip_id})
-                connection.commit()
-
+            extracted_text, err_res = validate_padlock_image(s3_key, trip_id, action="vehicle")
+            if err_res:
+                return err_res
+            response_params["extracted_vehicle_number"] = extracted_text
 
         insert_sql = text(f"""
             INSERT INTO {HYPERDRIVE_SCHEMA}.trip_images (image, entity_type, trip_id)
