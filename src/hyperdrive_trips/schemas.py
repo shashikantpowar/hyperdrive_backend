@@ -414,7 +414,7 @@ DELETE_TRIP_IMAGE={
     },
     "photoType": {
       "type": "string",
-      "enum": ["preload", "postload", "padlock", 'proposedDistance']
+      "enum": ["preload", "postload", "padlock", 'proposedDistance', "vehicle"]
     }
   },
   "required": ["tripId", "photoType"]
