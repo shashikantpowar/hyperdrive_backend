@@ -867,6 +867,7 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
             t.route_id,
             t.rate_id,
             t.trip_status,
+            t.is_adhoc_fr,
             t.trip_start_time::varchar,
             t.trip_end_time::varchar,
             t.vehicle_id,
