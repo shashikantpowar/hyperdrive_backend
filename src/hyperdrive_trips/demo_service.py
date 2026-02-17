@@ -558,7 +558,7 @@ def handle_demo_update_s3_key(trip_id, user_id, payload):
     elif photo_type == "lockedPadlock":
         state["lockedPadlockS3DownloadUrl"] = s3_key
     elif photo_type == "vehicle":
-        state["vehicleNumberImg"] = s3_key
+        state["vehicleDownloadUrl"] = s3_key
             
     save_demo_session(trip_id, user_id, state)
     
@@ -958,8 +958,8 @@ def handle_demo_delete_trip_image(trip_id, user_id, payload):
                 stop["lockedPadlockS3DownloadUrl"] = None
                 stop["lockOpen"] = False
     elif photo_type == "vehicle":
-        s3_path = state.get("vehicleNumberImg")
-        state["vehicleNumberImg"] = None
+        s3_path = state.get("vehicleDownloadUrl")
+        state["vehicleDownloadUrl"] = None
 
     if not s3_path:
         return error_response(
