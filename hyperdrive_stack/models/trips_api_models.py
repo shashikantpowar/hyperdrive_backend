@@ -220,7 +220,9 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
                 "tripId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
                 "sdkResponse": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
                 "status": apigw.JsonSchema(type=apigw.JsonSchemaType.BOOLEAN),
-                "batteryPercentage": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER)
+                "batteryPercentage": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER),
+                "lat": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "lng": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING)
             }
         )
     )
