@@ -264,15 +264,7 @@ class PadlockProcess():
         if not trip:
             raise Exception("Trip does not exist.")
         if not trip.is_active:
-            raise Exception("Trip is inactive; cannot open padlock now.")            
-        if not trip.get("padlock_id"):
-            raise Exception("No padlock assigned to the following trip")
-
-        assigned = self._get_padlock_assigned_trip(trip.get("padlock_id"))
-        if not assigned:
-            raise Exception("Padlock is not assigned to any active trip.")
-        if assigned.trip_id != trip_id:
-            raise Exception(f"Padlock is attached to another trip: {assigned.get('trip_reference')}")                
+            raise Exception("Trip is inactive.")            
         
         # if not status:
         #     raise Exception(f"No devices found nearby")        
@@ -294,9 +286,22 @@ class PadlockProcess():
 
         else:
             source = 'sdk' if status else 'manual'
+            if not trip.get("padlock_id"):
+                raise Exception("No padlock assigned to the following trip")
+
+            assigned = self._get_padlock_assigned_trip(trip.get("padlock_id"))
+            if not assigned:
+                raise Exception("Padlock is not assigned to any active trip.")
+            if assigned.trip_id != trip_id:
+                raise Exception(f"Padlock is attached to another trip: {assigned.get('trip_reference')}")                
         
         if trip.get("trip_status").lower() == "breakdown":
-            padlock_id = trip.get("padlock_id")
+            if not limited_locations:
+                padlock_id = None
+                pl_open = False
+            else:
+                padlock_id = trip.get("padlock_id")
+                pl_open = True
 
             update_existing_q = text(f"""
                 UPDATE {HYPERDRIVE_SCHEMA}.trip 
@@ -322,13 +327,13 @@ class PadlockProcess():
             update_new_trip_q = text(f"""
                 UPDATE {HYPERDRIVE_SCHEMA}.trip_track 
                 SET loc_arr_act = timezone('Asia/Kolkata', NOW()),
-                pl_open = TRUE,
+                pl_open = :plOpen,
                 updated_by = :u, updated_at = timezone('Asia/Kolkata', NOW())            
                 WHERE trip_id = :t AND loc_type = 'breakdown'
             """)
             # self.session.execute(update_new_trip_q,{"t": trip_id,"u": str(self.user_id)})
             if row and row.get("trip_id"):
-                self.session.execute(update_new_trip_q,{"t": row["trip_id"],"u": str(self.user_id)})            
+                self.session.execute(update_new_trip_q,{"t": row["trip_id"],"u": str(self.user_id), "plOpen": pl_open})            
 
             self.session.commit()
 
