@@ -406,7 +406,7 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
 
         base_sql = text(f"""
             SELECT
-                cm.vendor_id,
+                COALESCE(cm.vendor_id, s1.supplier) as vendor_id,
                 COALESCE(s.sup_name, s1.sup_name) AS vendor_name,
                 cm.contract_id,
                 cm.contract_details,
@@ -881,12 +881,13 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
             t.route_id,
             t.rate_id,
             t.trip_status,
-            to_char(t.trip_start_time, 'YYYY-MM-DD HH24:MI:SS') as trip_start_time,
-            to_char(t.trip_end_time, 'YYYY-MM-DD HH24:MI:SS') as trip_end_time,
+            t.is_adhoc_fr,
+            t.trip_start_time::varchar,
+            t.trip_end_time::varchar,
             t.vehicle_id,
             t.driver_ph_no,
             t.manual_rev_km,
-            supp.supplier as vendor_id,
+            COALESCE(supp.supplier, s1.supplier) as vendor_id,
             COALESCE(supp.sup_name, s1.sup_name) AS vendor_name,
             cm.contract_id as contract_id,
             cm.contract_name as contract_name,
@@ -936,7 +937,11 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
             dl.loc_name AS sink_loc_name,
             dl.latitude AS sink_lat,
             dl.longitude AS sink_long,
-            tt_in.pl_open as sink_lock_open,
+            -- tt_in.pl_open as sink_lock_open,
+            CASE WHEN t.padlock_id is null and tt_in.loc_arr_act is not null THEN TRUE 
+            WHEN t.padlock_id is not null and tt_in.pl_open is FALSE THEN FALSE
+            WHEN t.padlock_id is not null and tt_in.pl_open is TRUE THEN TRUE
+            END AS sink_lock_open,
             tt_in.track_id as sink_track_id,
             t.actual_km,
             t.actual_cost,
@@ -1083,7 +1088,7 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
             ) AS documents
         FROM
             {HYPERDRIVE_SCHEMA}.trip t
-        LEFT JOIN (select trip_id , pl_open, track_id from {HYPERDRIVE_SCHEMA}.trip_track tt 
+        LEFT JOIN (select trip_id , pl_open, track_id, loc_arr_act from {HYPERDRIVE_SCHEMA}.trip_track tt 
                     where tt.trip_id = :trip_id and tt.loc_type = 'sink') 
                 tt_in on t.trip_id = tt_in.trip_id
         LEFT JOIN
