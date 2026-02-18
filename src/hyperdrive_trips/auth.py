@@ -168,9 +168,9 @@ def is_user_authorized_for_trip(connection, trip_id: int, allowed_locations: lis
     auth_sql = text(f"""
         SELECT 1
         FROM {HYPERDRIVE_SCHEMA}.trip t
-        JOIN {HYPERDRIVE_SCHEMA}.store_sequence_mast ssm ON t.route_id = ssm.route_id
+        JOIN {HYPERDRIVE_SCHEMA}.trip_track tt ON t.trip_id = tt.trip_id
         WHERE t.trip_id = :trip_id
-        AND ssm.loc = ANY(:allowed_locations)
+        AND tt.loc = ANY(:allowed_locations)
         LIMIT 1
     """)
 
