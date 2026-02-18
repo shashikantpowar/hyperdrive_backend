@@ -48,6 +48,8 @@ def validate_padlock_image(s3_key, trip_id, action="padlock"):
 
         if action == "padlock":
             prompt = "Extract the large, bold number printed directly on the center of the black padlock face. Return ONLY the number. Ignore the numbers on the white sticker at the bottom. If you cannot find the number return 'not found'"
+            # prompt = "Extract the large, bold, numeric identifier printed on the black padlock face. It is critical to capture ALL digits from left to right, including those on the extreme edges. Return ONLY the full number. Ignore any numbers on the white QR/barcode sticker. If you cannot find the number return 'not found'"
+
         elif action == "vehicle":
             prompt = """You are an OCR system specialized in Indian vehicle registration plates.
                         Indian vehicle registration format:
