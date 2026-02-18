@@ -883,7 +883,7 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
             t.trip_status,
             t.is_adhoc_fr,
             to_char(t.trip_start_time, 'YYYY-MM-DD HH24:MI:SS') as trip_start_time,
-            to_char(t.trip_end_time, 'YYYY-MM-DD HH24:MI:SS') as trip_start_time,
+            to_char(t.trip_end_time, 'YYYY-MM-DD HH24:MI:SS') as trip_end_time,
             t.vehicle_id,
             t.driver_ph_no,
             t.manual_rev_km,
