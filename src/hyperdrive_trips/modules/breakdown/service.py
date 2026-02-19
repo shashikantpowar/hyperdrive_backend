@@ -400,7 +400,7 @@ class BreakdownProcess():
         tracks = self._get_all_trip_track(trip_id)
         if not tracks:
             raise Exception("Trip tracks not found")
-
+        veh_reached_store = False
         last_completed_row = None
         source_row = None
         for r in tracks:
@@ -408,7 +408,10 @@ class BreakdownProcess():
                 source_row = r
             if r["is_active"] and r["status"].lower() == "completed":
                 last_completed_row = r
-
+            if r["is_active"] and r["loc_arr_act"] is not None and r["loc_dep_act"] is None:
+                veh_reached_store = True
+        if veh_reached_store:
+            raise Exception("Complete the vehicle dispatch to create a breakdown trip")            
         # Reference point for the breakdown: prefer last completed, fallback to source
         reference_row = last_completed_row or source_row
         if not reference_row:
