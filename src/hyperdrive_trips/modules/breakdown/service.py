@@ -393,8 +393,9 @@ class BreakdownProcess():
                     raise Exception("Vendor ID not found in contract.")
             else:
                 fleet = self._get_fleet(trip.get("vehicle_id"))  
+                vendor_id = fleet.vendor_id
 
-            vehicle_id = self._get_or_create_fleet(new_vehicle_number, fleet.vendor_id)
+            vehicle_id = self._get_or_create_fleet(new_vehicle_number, vendor_id)
 
         tracks = self._get_all_trip_track(trip_id)
         if not tracks:
