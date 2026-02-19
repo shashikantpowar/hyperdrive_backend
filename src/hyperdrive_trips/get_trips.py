@@ -957,6 +957,7 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
             t.trip_brkdwn_id,
             brk.breakdown_child_trip_ids,
             (brk.breakdown_child_trip_ids IS NOT NULL) AS has_breakdown_child_trip,
+            CASE WHEN brk_loc.loc_arr_act is null THEN TRUE else FALSE end as display_padlock,            
             COALESCE((tp.completed_stops::NUMERIC / NULLIF(tp.total_planned_stops+1, 0)::NUMERIC * 100)::INT, 0) AS progress_percentage,
             (
                 SELECT json_agg(jsonb_build_object(
@@ -1110,7 +1111,10 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
             SELECT array_agg(t2.trip_id ORDER BY t2.trip_id) AS breakdown_child_trip_ids
             FROM {HYPERDRIVE_SCHEMA}.trip t2
             WHERE t2.trip_brkdwn_id = t.trip_id
-        ) brk ON TRUE            
+        ) brk ON TRUE      
+        LEFT JOIN LATERAL (
+        	Select loc_arr_act from {HYPERDRIVE_SCHEMA}.trip_track t3 where t3.trip_id  = ANY(brk.breakdown_child_trip_ids) and lower(loc_type) = 'breakdown'
+        )  brk_loc on true                    
         WHERE
             t.trip_id = :trip_id
         OR  t.driver_ph_no = :driver_ph_no
