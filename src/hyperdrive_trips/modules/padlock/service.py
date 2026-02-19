@@ -296,7 +296,7 @@ class PadlockProcess():
                 raise Exception(f"Padlock is attached to another trip: {assigned.get('trip_reference')}")                
         
         if trip.get("trip_status").lower() == "breakdown":
-            if not limited_locations:
+            if not is_limited_loc:
                 padlock_id = None
                 pl_open = False
             else:
