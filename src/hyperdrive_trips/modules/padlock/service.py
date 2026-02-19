@@ -378,7 +378,7 @@ class PadlockProcess():
             update_q = text(f"""
                 UPDATE {HYPERDRIVE_SCHEMA}.trip_track
                 SET loc_arr_act = timezone('Asia/Kolkata', NOW()),
-                    {f"pl_open = {status}," if is_limited_loc else "pl_open = FALSE,"}
+                    {f"pl_open = TRUE," if is_limited_loc else "pl_open = FALSE,"}
                     source = :src,
                     updated_by = :u,
                     updated_at = timezone('Asia/Kolkata', NOW())
