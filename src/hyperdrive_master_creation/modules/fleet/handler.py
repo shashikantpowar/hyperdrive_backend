@@ -4,9 +4,11 @@ import traceback
 from app_config.secrets import secrets
 import boto3
 from utils.http_response import success_response, error_response
-from utils.openAI import extract_rc_id_from_gemini
+from utils.openAI import extract_rc_id_from_gemini, extract_vehicle_details_from_gemini
 import requests
 import base64
+import time
+import os
 from sqlalchemy import text
 import json
 from datetime import datetime, timedelta, timezone
@@ -629,18 +631,44 @@ def verify_vehicle_details(**kwargs):
             print("⚪ No cached data found — calling Surepass API.")
 
         if refresh:
-            # surepass_verification(rc_number=rc_id_number)
+            vehicle_data = None
+            
+            # 1. Surepass Verification
             try:
+                print(f"🚀 Attempting Surepass verification for {rc_id_number}...")
                 vehicle_data = surepass_verification(rc_id_number, user_id=user_id)
             except Exception as e:
-                print(f"⚠️ Surepass → IDfy fallback: {e}")
-            try:
-                request_id = idfy_submit_rc_task(rc_id_number, user_id=user_id)
-                idfy_task = idfy_poll_rc_result(request_id, user_id=user_id)
-                vehicle_data = normalize_idfy_to_surepass(idfy_task)
-                upsert_vehicle_details(rc_id_number, vehicle_data)
-            except Exception as e:
-                print(f"⚠️ Idify → {e}")
+                print(f"⚠️ Surepass verification failed: {e}")
+
+            # 2. IDfy Verification (Fallback)
+            if not vehicle_data:
+                try:
+                    print(f"🔄 Falling back to IDfy verification for {rc_id_number}...")
+                    request_id = idfy_submit_rc_task(rc_id_number, user_id=user_id)
+                    idfy_task = idfy_poll_rc_result(request_id, user_id=user_id)
+                    vehicle_data = normalize_idfy_to_surepass(idfy_task)
+                    if vehicle_data:
+                        upsert_vehicle_details(rc_id_number, vehicle_data)
+                except Exception as e:
+                    print(f"⚠️ IDfy verification failed: {e}")
+
+            # 3. Gemini Extraction (Final Fallback)
+            if not vehicle_data:
+                try:
+                    print(f"🧠 Falling back to Gemini AI extraction for {rc_id_number}...")
+                    vehicle_data = extract_vehicle_details_from_gemini(image_b64, gemini_api_key, user_id=user_id)
+                    if vehicle_data:
+                        # extracted_rc = vehicle_data.get("data", {}).get("rc_number")
+                        # if extracted_rc and extracted_rc != rc_id_number:
+                        #     print(f"⚠️ Warning: Extracted RC '{extracted_rc}' differs from ID-check '{rc_id_number}'. Using '{rc_id_number}'.")
+                        #     vehicle_data["data"]["rc_number"] = rc_id_number
+                        
+                        upsert_vehicle_details(rc_id_number, vehicle_data)
+                except Exception as e:
+                    print(f"⚠️ Gemini extraction failed: {e}")
+
+            if not vehicle_data:
+                return error_response(status_code=500, error="Failed to verify vehicle details from Surepass, IDfy, and Gemini.")
 
         result = {
             "rcIdNumber": rc_id_number,

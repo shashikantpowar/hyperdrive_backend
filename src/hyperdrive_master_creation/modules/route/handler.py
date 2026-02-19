@@ -46,10 +46,9 @@ def create_route(**kwargs):
             
         if allowed is not None:
              allowed_set = set(map(str, allowed))
-             
-             stops_str = set(map(str, stops))
-             if not (stops_str & allowed_set):
-                  return error_response(status_code=403, error="Forbidden: You do not have permission to create routes for these locations.")
+             source_stop = str(stops[0]["loc"]) if isinstance(stops[0], dict) else str(stops[0])
+             if source_stop not in allowed_set:
+                  return error_response(status_code=403, error="Forbidden: You do not have permission to create routes from this source location.")
 
         start_date = datetime.strptime(payload.get("effective_from"), "%Y-%m-%d").date()
         end_date = datetime.strptime(payload.get("effective_to"), "%Y-%m-%d").date()
@@ -160,22 +159,25 @@ def update_route(**kwargs):
         with session_scope() as s:
             
             if allowed is not None:
-                 route_stops_q = text(f"""
+                 # Get the current source stop of the route
+                 route_source_q = text(f"""
                       SELECT loc 
                       FROM {secrets.SCHEMA}.store_sequence_mast 
-                      WHERE route_id = :rid
+                      WHERE route_id = :rid AND sequence_order = 1
                  """)
-                 current_stops = set(str(row["loc"]) for row in s.execute(route_stops_q, {"rid": payload["route_id"]}).mappings().all())
+                 source_row = s.execute(route_source_q, {"rid": payload["route_id"]}).mappings().first()
+                 current_source = str(source_row["loc"]) if source_row else None
                  
                  allowed_set = set(map(str, allowed))
-                 if not (current_stops & allowed_set):
+                 if current_source and current_source not in allowed_set:
                       return error_response(status_code=403, error="Forbidden: You do not have permission to update this route.")
             
             if "stops" in payload and allowed is not None:
-                 new_stops = set(map(str, payload["stops"]))
-                 allowed_set = set(map(str, allowed))
-                 if not (new_stops & allowed_set):
-                       return error_response(status_code=403, error="Forbidden: You do not have permission for the new stops.")
+                 stops = payload["stops"]
+                 if stops:
+                     new_source_stop = str(stops[0]["loc"]) if isinstance(stops[0], dict) else str(stops[0])
+                     if str(new_source_stop) not in set(map(str, allowed)):
+                           return error_response(status_code=403, error="Forbidden: You do not have permission for the new source stop.")
 
 
             if "route_name" in payload and payload.get("route_name").strip():

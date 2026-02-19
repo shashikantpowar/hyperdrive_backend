@@ -54,7 +54,7 @@ class BreakdownProcess():
 
     def _get_fleet(self, fleet_id):
         q = text(f"""
-            SELECT fleet_id, vehicle_num, is_active, gps_provider
+            SELECT fleet_id, vehicle_num, is_active, gps_provider, vendor_id
             FROM {HYPERDRIVE_SCHEMA}.fleet_mast
             WHERE fleet_id = :f
         """)
@@ -380,23 +380,27 @@ class BreakdownProcess():
 
         if not vehicle_id and new_vehicle_number:
             contract_id = trip.get("contract_id")
-            if not contract_id:
-                raise Exception("Original trip has no contract_id, cannot determine vendor for new vehicle.")
-            
-            contract = self._get_contract(contract_id)
-            if not contract:
-                raise Exception("Contract not found for the trip.")
+            if not trip.get("is_adhoc_fr"):
+                if not contract_id:
+                    raise Exception("Original trip has no contract_id, cannot determine vendor for new vehicle.")
                 
-            vendor_id = contract.get("vendor_id")
-            if not vendor_id:
-                raise Exception("Vendor ID not found in contract.")
-                
+                contract = self._get_contract(contract_id)
+                if not contract:
+                    raise Exception("Contract not found for the trip.")
+                    
+                vendor_id = contract.get("vendor_id")
+                if not vendor_id:
+                    raise Exception("Vendor ID not found in contract.")
+            else:
+                fleet = self._get_fleet(trip.get("vehicle_id"))  
+                vendor_id = fleet.vendor_id
+
             vehicle_id = self._get_or_create_fleet(new_vehicle_number, vendor_id)
 
         tracks = self._get_all_trip_track(trip_id)
         if not tracks:
             raise Exception("Trip tracks not found")
-
+        veh_reached_store = False
         last_completed_row = None
         source_row = None
         for r in tracks:
@@ -404,7 +408,10 @@ class BreakdownProcess():
                 source_row = r
             if r["is_active"] and r["status"].lower() == "completed":
                 last_completed_row = r
-
+            if r["is_active"] and r["loc_arr_act"] is not None and r["loc_dep_act"] is None:
+                veh_reached_store = True
+        if veh_reached_store:
+            raise Exception("Complete the vehicle dispatch to create a breakdown trip")            
         # Reference point for the breakdown: prefer last completed, fallback to source
         reference_row = last_completed_row or source_row
         if not reference_row:

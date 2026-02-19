@@ -129,6 +129,7 @@ class TripService:
             raise ValueError("At least two stops are required.")
 
         norm: List[Dict[str, Any]] = []
+        last_loc = None
         for idx, s in enumerate(raw_stops, start=1):
             if isinstance(s, dict):
                 try:
@@ -144,6 +145,11 @@ class TripService:
                     raise ValueError(f"Invalid stop value at index {idx}.")
                 distance_prev = 0.0
                 time_prev = 0
+
+            if last_loc is not None and loc == last_loc:
+                raise ValueError(f"Consecutive stops cannot be the same (Stop {loc}).")
+            
+            last_loc = loc
 
             norm.append({
                 "loc": loc,

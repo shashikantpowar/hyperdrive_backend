@@ -421,6 +421,7 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
                 postload.image AS postload_s3_file_path,
                 padlock.image AS padlock_veh_img,
                 proposed_distance.image as proposed_distance_img,
+                vehicle.image as vehicle_img,
                 coalesce(cm.freight_method, CASE WHEN t.is_adhoc_fr IS TRUE THEN 'FR' ELSE NULL END) as freight_method,
                 rm.route_id,
                 rm.route_name,
@@ -488,8 +489,8 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
                         'status', tt.status,
                         'isActive', tt.is_active,
                         'nonOpsReason', tt.nonops_reason,
-                        'arrivalActual', tt.loc_arr_act,
-                        'departureActual', tt.loc_dep_act
+                        'arrivalActual', to_char(tt.loc_arr_act, 'YYYY-MM-DD HH24:MI:SS'),
+                        'departureActual', to_char(tt.loc_dep_act, 'YYYY-MM-DD HH24:MI:SS')
                     ) ORDER BY tt.sequence_order),'[]'::json)::text
                     FROM {HYPERDRIVE_SCHEMA}.trip_track tt
                     LEFT JOIN master.loc ssml ON tt.loc = ssml.loc
@@ -578,6 +579,7 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
             LEFT JOIN {HYPERDRIVE_SCHEMA}.trip_images postload ON postload.trip_id = t.trip_id AND postload.entity_type = 'postload'
             LEFT JOIN {HYPERDRIVE_SCHEMA}.trip_images padlock ON padlock.trip_id = t.trip_id AND padlock.entity_type = 'padlock'
             LEFT JOIN {HYPERDRIVE_SCHEMA}.trip_images proposed_distance ON proposed_distance.trip_id = t.trip_id AND proposed_distance.entity_type = 'proposed_distance'
+            LEFT JOIN {HYPERDRIVE_SCHEMA}.trip_images vehicle ON vehicle.trip_id = t.trip_id AND vehicle.entity_type = 'vehicle'
             LEFT JOIN {HYPERDRIVE_SCHEMA}.route_mast rm ON rm.route_id = t.route_id
             LEFT JOIN {HYPERDRIVE_SCHEMA}.contract_mast cm ON cm.contract_id = t.contract_id
             LEFT JOIN master.loc sloc ON sloc.loc = rm.source_loc 
@@ -601,6 +603,7 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
         # print("🐍 File: hyperdrive_trips/get_trips.py | Line: 507 | get_trip_route ~ route_df",route_df)
         postload_key = route_df['postload_s3_file_path'].iloc[0]
         padlock_key = route_df['padlock_veh_img'].iloc[0]
+        vehicle_key = route_df['vehicle_img'].iloc[0]
         proposed_distance_key = route_df['proposed_distance_img'].iloc[0]
         stops =  route_df["stops"].apply(lambda x: json.loads(x) if isinstance(x, str) else x).iloc[0]
         # stops.insert(0,route_df["source_loc_code"])
@@ -663,13 +666,24 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
                 )
             except botocore.exceptions.ClientError as e:
                 logger.error(f"Error generating URL for postload photo: {e}")
-
+        
+        vehicle_url = ""
+        if vehicle_key:
+            try:
+                vehicle_url = s3_client.generate_presigned_url(
+                    'get_object',
+                    Params={'Bucket': S3_BUCKET, 'Key': vehicle_key},
+                    ExpiresIn=3600
+                )
+            except botocore.exceptions.ClientError as e:
+                logger.error(f"Error generating URL for postload photo: {e}")
 
         # Add the URLs to the DataFrame
         route_df['preload_s3_download_url'] = preload_url
         route_df['postload_s3_download_url'] = postload_url
         route_df['padlock_download_url'] = padlock_url
         route_df['proposed_distance_url'] = proposed_distance_url
+        route_df['vehicle_download_url'] = vehicle_url
         route_df['frequency'] = route_df['frequency']
         
         route_df['effective_from'] = route_df['effective_from'].astype(str)
@@ -868,8 +882,8 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
             t.rate_id,
             t.trip_status,
             t.is_adhoc_fr,
-            t.trip_start_time::varchar,
-            t.trip_end_time::varchar,
+            to_char(t.trip_start_time, 'YYYY-MM-DD HH24:MI:SS') as trip_start_time,
+            to_char(t.trip_end_time, 'YYYY-MM-DD HH24:MI:SS') as trip_end_time,
             t.vehicle_id,
             t.driver_ph_no,
             t.manual_rev_km,
@@ -923,7 +937,11 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
             dl.loc_name AS sink_loc_name,
             dl.latitude AS sink_lat,
             dl.longitude AS sink_long,
-            tt_in.pl_open as sink_lock_open,
+            -- tt_in.pl_open as sink_lock_open,
+            CASE WHEN t.padlock_id is null and tt_in.loc_arr_act is not null THEN TRUE 
+            WHEN t.padlock_id is not null and tt_in.pl_open is FALSE THEN FALSE
+            WHEN t.padlock_id is not null and tt_in.pl_open is TRUE THEN TRUE
+            END AS sink_lock_open,
             tt_in.track_id as sink_track_id,
             t.actual_km,
             t.actual_cost,
@@ -939,6 +957,7 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
             t.trip_brkdwn_id,
             brk.breakdown_child_trip_ids,
             (brk.breakdown_child_trip_ids IS NOT NULL) AS has_breakdown_child_trip,
+            CASE WHEN brk_loc.loc_arr_act is null THEN TRUE else FALSE end as display_padlock,            
             COALESCE((tp.completed_stops::NUMERIC / NULLIF(tp.total_planned_stops+1, 0)::NUMERIC * 100)::INT, 0) AS progress_percentage,
             (
                 SELECT json_agg(jsonb_build_object(
@@ -946,9 +965,9 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
                     'stopName', loc_detail.loc_name,
                     'sequenceOrder', tt_sub.sequence_order,
                     'isCompleted', (tt_sub.loc_dep_act IS NOT NULL),
-                    'eta', tt_sub.loc_eta,
-                    'actualArrivalTime', (tt_sub.loc_arr_act AT TIME ZONE 'Asia/Kolkata')::varchar,
-                    'actualDepartureTime', (tt_sub.loc_dep_act AT TIME ZONE 'Asia/Kolkata')::varchar,
+                    'eta', to_char(tt_sub.loc_eta, 'YYYY-MM-DD HH24:MI:SS'),
+                    'actualArrivalTime', to_char(tt_sub.loc_arr_act, 'YYYY-MM-DD HH24:MI:SS'),
+                    'actualDepartureTime', to_char(tt_sub.loc_dep_act, 'YYYY-MM-DD HH24:MI:SS'),
                     'status', tt_sub.status,
                     'nonOpsReason', tt_sub.nonops_reason,
                     'isActive', tt_sub.is_active,
@@ -1070,7 +1089,7 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
             ) AS documents
         FROM
             {HYPERDRIVE_SCHEMA}.trip t
-        LEFT JOIN (select trip_id , pl_open, track_id from {HYPERDRIVE_SCHEMA}.trip_track tt 
+        LEFT JOIN (select trip_id , pl_open, track_id, loc_arr_act from {HYPERDRIVE_SCHEMA}.trip_track tt 
                     where tt.trip_id = :trip_id and tt.loc_type = 'sink') 
                 tt_in on t.trip_id = tt_in.trip_id
         LEFT JOIN
@@ -1092,7 +1111,10 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
             SELECT array_agg(t2.trip_id ORDER BY t2.trip_id) AS breakdown_child_trip_ids
             FROM {HYPERDRIVE_SCHEMA}.trip t2
             WHERE t2.trip_brkdwn_id = t.trip_id
-        ) brk ON TRUE            
+        ) brk ON TRUE      
+        LEFT JOIN LATERAL (
+        	Select loc_arr_act from {HYPERDRIVE_SCHEMA}.trip_track t3 where t3.trip_id  = ANY(brk.breakdown_child_trip_ids) and lower(loc_type) = 'breakdown'
+        )  brk_loc on true                    
         WHERE
             t.trip_id = :trip_id
         OR  t.driver_ph_no = :driver_ph_no
@@ -1116,7 +1138,7 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
         logger.info(f"Successfully retrieved details for trip_id: {trip_id}")
 
         trip_stops_sql = text(f"""
-            SELECT loc, loc_dep_act::varchar
+            SELECT loc, to_char(loc_dep_act, 'YYYY-MM-DD HH24:MI:SS') as loc_dep_act
             FROM {HYPERDRIVE_SCHEMA}.trip_track t
             where trip_id = :trip_id and is_active = True and loc is not null order by sequence_order;
         """)
@@ -1135,7 +1157,8 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
 
             initial_departure_time = trip_stops.loc[0, "loc_dep_act"]
             if initial_departure_time not in ("None", "", None):
-                departure_dt = datetime.fromisoformat(initial_departure_time)
+                IST = timezone(timedelta(hours=5, minutes=30))
+                departure_dt = datetime.fromisoformat(initial_departure_time).replace(tzinfo=IST)
 
                 for i in range(len(trip_stops)):
                     if i == 0:
@@ -1149,7 +1172,7 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
                             distance_km, duration_min = _get_or_fetch_distance(session, from_loc, to_loc)
                         total_km  += distance_km
                         total_min += duration_min + 30 
-                IST = timezone(timedelta(hours=5, minutes=30))
+                
                 now = datetime.now(IST)
                 minutes_since_departure = (now - departure_dt).total_seconds() / 60.0
                 behind_schedule = minutes_since_departure > total_min

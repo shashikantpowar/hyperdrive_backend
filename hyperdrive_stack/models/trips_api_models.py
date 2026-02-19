@@ -17,7 +17,7 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
             required=["trip_id", "photo_type", "content_type"],
             properties={
                 "trip_id": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
-                "photo_type": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, enum=["preload", "postload", "padlock", "proposedDistance", "lockedPadlock"]),
+                "photo_type": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, enum=["preload", "postload", "padlock", "proposedDistance", "lockedPadlock", "vehicle"]),
                 "content_type": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING)
             }
         )
@@ -213,14 +213,16 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
         content_type="application/json",
         schema=apigw.JsonSchema(
             type=apigw.JsonSchemaType.OBJECT,
-            required=["tripId", "sdkResponse", "status"],
+            required=["tripId"],
             properties={
                 "loc": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
                 "trackId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
                 "tripId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
                 "sdkResponse": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
                 "status": apigw.JsonSchema(type=apigw.JsonSchemaType.BOOLEAN),
-                "batteryPercentage": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER)
+                "batteryPercentage": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER),
+                "lat": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "lng": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING)
             }
         )
     )

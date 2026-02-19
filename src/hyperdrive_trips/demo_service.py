@@ -33,16 +33,16 @@ def get_initial_demo_state(trip_id, user_id):
         "freightMethod": None,
         "routeId": 43323,
         "routeName": "Hyderabad Local Delivery",
-        "sourceLocCode": 501,
-        "sourceLocName": "Hyderabad DC",
+        "sourceLocCode": 342,
+        "sourceLocName": "Hyderabad Dry DC",
         "sourceLocLatitude": "17.3850",
         "sourceLocLongitude": "78.4867",
         "dcCity": "Hyderabad",
         "isCoLoc": False,
         "colocs": [],
         "dcName": None,
-        "sinkLocCode": 504,
-        "sinkLocName": "Uppal Store",
+        "sinkLocCode": 342,
+        "sinkLocName": "Hyderabad Dry DC",
         "sinkLocLatitude": "17.3911",
         "sinkLocLongitude": "78.5534",
         "estKm": 153.98,
@@ -57,8 +57,8 @@ def get_initial_demo_state(trip_id, user_id):
                 "trackId": 1,
                 "isActive": True,
                 "latitude": "17.4399",
-                "stopCode": 502,
-                "stopName": "Begumpet Store",
+                "stopCode": 3230,
+                "stopName": "Kaman Circle Karim Nagar",
                 "longitude": "78.4983",
                 "nonOpsReason": None,
                 "arrivalActual": None,
@@ -70,8 +70,8 @@ def get_initial_demo_state(trip_id, user_id):
                 "trackId": 2,
                 "isActive": True,
                 "latitude": "17.4126",
-                "stopCode": 503,
-                "stopName": "Kukatpally Store",
+                "stopCode": 1964,
+                "stopName": "SM Hyderabad Jyotinagar",
                 "longitude": "78.4358",
                 "nonOpsReason": None,
                 "arrivalActual": None,
@@ -557,6 +557,8 @@ def handle_demo_update_s3_key(trip_id, user_id, payload):
         state["proposedDistanceImg"] = s3_key
     elif photo_type == "lockedPadlock":
         state["lockedPadlockS3DownloadUrl"] = s3_key
+    elif photo_type == "vehicle":
+        state["vehicleDownloadUrl"] = s3_key
             
     save_demo_session(trip_id, user_id, state)
     
@@ -832,6 +834,18 @@ def handle_demo_add_stops(trip_id, user_id, payload):
     if len(raw_stops) < 2:
         return to_proxy_response({"statusCode": 400, "msg": "At least two stops are required"})
 
+    last_val = None
+    for s in raw_stops:
+        current_val = int(s.get("loc") or s.get("stopCode")) if isinstance(s, dict) else int(s)
+        if last_val is not None and current_val == last_val:
+            return error_response(
+                error=f"Consecutive stops cannot be the same (Stop {current_val}).",
+                status_code=400,
+                details=f"Consecutive stops cannot be the same (Stop {current_val})."
+            )
+
+        last_val = current_val
+
     if estimated_km is not None:
         state["estKm"] = float(estimated_km)
         fr_method = state.get("freightMethod", "FR")
@@ -854,21 +868,44 @@ def handle_demo_add_stops(trip_id, user_id, payload):
         if isinstance(s, dict): return int(s.get("loc") or s.get("stopCode"))
         return int(s)
 
-    state["sourceLocCode"] = get_sc(source_loc)
-    state["sinkLocCode"] = get_sc(sink_loc)
+    all_stop_codes = list(set([get_sc(s) for s in raw_stops]))
+    loc_meta = {}
+    with postgres_c.begin() as conn:
+        q = text("SELECT loc, loc_name, latitude, longitude FROM master.loc WHERE loc = ANY(:locs)")
+        rows = conn.execute(q, {"locs": all_stop_codes}).mappings().fetchall()
+        for r in rows:
+            loc_meta[int(r["loc"])] = r
+
+    src_sc = get_sc(source_loc)
+    snk_sc = get_sc(sink_loc)
+    state["sourceLocCode"] = src_sc
+    state["sinkLocCode"] = snk_sc
+    
+    if src_sc in loc_meta:
+        m = loc_meta[src_sc]
+        state["sourceLocName"] = m["loc_name"]
+        state["sourceLocLatitude"] = str(m["latitude"])
+        state["sourceLocLongitude"] = str(m["longitude"])
+        
+    if snk_sc in loc_meta:
+        m = loc_meta[snk_sc]
+        state["sinkLocName"] = m["loc_name"]
+        state["sinkLocLatitude"] = str(m["latitude"])
+        state["sinkLocLongitude"] = str(m["longitude"])
     
     new_stops = []
     for i, s in enumerate(intermediate_stops):
         sc = get_sc(s)
         sequence = i + 1
+        m = loc_meta.get(sc, {})
         new_stops.append({
             "status": "Pending",
             "trackId": sequence,
             "isActive": True,
-            "latitude": "17.4" + str(random.randint(10, 99)),
-            "longitude": "78.4" + str(random.randint(10, 99)),
+            "latitude": str(m.get("latitude", "17.4")),
+            "longitude": str(m.get("longitude", "78.4")),
             "stopCode": sc,
-            "stopName": f"Store {sc}",
+            "stopName": m.get("loc_name", f"{sc}"),
             "nonOpsReason": None,
             "arrivalActual": None,
             "sequenceOrder": sequence,
@@ -883,4 +920,63 @@ def handle_demo_add_stops(trip_id, user_id, payload):
         "statusCode": 200,
         "msg": "Trip stops updated successfully.",
         "result": {"tripId": int(trip_id), "status": "updated"}
+    })
+
+def handle_demo_delete_trip_image(trip_id, user_id, payload):
+    """Mocks the /v1/trips/deleteTripImage response."""
+    state = get_or_create_demo_session(trip_id, user_id)
+    photo_type = payload.get("photoType")
+    
+    if not photo_type:
+        return error_response(
+            error="Failed",
+            status_code=400,
+            details="Missing required parameter: photoType"
+        )
+        
+    s3_path = None
+    
+    if photo_type == "preload":
+        s3_path = state.get("preloadS3FilePath")
+        state["preloadS3FilePath"] = None
+    elif photo_type == "postload":
+        s3_path = state.get("postloadS3FilePath")
+        state["postloadS3FilePath"] = None
+    elif photo_type == "padlock":
+        s3_path = state.get("padlockVehImg")
+        state["padlockVehImg"] = None
+    elif photo_type == "proposedDistance":
+        s3_path = state.get("proposedDistanceImg")
+        state["proposedDistanceImg"] = None
+    elif photo_type == "lockedPadlock":
+        s3_path = state.get("lockedPadlockS3DownloadUrl")
+        state["lockedPadlockS3DownloadUrl"] = None
+        # Also check in stops
+        for stop in state.get("stops", []):
+            if stop.get("lockedPadlockS3DownloadUrl"):
+                s3_path = stop["lockedPadlockS3DownloadUrl"]
+                stop["lockedPadlockS3DownloadUrl"] = None
+                stop["lockOpen"] = False
+    elif photo_type == "vehicle":
+        s3_path = state.get("vehicleDownloadUrl")
+        state["vehicleDownloadUrl"] = None
+
+    if not s3_path:
+        return error_response(
+            error="Failed",
+            status_code=404,
+            details=f"No {photo_type} image found for trip {trip_id} (Demo Mode)."
+        )
+
+    save_demo_session(trip_id, user_id, state)
+    
+    return to_proxy_response({
+        "statusCode": 200,
+        "msg": "Success (Demo Mode)",
+        "result": {
+            "tripId": int(trip_id),
+            "photoType": photo_type,
+            "deletedS3Path": s3_path,
+            "message": f"{photo_type} image successfully deleted"
+        }
     })

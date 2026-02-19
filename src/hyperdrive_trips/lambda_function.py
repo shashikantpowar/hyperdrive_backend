@@ -171,6 +171,8 @@ def main(event, context=None):
             return demo_service.handle_demo_mark_non_ops(trip_id, user_id, body)
         if raw_path == '/v1/trips/addStops':
             return demo_service.handle_demo_add_stops(trip_id, user_id, body)
+        if raw_path == '/v1/trips/deleteTripImage':
+            return demo_service.handle_demo_delete_trip_image(trip_id, user_id, query_params)
 
 
     try:
