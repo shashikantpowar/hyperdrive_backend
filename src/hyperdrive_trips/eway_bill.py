@@ -382,7 +382,8 @@ def generate_bulk_ewaybills(event, token_data=None):
                         ))
             AND s.bol_no IS NOT NULL
         """)
-        bol_df = pd.read_sql(bol_sql, con=postgres_c, params={'trip_id': str(trip_id), 'from_loc': from_loc})
+        with postgres_c.connect() as connection:
+            bol_df = pd.read_sql(bol_sql, con=connection, params={'trip_id': str(trip_id), 'from_loc': from_loc})
 
         bol_list = bol_df['bol_no'].tolist()
         
