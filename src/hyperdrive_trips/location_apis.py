@@ -47,7 +47,8 @@ def get_locations(event, token_data=None, _is_global=False, _allowed_locations=N
         logger.info(f"Executing dynamic location query for loc_type: {loc_type}")
         logger.info(base_sql)
 
-        locs_df = pd.read_sql(base_sql, con=postgres_c)
+        with postgres_c.connect() as conn:
+            locs_df = pd.read_sql(base_sql, con=conn)
 
         locs_df.columns = [snack_to_camel_case(col) for col in locs_df.columns]
         response_data = locs_df.to_dict("records")

@@ -63,7 +63,17 @@ SUPERTAX_API_KEY = hyperdrive_secret_json.get("SUPERTAX_API_KEY")
 
 encoded_password = quote_plus(DB_PASS)
 #postgres_c = create_engine(f"postgresql://{DB_USER}:{encoded_password}@{DB_HOST}:{DB_PORT}/{DB_NAME}", pool_size=10, max_overflow=10, echo=False, connect_args={"application_name": f"{APP_NAME}"})
-postgres_c = create_engine(f"postgresql://{DB_USER}:{encoded_password}@{DB_HOST}:{DB_PORT}/{DB_NAME}", poolclass=NullPool, pool_pre_ping=True , pool_recycle=300, echo=False, connect_args={"application_name": f"{APP_NAME}"})
+# postgres_c = create_engine(f"postgresql://{DB_USER}:{encoded_password}@{DB_HOST}:{DB_PORT}/{DB_NAME}", poolclass=NullPool, pool_pre_ping=True , pool_recycle=300, echo=False, connect_args={"application_name": f"{APP_NAME}"})
+postgres_c = create_engine(
+    f"postgresql://{DB_USER}:{encoded_password}@{DB_HOST}:{DB_PORT}/{DB_NAME}",
+    pool_size=1,
+    max_overflow=2,
+    pool_pre_ping=True,
+    pool_recycle=300,
+    pool_timeout=10,
+    echo=False,
+    connect_args={"application_name": APP_NAME,"connect_timeout": 5}
+)
 
 DBSession = sessionmaker(bind=postgres_c)
 

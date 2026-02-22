@@ -41,7 +41,8 @@ def generate_challan(event, token_data=None, auth=None):
             WHERE s.bol_no = :bol_no_param AND s.expected_qty <> '0'
         """)
         
-        items_df = pd.read_sql(rms_sql, con=postgres_c, params={'bol_no_param': bol_no})
+        with postgres_c.connect() as conn:
+            items_df = pd.read_sql(rms_sql, con=conn, params={'bol_no_param': bol_no})
         
         if items_df.empty:
             return error_response(error="Failed", status_code=404, details=f"Data not available for BOL No. {bol_no}")
@@ -53,8 +54,9 @@ def generate_challan(event, token_data=None, auth=None):
         seller_details = f"""select gstin as seller_gstin,gst_region as seller_gst_region,replace(bill_addr, E'\n', '') as seller_bill_addr ,bill_city as seller_bill_city ,bill_pincode as seller_bill_pincode,loc as FROM_LOC,taxpayer_type,bill_state as State,'8108138000' as Ph, 'contactus@moreretail.in' as Em, loc_name as TrdNm from master.loc where loc = '{from_loc_code}' """
         buyer_details = f"""select gstin,gst_region,replace(bill_addr, E'\n', '') as bill_addr,bill_city,bill_pincode, loc as TO_LOC,taxpayer_type, bill_state as State,'8108138000' as Ph, 'contactus@moreretail.in' as Em, loc_name as TrdNm from master.loc where loc = '{to_loc_code}' """
 
-        seller_df = pd.read_sql(seller_details,con=postgres_c)
-        buyer_df = pd.read_sql(buyer_details,con=postgres_c)
+        with postgres_c.connect() as conn:
+            seller_df = pd.read_sql(seller_details, con=conn)
+            buyer_df = pd.read_sql(buyer_details, con=conn)
 
         if seller_df['seller_gstin'].values[0] != buyer_df['gstin'].values[0]:
             return error_response(error='Failed', details=f"Tax invoice generation is required for bol_no {bol_no} as buyer and seller GSTINs are not same {from_loc_code}: {seller_df['seller_gstin'].values[0]}, {to_loc_code}: {buyer_df['gstin'].values[0]}", status_code=404)
@@ -67,7 +69,8 @@ def generate_challan(event, token_data=None, auth=None):
             gstin AS f_gstin
             FROM master.loc WHERE loc = :floc_code
         """)
-        from_loc_df = pd.read_sql(from_loc_details_sql, con=postgres_c, params={'floc_code': from_loc_code})
+        with postgres_c.connect() as conn:
+            from_loc_df = pd.read_sql(from_loc_details_sql, con=conn, params={'floc_code': from_loc_code})
 
         # 3. SECURE QUERY: To Location Details
         to_loc_details_sql = text("""
@@ -77,7 +80,8 @@ def generate_challan(event, token_data=None, auth=None):
             gstin AS t_gstin
             FROM master.loc WHERE loc = :tloc_code
         """)
-        to_loc_df = pd.read_sql(to_loc_details_sql, con=postgres_c, params={'tloc_code': to_loc_code})
+        with postgres_c.connect() as conn:
+            to_loc_df = pd.read_sql(to_loc_details_sql, con=conn, params={'tloc_code': to_loc_code})
         
         # --- END DATABASE TRANSACTION ---
 
