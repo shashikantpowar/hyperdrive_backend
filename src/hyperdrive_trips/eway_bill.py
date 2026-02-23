@@ -41,7 +41,8 @@ def generate_ewaybill(event, token_data=None, auth=None):
         LEFT JOIN master.supplier s ON f.vendor_id = s.supplier
         WHERE sh.bol_no = '{bol_no}'"""
 
-        vendor_df = pd.read_sql(vendor_query, con=postgres_c)
+        with postgres_c.connect() as conn:
+            vendor_df = pd.read_sql(vendor_query, con=conn)
 
         trip_id = None
         if not vendor_df.empty:
@@ -60,7 +61,8 @@ def generate_ewaybill(event, token_data=None, auth=None):
             from {TRAN_SCHEMA}.shipment s
             left join master.item i ON s.item = i.item 
             where bol_no = '{bol_no}' and expected_qty <> '0'"""
-        df = pd.read_sql(rms_query, con=postgres_c)
+        with postgres_c.connect() as conn:
+            df = pd.read_sql(rms_query, con=conn)
         df.columns = df.columns.str.upper()
         df.rename(columns = {'EXPECTED_QTY':'QTY_EXPECTED'}, inplace = True)
 
@@ -78,8 +80,9 @@ def generate_ewaybill(event, token_data=None, auth=None):
         from master.loc l
         INNER JOIN master.state_code sc ON l.ship_state = sc.bill_state_code
         where loc = '{buyer_loc}' """
-        seller_df = pd.read_sql(seller_details,con=postgres_c)
-        buyer_df = pd.read_sql(buyer_details,con=postgres_c)
+        with postgres_c.connect() as conn:
+            seller_df = pd.read_sql(seller_details, con=conn)
+            buyer_df = pd.read_sql(buyer_details, con=conn)
 
         seller_state = seller_df['state_code'][0].upper()
         buyer_state = buyer_df['state_code'][0].upper()
@@ -117,7 +120,8 @@ def generate_ewaybill(event, token_data=None, auth=None):
 
 
         item_query = f"""select hsn as HSN , tax_cat as TAX_CAT ,uom as UOM ,item as ITEM from master.item where item in {item_str}"""
-        item_df = pd.read_sql(item_query,con=postgres_c)
+        with postgres_c.connect() as conn:
+            item_df = pd.read_sql(item_query, con=conn)
         item_cat_str=str(tuple(str(i) for i in item_df.tax_cat.unique())).replace(',)',')')
         item_hsn_str=str(tuple(str(i) for i in item_df.hsn.unique())).replace(',)',')')
 
@@ -128,7 +132,8 @@ def generate_ewaybill(event, token_data=None, auth=None):
                                         where tax_cat in {item_cat_str} and hsn in {item_hsn_str} and from_taxpayer_type = '{seller_df['taxpayer_type'][0]}'  and to_taxpayer_type= '{buyer_df['taxpayer_type'][0]}'"""
 
 
-        tax_df = pd.read_sql(tax_item_query,con=postgres_c)
+        with postgres_c.connect() as conn:
+            tax_df = pd.read_sql(tax_item_query, con=conn)
         tax_df = tax_df.fillna(0)
         if seller_df['seller_gst_region'][0]  == buyer_df['gst_region'][0] : 
             tax_df[['cgst', 'sgst', 'igst', 'cess', 'vat', 'ad_valorem']] = 0
@@ -382,7 +387,8 @@ def generate_bulk_ewaybills(event, token_data=None):
                         ))
             AND s.bol_no IS NOT NULL
         """)
-        bol_df = pd.read_sql(bol_sql, con=postgres_c, params={'trip_id': str(trip_id), 'from_loc': from_loc})
+        with postgres_c.connect() as connection:
+            bol_df = pd.read_sql(bol_sql, con=connection, params={'trip_id': str(trip_id), 'from_loc': from_loc})
 
         bol_list = bol_df['bol_no'].tolist()
         
@@ -591,7 +597,7 @@ def generate_manual_ewaybill(payload):
               AND to_taxpayer_type = %s
             """,
             con=connection,
-            params=(seller["TAXPAYER_TYPE"],buyer["TAXPAYER_TYPE"])
+            params=(seller["TAXPAYER_TYPE"], buyer["TAXPAYER_TYPE"])
         )
 
         for _df in (item_df, tax_df):

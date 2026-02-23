@@ -241,9 +241,12 @@ def handle_get_created_trips(event, token_data=None, _is_global=False, _allowed_
         logger.info(f"Executing query with params: {params}")
         logger.info(base_sql)
 
-        total_records_df = pd.read_sql(count_sql, con=postgres_c, params=params)
+        with postgres_c.connect() as conn:
+            total_records_df = pd.read_sql(count_sql, con=conn, params=params)
+            trips_df = pd.read_sql(base_sql, con=conn, params=params)
+
         total_records = total_records_df.iloc[0, 0]
-        trips_df = pd.read_sql(base_sql, con=postgres_c, params=params)
+        # trips_df = pd.read_sql(base_sql, con=postgres_c, params=params)
 
         trips_df['trip_id'] = trips_df['trip_id'].astype(int)
 
@@ -345,7 +348,8 @@ def get_vehicle_details(event, token_data=None, _is_global=False, _allowed_locat
         params = {'fleet_id': fleet_id}
         logger.info(f"Executing get_vehicle_details query for fleet_id: {fleet_id}")
 
-        vehicle_details_df = pd.read_sql(base_sql, con=postgres_c, params=params)
+        with postgres_c.connect() as conn:
+            vehicle_details_df = pd.read_sql(base_sql, con=conn, params=params)
 
         if vehicle_details_df.empty:
             logger.warning(f"No vehicle found for fleet_id: {fleet_id}")
@@ -592,7 +596,8 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
         params = {'trip_id': trip_id}
         logger.info(f"Executing get_trip_route query for trip_id: {trip_id}")
 
-        route_df = pd.read_sql(base_sql, con=postgres_c, params=params)
+        with postgres_c.connect() as conn:
+            route_df = pd.read_sql(base_sql, con=conn, params=params)
 
         if route_df.empty:
             return error_response("Failed", 404, details=f"No trip route found for ID {trip_id}")
@@ -769,7 +774,8 @@ def get_route_details(event, token_data=None, _is_global=False, _allowed_locatio
 
         params = {'route_id': route_id}
 
-        route_details_df = pd.read_sql(base_sql, con=postgres_c, params=params)
+        with postgres_c.connect() as conn:
+            route_details_df = pd.read_sql(base_sql, con=conn, params=params)
 
         # Check if route exists
         if route_details_df.empty:
@@ -849,7 +855,8 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
         ORDER BY t.trip_id DESC
         LIMIT 1""")
 
-        breakdown_check_df = pd.read_sql(breakdown_check_ql, con=postgres_c, params={"trip_id": trip_id, "driver_ph_no": driver_ph_no})
+        with postgres_c.connect() as conn:
+            breakdown_check_df = pd.read_sql(breakdown_check_ql, con=conn, params={"trip_id": trip_id, "driver_ph_no": driver_ph_no})
 
         # Check if breakdown exists
         if breakdown_check_df['trip_source'].values[0] == 'HD_Breakdown':
@@ -882,8 +889,8 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
             t.rate_id,
             t.trip_status,
             t.is_adhoc_fr,
-            t.trip_start_time::varchar,
-            t.trip_end_time::varchar,
+            to_char(t.trip_start_time, 'YYYY-MM-DD HH24:MI:SS') as trip_start_time,
+            to_char(t.trip_end_time, 'YYYY-MM-DD HH24:MI:SS') as trip_end_time,
             t.vehicle_id,
             t.driver_ph_no,
             t.manual_rev_km,
@@ -957,6 +964,7 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
             t.trip_brkdwn_id,
             brk.breakdown_child_trip_ids,
             (brk.breakdown_child_trip_ids IS NOT NULL) AS has_breakdown_child_trip,
+            CASE WHEN brk_loc.loc_arr_act is null THEN TRUE else FALSE end as display_padlock,            
             COALESCE((tp.completed_stops::NUMERIC / NULLIF(tp.total_planned_stops+1, 0)::NUMERIC * 100)::INT, 0) AS progress_percentage,
             (
                 SELECT json_agg(jsonb_build_object(
@@ -1110,7 +1118,10 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
             SELECT array_agg(t2.trip_id ORDER BY t2.trip_id) AS breakdown_child_trip_ids
             FROM {HYPERDRIVE_SCHEMA}.trip t2
             WHERE t2.trip_brkdwn_id = t.trip_id
-        ) brk ON TRUE            
+        ) brk ON TRUE      
+        LEFT JOIN LATERAL (
+        	Select loc_arr_act from {HYPERDRIVE_SCHEMA}.trip_track t3 where t3.trip_id  = ANY(brk.breakdown_child_trip_ids) and lower(loc_type) = 'breakdown'
+        )  brk_loc on true                    
         WHERE
             t.trip_id = :trip_id
         OR  t.driver_ph_no = :driver_ph_no
@@ -1122,7 +1133,8 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
         params = {'trip_id': trip_id, 'driver_ph_no': driver_ph_no}
         logger.info(f"Executing trip_progress_sql query for trip_id: {trip_id} or driver_ph_no: {driver_ph_no}")
 
-        trip_progress_df = pd.read_sql(trip_progress_sql, con=postgres_c, params=params)
+        with postgres_c.connect() as conn:
+            trip_progress_df = pd.read_sql(trip_progress_sql, con=conn, params=params)
 
         if trip_progress_df.empty:
             logger.warning(f"No trip found for trip_id: {trip_id}")
@@ -1138,7 +1150,8 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
             FROM {HYPERDRIVE_SCHEMA}.trip_track t
             where trip_id = :trip_id and is_active = True and loc is not null order by sequence_order;
         """)
-        trip_stops = pd.read_sql(trip_stops_sql, con=postgres_c, params={'trip_id': trip_id})
+        with postgres_c.connect() as conn:
+            trip_stops = pd.read_sql(trip_stops_sql, con=conn, params={'trip_id': trip_id})
 
         print("🐍 File: hyperdrive_trips/get_trips.py | Line: 1595 | trip_progress_details ~ trip_stops",trip_stops)
         
@@ -1413,7 +1426,8 @@ def is_doc_gen_required(event, token_data=None, _is_global=False, _allowed_locat
         
         logger.info(f"Executing is_doc_gen_required query for trip_id: {trip_id}")
 
-        doc_req_df = pd.read_sql(base_sql, con=postgres_c, params=params)
+        with postgres_c.connect() as conn:
+            doc_req_df = pd.read_sql(base_sql, con=conn, params=params)
 
         # 4. Process Results
         if doc_req_df.empty:
@@ -1468,7 +1482,8 @@ def fms_vendor_list(event: dict, token_data=None, _is_global=False, _allowed_loc
 
         logger.info("Executing FMS vendor query")
 
-        fms_vendor_df = pd.read_sql(sql, con=postgres_c)
+        with postgres_c.connect() as conn:
+            fms_vendor_df = pd.read_sql(sql, con=conn)
 
         if fms_vendor_df.empty:
             logger.info("No FMS vendors found.")
@@ -1533,7 +1548,8 @@ def contracts(event, token_data=None, _is_global=False, _allowed_locations=None)
 
         logger.info(f"Executing contracts retrieval query for vendor: {vendor_id}")
 
-        contracts_df = pd.read_sql(base_sql, con=postgres_c, params=params)
+        with postgres_c.connect() as conn:
+            contracts_df = pd.read_sql(base_sql, con=conn, params=params)
 
         if contracts_df.empty:
             logger.warning(f"No active contracts found for vendor_id: {vendor_id}")

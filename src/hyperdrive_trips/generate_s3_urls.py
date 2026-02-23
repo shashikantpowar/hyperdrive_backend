@@ -233,7 +233,8 @@ def pre_signed_url_post(event: dict, token_data=None, _is_global=False, _allowed
             """
         )
 
-        result = pd.read_sql_query(query, con=postgres_c, params={"trip_id": trip_id})
+        with postgres_c.connect() as conn:
+            result = pd.read_sql_query(query, con=conn, params={"trip_id": trip_id})
 
         if result.empty:
             return error_response(
