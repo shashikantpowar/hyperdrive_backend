@@ -393,3 +393,13 @@ class TripsApi(Construct):
             request_models={"application/json": add_stops_model},
             method_responses=method_response
         )
+
+        add_market_vehicle_resource = trips_resource.add_resource("addMarketVehicle")
+        add_market_vehicle_model = models["add_market_vehicle"]
+        add_market_vehicle_resource.add_method(
+            "POST",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            request_models={"application/json": add_market_vehicle_model},
+            method_responses=method_response
+        )
