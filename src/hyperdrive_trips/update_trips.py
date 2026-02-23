@@ -332,6 +332,7 @@ def update_trip_status(event, token_data, _is_global=False, _allowed_locations=N
                             loc_arr_act = timezone('Asia/Kolkata', NOW()),
                             loc_dep_act = timezone('Asia/Kolkata', NOW()),
                             status = 'Completed',
+                            pl_open = TRUE,
                             updated_by = :user_id,
                             updated_at = timezone('Asia/Kolkata', NOW())
                         WHERE trip_id = :trip_id
