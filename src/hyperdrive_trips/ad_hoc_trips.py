@@ -54,7 +54,8 @@ def get_locs(event, token_data=None, _is_global=False, _allowed_locations=None):
         logger.info(f"Executing location retrieval query with params: {params}")
         logger.info(loc_sql)
 
-        locs_df = pd.read_sql(loc_sql, con=postgres_c, params=params)
+        with postgres_c.connect() as conn:
+            locs_df = pd.read_sql(loc_sql, con=conn, params=params)
 
         locs_df.columns = [snack_to_camel_case(col) for col in locs_df.columns]
 

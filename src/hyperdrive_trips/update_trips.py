@@ -316,7 +316,6 @@ def update_trip_status(event, token_data, _is_global=False, _allowed_locations=N
                     WHERE trip_id = :trip_id
                     AND (loc_type = 'source' OR sequence_order = 2)
                     """)
-                    
                     params = {
                         'trip_id': trip_id,
                         'user_id': user_id,

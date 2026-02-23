@@ -37,7 +37,8 @@ def generate_pdf_payload(bol_no):
         WHERE s.bol_no = :bol_no_param AND s.expected_qty <> '0'
     """)
 
-    items_df = pd.read_sql(rms_sql, con=postgres_c, params={'bol_no_param': bol_no})
+    with postgres_c.connect() as conn:
+        items_df = pd.read_sql(rms_sql, con=conn, params={'bol_no_param': bol_no})
 
     if items_df.empty:
         return error_response(error='Failed', details=f"Data not available for BOL No. {bol_no}", status_code=404)
@@ -54,7 +55,8 @@ def generate_pdf_payload(bol_no):
         gstin AS f_gstin
         FROM master.loc WHERE loc = :floc_code
     """)
-    from_loc_df = pd.read_sql(from_loc_details_sql, con=postgres_c, params={'floc_code': from_loc_code})
+    with postgres_c.connect() as conn:
+        from_loc_df = pd.read_sql(from_loc_details_sql, con=conn, params={'floc_code': from_loc_code})
 
     # 3. SECURE QUERY: To Location Details
     to_loc_details_sql = text("""
@@ -64,7 +66,8 @@ def generate_pdf_payload(bol_no):
         gstin AS t_gstin
         FROM master.loc WHERE loc = :tloc_code
     """)
-    to_loc_df = pd.read_sql(to_loc_details_sql, con=postgres_c, params={'tloc_code': to_loc_code})
+    with postgres_c.connect() as conn:
+        to_loc_df = pd.read_sql(to_loc_details_sql, con=conn, params={'tloc_code': to_loc_code})
     
     # --- END DATABASE TRANSACTION ---
 
@@ -119,7 +122,8 @@ def generate_tax_invoice(event, token_data=None, auth=None):
         pdf_data = generate_pdf_payload(bol_no)
         rms_query = f"""select shipment,bol_no, ship_date::date,to_loc,from_loc, item,unit_cost,expected_qty from {TRAN_SCHEMA}.shipment where bol_no = '{bol_no}' and expected_qty <> '0'"""
 
-        df = pd.read_sql(rms_query, con=postgres_c)
+        with postgres_c.connect() as conn:
+            df = pd.read_sql(rms_query, con=conn)
         if len(df) == 0:
             return error_response(error='Failed', details=f"Data not available for bol_no {bol_no}", status_code=404)
         df.columns = df.columns.str.upper()
@@ -131,8 +135,9 @@ def generate_tax_invoice(event, token_data=None, auth=None):
         seller_details = f"""select gstin as seller_gstin,gst_region as seller_gst_region,replace(bill_addr, E'\n', '') as seller_bill_addr ,bill_city as seller_bill_city ,bill_pincode as seller_bill_pincode,loc as FROM_LOC,taxpayer_type,bill_state as State,'8108138000' as Ph, 'contactus@moreretail.in' as Em, loc_name as TrdNm from master.loc where loc = '{seller_loc}' """
         buyer_details = f"""select gstin,gst_region,replace(bill_addr, E'\n', '') as bill_addr,bill_city,bill_pincode, loc as TO_LOC,taxpayer_type, bill_state as State,'8108138000' as Ph, 'contactus@moreretail.in' as Em, loc_name as TrdNm from master.loc where loc = '{buyer_loc}' """
 
-        seller_df = pd.read_sql(seller_details,con=postgres_c)
-        buyer_df = pd.read_sql(buyer_details,con=postgres_c)
+        with postgres_c.connect() as conn:
+            seller_df = pd.read_sql(seller_details, con=conn)
+            buyer_df = pd.read_sql(buyer_details, con=conn)
 
         if seller_df['seller_gstin'].values[0] == buyer_df['gstin'].values[0]:
             return error_response(error='Failed', details=f"Tax invoice generation is not required for bol_no {bol_no} as buyer and seller GSTINs are the same {seller_loc}: {seller_df['seller_gstin'].values[0]}, {buyer_loc}: {buyer_df['gstin'].values[0]}", status_code=404)
@@ -168,7 +173,8 @@ def generate_tax_invoice(event, token_data=None, auth=None):
         item_str = str(tuple(str(i) for i in df3.ITEM.unique())).replace(',)',')')
         
         item_query = f"""select item_desc AS PrdDesc, hsn as HSN , tax_cat as TAX_CAT ,uom as UOM ,item as ITEM from master.item where item in {item_str}"""    
-        item_df = pd.read_sql(item_query,con=postgres_c)
+        with postgres_c.connect() as conn:
+            item_df = pd.read_sql(item_query, con=conn)
 
         item_cat_str=str(tuple(str(i) for i in item_df.tax_cat.unique())).replace(',)',')')
         item_hsn_str=str(tuple(str(i) for i in item_df.hsn.unique())).replace(',)',')')
@@ -179,7 +185,8 @@ def generate_tax_invoice(event, token_data=None, auth=None):
                                         from master.gst 
                                         where tax_cat in {item_cat_str} and hsn in {item_hsn_str} and from_taxpayer_type = '{seller_df['taxpayer_type'][0]}'  and to_taxpayer_type= '{buyer_df['taxpayer_type'][0]}'"""
 
-        tax_df = pd.read_sql(tax_item_query,con=postgres_c)
+        with postgres_c.connect() as conn:
+            tax_df = pd.read_sql(tax_item_query, con=conn)
 
         tax_df = tax_df.fillna(0)
         if seller_df['seller_gst_region'][0]  == buyer_df['gst_region'][0] : 
@@ -411,7 +418,8 @@ def generate_bulk_tax_invoices(event, token_data=None):
             AND s.bol_no IS NOT NULL
             AND sl.gstin <> bl.gstin
         """)
-        bol_df = pd.read_sql(bol_sql, con=postgres_c, params={'trip_id': str(trip_id), 'from_loc': from_loc})
+        with postgres_c.connect() as connection:
+            bol_df = pd.read_sql(bol_sql, con=connection, params={'trip_id': str(trip_id), 'from_loc': from_loc})
 
         bol_list = bol_df['bol_no'].tolist()
         
