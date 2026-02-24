@@ -409,8 +409,8 @@ class PadlockProcess():
         sdk_response = payload.get("sdk_response")
         status = payload.get("status", False)
         battery_percentage = payload.get("battery_percentage")
-        lat = payload.get("lat")
-        lng = payload.get("lng")
+        lat = float(payload.get("lat")) if payload.get("lat") else None
+        lng = float(payload.get("lng")) if payload.get("lng") else None
 
         insert_q = text(f"""
             INSERT INTO {HYPERDRIVE_SCHEMA}.padlock_open_logs (
