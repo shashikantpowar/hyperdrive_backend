@@ -301,8 +301,12 @@ def main(event, context=None):
             params = {
             "loc": query_params.get("loc")
             }
+            app_name = query_params.get("app_name")
             validate(event=params, schema=schemas.WMS_TRIPS)
-            return wms_trips.get_trips(event)
+            if app_name == 'simplus':
+                return wms_trips.get_trips(event)
+            else:
+                return wms_trips.get_trips_wms(event)
         
         if raw_path == '/v1/trips/wms_trip_validate':
             query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
