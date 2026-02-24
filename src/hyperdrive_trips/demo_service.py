@@ -470,6 +470,13 @@ def handle_demo_update_padlock_status(trip_id, user_id, payload):
         }
     })
 
+def handle_demo_store_padlock_open_log(trip_id, user_id, payload):
+    return to_proxy_response({
+        "statusCode": 200,
+        "msg": "Log stored successfully (Demo Mode)",
+        "result": {"logId": random.randint(1000, 9999)}
+    })
+
 def handle_demo_update_breakdown_vehicle(trip_id, user_id, payload):
     state = get_or_create_demo_session(trip_id, user_id)
     fleet_id = payload.get("vehicleId")

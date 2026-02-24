@@ -402,6 +402,52 @@ class PadlockProcess():
         result = {snack_to_camel_case(k): v for k, v in dict(row).items()} if row else {}
         return result
 
+    def store_open_call(self, payload):
+        trip_id = payload.get("trip_id")
+        track_id = payload.get("track_id")
+        loc = payload.get("loc")
+        sdk_response = payload.get("sdk_response")
+        status = payload.get("status", False)
+        battery_percentage = payload.get("battery_percentage")
+        lat = payload.get("lat")
+        lng = payload.get("lng")
+
+        insert_q = text(f"""
+            INSERT INTO {HYPERDRIVE_SCHEMA}.padlock_open_logs (
+                trip_id, track_id, loc, sdk_response, battery_percentage, 
+                latitude, longitude, status, created_by, created_at
+            ) VALUES (
+                :trip_id, :track_id, :loc, :sdk_response, :battery_percentage, 
+                :latitude, :longitude, :status, :created_by, timezone('Asia/Kolkata', NOW())
+            ) RETURNING id;
+        """)
+        
+        row = self.session.execute(insert_q, {
+            "trip_id": trip_id,
+            "track_id": track_id,
+            "loc": loc,
+            "sdk_response": json.dumps(sdk_response) if isinstance(sdk_response, (dict, list)) else sdk_response,
+            "battery_percentage": battery_percentage,
+            "latitude": lat,
+            "longitude": lng,
+            "status": status,
+            "created_by": str(self.user_id)
+        }).mappings().fetchone()
+        
+        if battery_percentage is not None and status:
+            trip = self._get_trip(trip_id)
+            if trip and trip.get("padlock_id"):
+                update_padlock_sql = text(f"""
+                    UPDATE {HYPERDRIVE_SCHEMA}.padlock_mast
+                    SET battery_perc = :bp,
+                        updated_at = timezone('Asia/Kolkata', NOW())
+                    WHERE id = :pid
+                """)
+                self.session.execute(update_padlock_sql, {"bp": battery_percentage, "pid": trip.get("padlock_id")})
+
+        self.session.commit()
+        return {"logId": row["id"]}
+
 
 
 

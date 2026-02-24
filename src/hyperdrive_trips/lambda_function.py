@@ -29,7 +29,7 @@ from more_sso import auth_required, init_sso_config, root_auth_required
 from utils.http_response import *
 from utils.funcs import *
 from modules.breakdown.handler import update_trip_breakdown_vehicle, create_brkdown_trip
-from modules.padlock.handler import assign_padlock, open_padlock, update_padlock_status, un_assign_padlock
+from modules.padlock.handler import assign_padlock, open_padlock, update_padlock_status, un_assign_padlock, store_padlock_open_log
 import update_trips
 import webhook_handler
 from modules.trips.handler import add_stops
@@ -173,6 +173,8 @@ def main(event, context=None):
             return demo_service.handle_demo_add_stops(trip_id, user_id, body)
         if raw_path == '/v1/trips/deleteTripImage':
             return demo_service.handle_demo_delete_trip_image(trip_id, user_id, query_params)
+        if raw_path == '/v1/trips/storePadlockOpenLog':
+            return demo_service.handle_demo_store_padlock_open_log(trip_id, user_id, body)
 
 
     try:
@@ -531,6 +533,13 @@ def main(event, context=None):
             json_body = json.loads(body) if body else {}
             payload = {camel_to_snake_case(k): v for k, v in json_body.items()}            
             response = update_padlock_status(event=payload, token_data=token_data)
+            return to_proxy_response(response)
+        
+        if raw_path == '/v1/trips/storePadlockOpenLog':
+            body = event.get("body")
+            json_body = json.loads(body) if body else {}
+            payload = {camel_to_snake_case(k): v for k, v in json_body.items()}            
+            response = store_padlock_open_log(event=payload, token_data=token_data)
             return to_proxy_response(response)
         
         if raw_path == '/v1/trips/locInTripValidation':
