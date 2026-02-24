@@ -268,6 +268,25 @@ def handle_demo_update_status(trip_id, user_id, payload):
     state = get_or_create_demo_session(trip_id, user_id)
     new_status = payload.get("status") 
     state["tripStatus"] = new_status
+    
+    if new_status == "InTransit":
+        source_loc = state.get("sourceLocCode")
+        is_limited = source_loc in [342, 833, "342", "833"]
+        is_coloc = state.get("isCoLoc", False)
+        
+        for stop in state.get("stops", []):
+            # For non-coloc, source (sequence 1) gets pl_open = True
+            if not is_coloc:
+                if stop.get("sequenceOrder") == 1:
+                    stop["lockOpen"] = True
+                    stop["status"] = "Completed"
+            else:
+                # For coloc, Hub trips get pl_open = True for sequence 1 & 2
+                if stop.get("sequenceOrder") in [1, 2]:
+                    stop["status"] = "Completed"
+                    if is_limited:
+                        stop["lockOpen"] = True
+
     save_demo_session(trip_id, user_id, state)
     return to_proxy_response({
         "statusCode": 200, 
@@ -322,7 +341,6 @@ def handle_demo_update_track(trip_id, user_id, payload):
                 stop["status"] = "Completed"
                 stop["departureActual"] = now_str
                 if photo_type == "lockedPadlock":
-                    stop["lockOpen"] = True
                     stop["lockedPadlockS3DownloadUrl"] = s3_key
             break
             
@@ -370,8 +388,20 @@ def handle_demo_progress_details(trip_id, user_id):
         "behindSchedule": False,
         "tripBrkdwnId": state.get("tripBrkdwnId"),
         "breakdownChildTripIds": state.get("breakdownChildTripIds"),
-        "hasBreakdownChildTrip": bool(state.get("breakdownChildTripIds"))
+        "hasBreakdownChildTrip": bool(state.get("breakdownChildTripIds")),
+        "displayPadlock": False
     }
+
+    child_ids = state.get("breakdownChildTripIds")
+    if child_ids and isinstance(child_ids, list) and len(child_ids) > 0:
+        child_id = child_ids[0]
+        child_state = get_or_create_demo_session(child_id, user_id)
+        brk_stop_reached = False
+        for stop in child_state.get("stops", []):
+            if stop.get("locType") == "breakdown" and stop.get("arrivalActual"):
+                brk_stop_reached = True
+                break
+        response_data["displayPadlock"] = not brk_stop_reached
     
     formatted_stops = []
     for s in state.get("stops", []):
@@ -453,9 +483,12 @@ def handle_demo_update_padlock_status(trip_id, user_id, payload):
     status = payload.get("status", False)
     track_id = payload.get("trackId")
     
+    source_loc = state.get("sourceLocCode")
+    is_limited = source_loc in [342, 833, "342", "833"]
+
     for stop in state.get("stops", []):
         if stop.get("trackId") == track_id:
-            stop["lockOpen"] = True
+            stop["lockOpen"] = status if is_limited else False
             break
             
     save_demo_session(trip_id, user_id, state)
@@ -465,7 +498,7 @@ def handle_demo_update_padlock_status(trip_id, user_id, payload):
         "result": {
             "tripId": int(trip_id),
             "padlockId": state.get("padlockId", 0),
-            "plOpen": status,
+            "plOpen": status if is_limited else False,
             "updatedAt": datetime.now().strftime('%Y-%m-%d %H:%M:%S')
         }
     })
@@ -792,6 +825,8 @@ def handle_demo_create_breakdown_trip(trip_id, user_id, payload):
     old_stops = old_state.get("stops", [])
     remaining_stops = [s for s in old_stops if s.get("status") != "Completed"]
     
+    is_limited = old_state.get("sourceLocCode") in [342, 833, "342", "833"]
+
     now_str = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
     breakdown_marker = {
         "status": "Completed", 
@@ -802,10 +837,11 @@ def handle_demo_create_breakdown_trip(trip_id, user_id, payload):
         "stopCode": None,
         "stopName": "Breakdown Location",
         "nonOpsReason": None,
-        "arrivalActual": now_str,
+        "arrivalActual": None,
         "sequenceOrder": 0,
-        "departureActual": now_str,
-        "locType": "breakdown"
+        "departureActual": None,
+        "locType": "breakdown",
+        "lockOpen": is_limited
     }
     
     new_tracks = [breakdown_marker] + remaining_stops
