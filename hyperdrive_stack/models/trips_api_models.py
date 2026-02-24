@@ -398,5 +398,6 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
         "doc_gen_model": doc_gen_model,
         "doc_gen_status_webhook_model": doc_gen_status_webhook_model,
         "unassign_padlock_model": unassign_padlock_model,
-        "add_stops": add_stops_model
+        "add_stops": add_stops_model,
+        "store_padlock_open_log_model": store_padlock_open_log_model
     }
