@@ -426,7 +426,7 @@ class PadlockProcess():
             "trip_id": trip_id,
             "track_id": track_id,
             "loc": loc,
-            "sdk_response": json.dumps(sdk_response) if isinstance(sdk_response, (dict, list)) else sdk_response,
+            "sdk_response": json.dumps(sdk_response),
             "battery_percentage": battery_percentage,
             "latitude": lat,
             "longitude": lng,
