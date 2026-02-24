@@ -7,7 +7,7 @@ from config import *
 from utils.funcs import *
 import math
 from utils.http_response import *
-from utils.constants import TRIP_VIEW, TRIP_WRITE, SUCCESS
+from utils.constants import TRIP_VIEW, TRIP_WRITE, DRIVER_VIEW, SUCCESS
 from auth import require_scope, require_scope_for_any_location, is_user_authorized_for_trip, require_scope_or_location
 from ast import literal_eval
 from modules.approval.service import ApprovalService
@@ -828,7 +828,7 @@ def get_route_details(event, token_data=None, _is_global=False, _allowed_locatio
             details=f"Failed to retrieve route details: {str(e)}"
         )
 
-@require_scope_or_location([TRIP_WRITE], "trip_progress_details")
+@require_scope_or_location([TRIP_WRITE,DRIVER_VIEW], "trip_progress_details")
 def trip_progress_details(event, token_data=None, _is_global=False, _allowed_locations=None):
     """
     Retrieves the in-transit details of a trip.
