@@ -22,3 +22,5 @@ ROUTE_WRITE         =   "route_write"
 TRIP_VIEW           =   "trip_view"
 TRIP_WRITE          =   "trip_write"
 TRIP_APPROVE        =   "trip_approve"
+
+DRIVER_VIEW         =   "driver_view"

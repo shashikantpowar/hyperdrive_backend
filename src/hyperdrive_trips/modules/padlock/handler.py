@@ -81,3 +81,16 @@ def un_assign_padlock(**kwargs):
         return success_response(msg="Assigned successfully",result=result)
     except Exception as error:
         return error_response(error=str(error))
+
+@require_scope_or_location([TRIP_WRITE], module="Padlock Management")
+def store_padlock_open_log(**kwargs):
+    token_data = kwargs.get("token_data")
+    payload = kwargs.get("event")
+    user_id = token_data.get("employee_id")
+    try:
+        with DBSession() as session:
+            pp = PadlockProcess(session, user_id, None)
+            result = pp.store_open_call(payload)
+        return success_response(msg="Logged successfully", result=result)
+    except Exception as error:
+        return error_response(error=str(error))
