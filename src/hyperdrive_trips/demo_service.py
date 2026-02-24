@@ -388,8 +388,20 @@ def handle_demo_progress_details(trip_id, user_id):
         "behindSchedule": False,
         "tripBrkdwnId": state.get("tripBrkdwnId"),
         "breakdownChildTripIds": state.get("breakdownChildTripIds"),
-        "hasBreakdownChildTrip": bool(state.get("breakdownChildTripIds"))
+        "hasBreakdownChildTrip": bool(state.get("breakdownChildTripIds")),
+        "displayPadlock": False
     }
+
+    child_ids = state.get("breakdownChildTripIds")
+    if child_ids and isinstance(child_ids, list) and len(child_ids) > 0:
+        child_id = child_ids[0]
+        child_state = get_or_create_demo_session(child_id, user_id)
+        brk_stop_reached = False
+        for stop in child_state.get("stops", []):
+            if stop.get("locType") == "breakdown" and stop.get("arrivalActual"):
+                brk_stop_reached = True
+                break
+        response_data["displayPadlock"] = not brk_stop_reached
     
     formatted_stops = []
     for s in state.get("stops", []):
@@ -825,9 +837,9 @@ def handle_demo_create_breakdown_trip(trip_id, user_id, payload):
         "stopCode": None,
         "stopName": "Breakdown Location",
         "nonOpsReason": None,
-        "arrivalActual": now_str,
+        "arrivalActual": None,
         "sequenceOrder": 0,
-        "departureActual": now_str,
+        "departureActual": None,
         "locType": "breakdown",
         "lockOpen": is_limited
     }
