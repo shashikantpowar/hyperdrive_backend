@@ -51,10 +51,7 @@ def _validate_r2d_transition(connection, trip_id):
 
     if current_status == "R2D":
         logger.warning(f"Trip {trip_id} is already in 'R2D' state transition.")
-        return error_response(
-            f"Trip {trip_id} is already in 'R2D' state.",
-            200
-        )
+        return None
 
     if current_status != "Assigned":
         logger.warning(f"Webhook failed: Trip {trip_id} is not in 'Assigned' state for R2D transition.")
