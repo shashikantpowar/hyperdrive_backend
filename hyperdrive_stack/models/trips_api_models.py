@@ -353,12 +353,12 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
             properties={
                 "tripId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
                 "trackId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
-                "loc": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
-                "sdkResponse": apigw.JsonSchema(type=apigw.JsonSchemaType.OBJECT),
+                "loc": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "sdkResponse": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
                 "status": apigw.JsonSchema(type=apigw.JsonSchemaType.BOOLEAN),
                 "batteryPercentage": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER),
-                "lat": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER),
-                "lng": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER)
+                "lat": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "lng": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING)
             }
         )
     )
