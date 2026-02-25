@@ -349,8 +349,9 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
         content_type="application/json",
         schema=apigw.JsonSchema(
             type=apigw.JsonSchemaType.OBJECT,
-            required=["vehicleNum", "vendorId"],
+            required=["tripId", "vehicleNum", "vendorId"],
             properties={
+                "tripId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
                 "vehicleNum": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
                 "vendorId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
                 "vehicleType": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
