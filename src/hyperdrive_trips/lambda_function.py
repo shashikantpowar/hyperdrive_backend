@@ -569,6 +569,10 @@ def main(event, context=None):
             auth_token = event.get("headers", {}).get("Authorization")
             response = create_brkdown_trip(event=payload, token_data=token_data, auth_token=auth_token)
             return to_proxy_response(response)
+        
+        if raw_path == '/v1/trips/addMarketVehicle':
+            payload = get_payload(event)
+            return update_trips.add_market_vehicle(event, token_data=token_data)
 
         else:
             return error_response(status_code=404, details="Endpoint not found", error="Failed")

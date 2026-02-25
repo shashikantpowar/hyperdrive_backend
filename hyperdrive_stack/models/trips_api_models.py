@@ -342,6 +342,23 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
             }
         )
     )
+    
+    add_market_vehicle_model = apigw.Model(
+        scope, "addMarketVehicleModel",
+        rest_api=rest_api,
+        content_type="application/json",
+        schema=apigw.JsonSchema(
+            type=apigw.JsonSchemaType.OBJECT,
+            required=["vehicleNum", "vendorId"],
+            properties={
+                "vehicleNum": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "vendorId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "vehicleType": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "payloadWt": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "volumeCft": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER)
+            }
+        )
+    )
 
     store_padlock_open_log_model = apigw.Model(
         scope, "storePadlockOpenLogModel",
@@ -382,5 +399,6 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
         "doc_gen_status_webhook_model": doc_gen_status_webhook_model,
         "unassign_padlock_model": unassign_padlock_model,
         "add_stops": add_stops_model,
-        "store_padlock_open_log_model": store_padlock_open_log_model
+        "store_padlock_open_log_model": store_padlock_open_log_model,
+        "add_market_vehicle": add_market_vehicle_model
     }
