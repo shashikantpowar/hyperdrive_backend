@@ -41,7 +41,7 @@ def generate_ewaybill(event, token_data=None, auth=None):
         LEFT JOIN master.supplier s ON f.vendor_id = s.supplier
         WHERE sh.bol_no = '{bol_no}'"""
 
-        with postgres_c.connect() as conn:
+        with postgres_c_docs.connect() as conn:
             vendor_df = pd.read_sql(vendor_query, con=conn)
 
         trip_id = None
@@ -61,7 +61,7 @@ def generate_ewaybill(event, token_data=None, auth=None):
             from {TRAN_SCHEMA}.shipment s
             left join master.item i ON s.item = i.item 
             where bol_no = '{bol_no}' and expected_qty <> '0'"""
-        with postgres_c.connect() as conn:
+        with postgres_c_docs.connect() as conn:
             df = pd.read_sql(rms_query, con=conn)
         df.columns = df.columns.str.upper()
         df.rename(columns = {'EXPECTED_QTY':'QTY_EXPECTED'}, inplace = True)
@@ -80,7 +80,7 @@ def generate_ewaybill(event, token_data=None, auth=None):
         from master.loc l
         INNER JOIN master.state_code sc ON l.ship_state = sc.bill_state_code
         where loc = '{buyer_loc}' """
-        with postgres_c.connect() as conn:
+        with postgres_c_docs.connect() as conn:
             seller_df = pd.read_sql(seller_details, con=conn)
             buyer_df = pd.read_sql(buyer_details, con=conn)
 
@@ -120,7 +120,7 @@ def generate_ewaybill(event, token_data=None, auth=None):
 
 
         item_query = f"""select hsn as HSN , tax_cat as TAX_CAT ,uom as UOM ,item as ITEM from master.item where item in {item_str}"""
-        with postgres_c.connect() as conn:
+        with postgres_c_docs.connect() as conn:
             item_df = pd.read_sql(item_query, con=conn)
         item_cat_str=str(tuple(str(i) for i in item_df.tax_cat.unique())).replace(',)',')')
         item_hsn_str=str(tuple(str(i) for i in item_df.hsn.unique())).replace(',)',')')
@@ -132,7 +132,7 @@ def generate_ewaybill(event, token_data=None, auth=None):
                                         where tax_cat in {item_cat_str} and hsn in {item_hsn_str} and from_taxpayer_type = '{seller_df['taxpayer_type'][0]}'  and to_taxpayer_type= '{buyer_df['taxpayer_type'][0]}'"""
 
 
-        with postgres_c.connect() as conn:
+        with postgres_c_docs.connect() as conn:
             tax_df = pd.read_sql(tax_item_query, con=conn)
         tax_df = tax_df.fillna(0)
         if seller_df['seller_gst_region'][0]  == buyer_df['gst_region'][0] : 
@@ -255,7 +255,7 @@ def generate_ewaybill(event, token_data=None, auth=None):
         user_id = token_data.get('domain_id') if token_data else 'system'
         service = 'generate_ewaybill'
         source = 'supertax'
-        log_id = log_supertax_request(service, source, user_id, payload, postgres_c)
+        log_id = log_supertax_request(service, source, user_id, payload, postgres_c_docs)
 
         start_time = datetime.now()
         res = requests.post(SUPERTAX_URL, json=payload, headers={"x-api-key": SUPERTAX_API_KEY})
@@ -277,7 +277,7 @@ def generate_ewaybill(event, token_data=None, auth=None):
                 log_id=log_id,
                 response_payload=response_data,
                 response_time_stamp=end_time,
-                postgres_c=postgres_c
+                postgres_c=postgres_c_docs
             )
         
         logger.info(f"Supertax API response for BOL {bol_no}: status={res.status_code}, time={response_time_ms}ms")
@@ -387,7 +387,7 @@ def generate_bulk_ewaybills(event, token_data=None):
                         ))
             AND s.bol_no IS NOT NULL
         """)
-        with postgres_c.connect() as connection:
+        with postgres_c_docs.connect() as connection:
             bol_df = pd.read_sql(bol_sql, con=connection, params={'trip_id': str(trip_id), 'from_loc': from_loc})
 
         bol_list = bol_df['bol_no'].tolist()
@@ -491,7 +491,7 @@ def generate_manual_ewaybill(payload):
     loc = payload.get("loc")
     trip_id = payload.get("trip_id")
 
-    with postgres_c.begin() as connection:
+    with postgres_c_docs.begin() as connection:
 
         rms_query = f"""
             SELECT
@@ -921,7 +921,7 @@ def generate_bulk_ewaybills_partb(event, token_data=None):
     if not trip_id or not new_vehicle_no:
         raise ValueError("Missing tripId or vehicleNo")
 
-    with postgres_c.begin() as connection:
+    with postgres_c_docs.begin() as connection:
         # Fetch BOL numbers for logging
         bol_sql = text(f"""
             SELECT DISTINCT bol_no
@@ -1004,7 +1004,7 @@ def generate_bulk_ewaybills_partb(event, token_data=None):
         
         # --- LOG REQUEST BEFORE API CALL ---
         print(payload, "PAYLOADD")
-        log_id = log_supertax_request('generate_ewaybill', 'supertax', user_id, payload, postgres_c)
+        log_id = log_supertax_request('generate_ewaybill', 'supertax', user_id, payload, postgres_c_docs)
         start_time = datetime.now()
         
         try:
@@ -1024,12 +1024,12 @@ def generate_bulk_ewaybills_partb(event, token_data=None):
             
             end_time = datetime.now()
             if log_id:
-                log_supertax_response(log_id=log_id, response_payload=response_data, response_time_stamp=end_time, postgres_c=postgres_c)
+                log_supertax_response(log_id=log_id, response_payload=response_data, response_time_stamp=end_time, postgres_c=postgres_c_docs)
             return {"success": False, "error": err_details, "ewb_no": ewb['ewaybill_no']}
 
         end_time = datetime.now()
         if log_id:
-            log_supertax_response(log_id=log_id, response_payload=response_data, response_time_stamp=end_time, postgres_c=postgres_c)
+            log_supertax_response(log_id=log_id, response_payload=response_data, response_time_stamp=end_time, postgres_c=postgres_c_docs)
         
         # Check status in response
         is_failed = False
