@@ -1361,6 +1361,7 @@ def add_market_vehicle(event, token_data=None, _is_global=False, _allowed_locati
     """
     logger.info("Adding market vehicle to fleet_mast")
     payload = get_payload(event)
+    trip_id = payload.get("tripId")
     vehicle_num = payload.get("vehicleNum")
     vendor_id = payload.get("vendorId")
     vehicle_type = payload.get("vehicleType")
@@ -1370,6 +1371,15 @@ def add_market_vehicle(event, token_data=None, _is_global=False, _allowed_locati
 
     try:
         with postgres_c.begin() as connection:
+            # Authorization check
+            if not _is_global:
+                if not is_user_authorized_for_trip(connection, trip_id, _allowed_locations):
+                    return error_response(
+                        error="Failed",
+                        status_code=403,
+                        details="Forbidden: You do not have permission to modify this trip."
+                    )
+
             # Check if the vehicle already exists in fleet_mast
             fleet_check_sql = text(f"""
                 SELECT 
@@ -1388,15 +1398,6 @@ def add_market_vehicle(event, token_data=None, _is_global=False, _allowed_locati
                 fleet_id = fleet_result[0]
                 is_active = fleet_result[2]
                 
-                # If vehicle exists but is inactive, you might want to reactivate it
-                if not is_active:
-                    logger.warning(f"Vehicle {vehicle_num} exists but is inactive (fleet_id: {fleet_id})")
-                    return error_response(
-                        error="Failed",
-                        status_code=409,
-                        details=f"Vehicle {vehicle_num} exists but is inactive. Please contact admin to reactivate."
-                    )
-                
                 logger.warning(f"Vehicle {vehicle_num} already exists in fleet_mast with fleet_id {fleet_id}")
                 return error_response(
                     error="Failed",
@@ -1413,6 +1414,8 @@ def add_market_vehicle(event, token_data=None, _is_global=False, _allowed_locati
                     payload_wt,
                     volume_cft,
                     is_market_vehicle,
+                    gps_device_number,
+                    approval_status,
                     is_active,
                     created_at,
                     updated_at,
@@ -1426,6 +1429,8 @@ def add_market_vehicle(event, token_data=None, _is_global=False, _allowed_locati
                     :payload_wt,
                     :volume_cft,
                     TRUE,
+                    '',
+                    'approved',
                     TRUE,
                     timezone('Asia/Kolkata', NOW()),
                     timezone('Asia/Kolkata', NOW()),
