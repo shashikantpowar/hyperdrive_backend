@@ -62,7 +62,7 @@ def update_trip_stop_sequence(event, token_data=None, _is_global=False, _allowed
                 details="Missing required parameters: tripId or stopUpdates."
             )
 
-        with postgres_c.begin() as connection:
+        with postgres_c_update.begin() as connection:
             # 1. Authorization check
             if not _is_global:
                 if not is_user_authorized_for_trip(connection, trip_id, _allowed_locations):
@@ -224,7 +224,7 @@ def update_trip_status(event, token_data, _is_global=False, _allowed_locations=N
         if not trip_id or not status:
             return error_response("Failed", 400, "Missing required parameters: tripId or status")
 
-        with postgres_c.begin() as connection:
+        with postgres_c_update.begin() as connection:
             # Authorization check
             if not _is_global:
                 if not is_user_authorized_for_trip(connection, trip_id, _allowed_locations):
@@ -417,7 +417,7 @@ def update_trip_track(event, token_data=None, _is_global=False, _allowed_locatio
         locked_padlock_s3_download_url = None
 
 
-        with postgres_c.begin() as connection:
+        with postgres_c_update.begin() as connection:
             # Authorization check
             if not _is_global:
                 if not is_user_authorized_for_trip(connection, trip_id, _allowed_locations):
@@ -570,7 +570,7 @@ def propose_updated_distance(event, token_data=None, _is_global=False, _allowed_
         # Extract user ID from token data
         user_id = token_data.get('employee_id') if token_data else 'unknown'
 
-        with postgres_c.begin() as connection:
+        with postgres_c_update.begin() as connection:
             # 1. Authorization check
             if not _is_global:
                 if not is_user_authorized_for_trip(connection, trip_id, _allowed_locations):
@@ -727,7 +727,7 @@ def mark_non_ops_trip(event, token_data=None, _is_global=False, _allowed_locatio
         # Extract user ID from token data
         user_id = token_data.get('employee_id') if token_data else 'unknown'
 
-        with postgres_c.begin() as connection:
+        with postgres_c_update.begin() as connection:
             # Authorization check
             if not _is_global:
                 if not is_user_authorized_for_trip(connection, trip_id, _allowed_locations):
@@ -920,7 +920,7 @@ def mark_non_ops_route(event, token_data=None, _is_global=False, _allowed_locati
         user_id = token_data.get('employee_id') if token_data else 'unknown'
 
         # 2. Perform all database operations in a single, atomic transaction
-        with postgres_c.begin() as connection:
+        with postgres_c_update.begin() as connection:
             # 3. Authorization check - only if user doesn't have global access
             if not _is_global:
                 if not is_user_authorized_for_trip(connection, trip_id, _allowed_locations):
@@ -1120,7 +1120,7 @@ def assign_vehicle(event, token_data=None, _is_global=False, _allowed_locations=
 
         active_statuses = ('R2D', 'InTransit', 'Assigned')
 
-        with postgres_c.begin() as connection:
+        with postgres_c_update.begin() as connection:
             # Authorization check
             if not _is_global:
                 if not is_user_authorized_for_trip(connection, trip_id, _allowed_locations):
