@@ -559,7 +559,7 @@ class RateService:
                     ) THEN 'pending'
                     ELSE COALESCE(rm.approval_status, 'Approved')
                 END AS approval_status                             
-                {", ms.supplier_name AS vendor_name" if vendor_id else ""}
+                {", ms.sup_name AS vendor_name" if vendor_id else ""}
             FROM {secrets.SCHEMA}.rate_mast rm
             {final_joins}
             WHERE {where_sql}

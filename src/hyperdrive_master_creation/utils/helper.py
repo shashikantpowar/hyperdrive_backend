@@ -180,7 +180,7 @@ def _post_json(url: str, api_key: str, payload: dict, timeout: int = 15) -> dict
     log_id = None
     try:
         with session_scope() as db_session:
-            log_id = log_third_party_request(db_session, url, 'helper', 'System', payload)
+            log_id = log_third_party_request(db_session, 'Docuverse', 'helper', 'System', payload)
     except Exception as e:
         print(f"Log start failed: {e}")
 
