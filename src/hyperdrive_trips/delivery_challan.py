@@ -41,7 +41,7 @@ def generate_challan(event, token_data=None, auth=None):
             WHERE s.bol_no = :bol_no_param AND s.expected_qty <> '0'
         """)
         
-        with postgres_c_docs.connect() as conn:
+        with postgres_c.connect() as conn:
             items_df = pd.read_sql(rms_sql, con=conn, params={'bol_no_param': bol_no})
         
         if items_df.empty:
@@ -54,7 +54,7 @@ def generate_challan(event, token_data=None, auth=None):
         seller_details = f"""select gstin as seller_gstin,gst_region as seller_gst_region,replace(bill_addr, E'\n', '') as seller_bill_addr ,bill_city as seller_bill_city ,bill_pincode as seller_bill_pincode,loc as FROM_LOC,taxpayer_type,bill_state as State,'8108138000' as Ph, 'contactus@moreretail.in' as Em, loc_name as TrdNm from master.loc where loc = '{from_loc_code}' """
         buyer_details = f"""select gstin,gst_region,replace(bill_addr, E'\n', '') as bill_addr,bill_city,bill_pincode, loc as TO_LOC,taxpayer_type, bill_state as State,'8108138000' as Ph, 'contactus@moreretail.in' as Em, loc_name as TrdNm from master.loc where loc = '{to_loc_code}' """
 
-        with postgres_c_docs.connect() as conn:
+        with postgres_c.connect() as conn:
             seller_df = pd.read_sql(seller_details, con=conn)
             buyer_df = pd.read_sql(buyer_details, con=conn)
 
@@ -69,7 +69,7 @@ def generate_challan(event, token_data=None, auth=None):
             gstin AS f_gstin
             FROM master.loc WHERE loc = :floc_code
         """)
-        with postgres_c_docs.connect() as conn:
+        with postgres_c.connect() as conn:
             from_loc_df = pd.read_sql(from_loc_details_sql, con=conn, params={'floc_code': from_loc_code})
 
         # 3. SECURE QUERY: To Location Details
@@ -80,7 +80,7 @@ def generate_challan(event, token_data=None, auth=None):
             gstin AS t_gstin
             FROM master.loc WHERE loc = :tloc_code
         """)
-        with postgres_c_docs.connect() as conn:
+        with postgres_c.connect() as conn:
             to_loc_df = pd.read_sql(to_loc_details_sql, con=conn, params={'tloc_code': to_loc_code})
         
         # --- END DATABASE TRANSACTION ---
@@ -137,7 +137,7 @@ def generate_challan(event, token_data=None, auth=None):
         user_id = token_data.get('domain_id') if token_data else 'system'
         service = 'generate_delivery_challan'
         source = 'supertax'
-        log_id = log_supertax_request(service, source, user_id, dc_payload, postgres_c_docs)
+        log_id = log_supertax_request(service, source, user_id, dc_payload, postgres_c)
 
         start_time = datetime.now()
         # Invoke the Supertax Lambda ASYNCHRONOUSLY
@@ -160,7 +160,7 @@ def generate_challan(event, token_data=None, auth=None):
                 log_id=log_id,
                 response_payload=response_data,
                 response_time_stamp=end_time,
-                postgres_c=postgres_c_docs
+                postgres_c=postgres_c
             )
         
         logger.info(f"Supertax API response for BOL {bol_no}: status={res.status_code}, time={response_time_ms}ms")
@@ -267,7 +267,7 @@ def generate_bulk_dcs(event, token_data=None):
             AND s.bol_no IS NOT NULL
             AND sl.gstin = bl.gstin
         """)
-        with postgres_c_docs.connect() as connection:
+        with postgres_c.connect() as connection:
             bol_df = pd.read_sql(bol_sql, con=connection, params={'trip_id': str(trip_id), 'from_loc': from_loc})
 
         bol_list = bol_df['bol_no'].tolist()
