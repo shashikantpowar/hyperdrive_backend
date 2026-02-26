@@ -75,28 +75,6 @@ postgres_c = create_engine(
     connect_args={"application_name": APP_NAME,"connect_timeout": 5}
 )
 
-postgres_c_docs = create_engine(
-    f"postgresql://{DB_USER}:{encoded_password}@{DB_HOST}:{DB_PORT}/{DB_NAME}",
-    pool_size=1,
-    max_overflow=2,
-    pool_pre_ping=True,
-    pool_recycle=300,
-    pool_timeout=10,
-    echo=False,
-    connect_args={"application_name": "hyperdrive_trips_doc_gen","connect_timeout": 5}
-)
-
-postgres_c_update = create_engine(
-    f"postgresql://{DB_USER}:{encoded_password}@{DB_HOST}:{DB_PORT}/{DB_NAME}",
-    pool_size=1,
-    max_overflow=2,
-    pool_pre_ping=True,
-    pool_recycle=300,
-    pool_timeout=10,
-    echo=False,
-    connect_args={"application_name": "hyperdrive_trips_update","connect_timeout": 5}
-)
-
 DBSession = sessionmaker(bind=postgres_c)
 
 @contextmanager
