@@ -542,11 +542,11 @@ class FleetService:
                       {trip_match_condition}
                 )
                 AND fm.is_active = true 
-                    AND fm.permit_valid_upto::date >= :valid_upto 
+                    AND (fm.permit_valid_upto::date >= :valid_upto 
                     AND fm.pucc_upto >= :valid_upto 
                     AND fm.insurance_upto >= :valid_upto
                     AND fm.is_gps_enabled = TRUE
-                    AND fm.approval_status in ('Approved','approved')
+                    AND fm.approval_status in ('Approved','approved')) OR fm.is_market_vehicle = TRUE
             """)
             query_params["trip_id_param"] = tid_param
             query_params["valid_upto"] = datetime.now(timezone(timedelta(hours=5, minutes=30))).strftime("%Y-%m-%d")
