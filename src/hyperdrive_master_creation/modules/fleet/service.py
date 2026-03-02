@@ -596,6 +596,7 @@ class FleetService:
                 fm.created_at::varchar,
                 fm.updated_at::varchar,
                 fm.created_by,
+                fm.is_market_vehicle,
                 CONCAT('{secrets.DOCUVERSE_DASHBOARD_URL}&docId=', fm.rc_doc_id) AS docuverse_link,
                 -- Enrichment fields from vehicle_attributes
                 (va.vehicle_details::jsonb -> 'data' ->> 'rc_status') AS rc_status,
