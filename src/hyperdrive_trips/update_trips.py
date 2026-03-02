@@ -1099,6 +1099,7 @@ def assign_vehicle(event, token_data=None, _is_global=False, _allowed_locations=
         contract_id = payload.get('contractId', None)
         vendor_id = payload.get('vendorId')
         driver_ph_no = payload.get('driverPhNo')
+        is_market_vehicle = payload.get('isMarketVehicle')
 
         # Validate required fields
         if trip_id is None:
@@ -1283,7 +1284,7 @@ def assign_vehicle(event, token_data=None, _is_global=False, _allowed_locations=
                 rate_df = pd.read_sql(rate_id_check_sql, con=connection, params=rate_id_check_params)
             
             rate_id = None
-            if is_fr:
+            if is_fr or is_market_vehicle:
                 pass
             else:
                 if rate_df.empty or pd.isna(rate_df.iloc[0]['rate_id']):
@@ -1367,6 +1368,7 @@ def add_market_vehicle(event, token_data=None, _is_global=False, _allowed_locati
     vehicle_type = payload.get("vehicleType")
     payload_wt = payload.get("payloadWt")
     volume_cft = payload.get("volumeCft")
+    trip_cost = payload.get("tripCost")
     user_id = token_data.get('employee_id') if token_data else None
 
     try:
@@ -1453,6 +1455,21 @@ def add_market_vehicle(event, token_data=None, _is_global=False, _allowed_locati
             ).fetchone()
             
             fleet_id = result[0]
+            # Insert cost into trip table
+            update_trip_sql = text(f"""
+                UPDATE {HYPERDRIVE_SCHEMA}.trip
+                SET actual_cost = :trip_cost
+                WHERE trip_id = :trip_id
+                  AND is_active IS TRUE
+            """)
+
+            result = connection.execute(
+                update_trip_sql,
+                {
+                    "trip_cost": trip_cost,
+                    "trip_id": trip_id
+                }
+            )
             logger.info(f"Successfully created market vehicle {vehicle_num} with fleet_id {fleet_id}")
 
         return to_proxy_response({
