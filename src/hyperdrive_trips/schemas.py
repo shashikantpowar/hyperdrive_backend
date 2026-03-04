@@ -44,7 +44,7 @@ PRE_SIGNED_URL_POST={
   "properties": {
     "photo_type": {
       "type": "string",
-      "enum": ["preload", "postload", "padlock", "proposedDistance", "lockedPadlock", "vehicle"]
+      "enum": ["preload", "postload", "padlock", "proposedDistance", "lockedPadlock", "vehicle", "sourceSeal", "stopSeal"]
     },
     "trip_id": {
       "type": "number"
