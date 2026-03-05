@@ -10,6 +10,8 @@ from contextlib import contextmanager
 db_engine = create_engine(
     f"postgresql://{secrets.DB_USER}:{quote_plus(secrets.DB_PASS)}@{secrets.DB_HOST}:{secrets.DB_PORT}/{secrets.DB_NAME}",
     echo=False,
+    pool_size=1,
+    max_overflow=2,
     pool_pre_ping=True,  # helps with stale connections on Lambda warm starts
     pool_recycle=300, # recycle idle conns    
     connect_args={"application_name": secrets.APPLICATION_NAME},
