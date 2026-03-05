@@ -1461,7 +1461,8 @@ def add_market_vehicle(event, token_data=None, _is_global=False, _allowed_locati
             # Insert cost into trip table
             update_trip_sql = text(f"""
                 UPDATE {HYPERDRIVE_SCHEMA}.trip
-                SET actual_cost = :trip_cost
+                SET actual_cost = :trip_cost,
+                tot_trip_cost = :trip_cost
                 WHERE trip_id = :trip_id
                   AND is_active IS TRUE
             """)
@@ -1473,7 +1474,7 @@ def add_market_vehicle(event, token_data=None, _is_global=False, _allowed_locati
                     "trip_id": trip_id
                 }
             )
-            logger.info(f"Successfully created market vehicle {vehicle_num} with fleet_id {fleet_id}")
+            logger.info(f"Successfully updated cost for trip_id={trip_id} with trip_cost={trip_cost}")
 
         return to_proxy_response({
             "statusCode": 200,
