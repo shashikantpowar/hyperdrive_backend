@@ -435,8 +435,10 @@ def main(event, context=None):
                         FROM {TRAN_SCHEMA}.shipment s
                         LEFT JOIN master.loc sl ON s.from_loc = sl.loc
                         LEFT JOIN master.loc bl ON s.to_loc = bl.loc
+                        LEFT JOIN {SSP_SCHEMA}.transfer_doc td ON s.bol_no = td.request_id
                         WHERE s.trip_id = :trip_id
-                        AND s.from_loc = ANY(:from_loc)
+                        AND bl.loc_type NOT IN ('SECTOR')
+                        AND td.doc_no IS NULL
                         AND s.bol_no IS NOT NULL
                     """)
                     
