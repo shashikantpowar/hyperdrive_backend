@@ -443,21 +443,24 @@ def update_trip_track(event, token_data=None, _is_global=False, _allowed_locatio
 
             ### PADLOCK IMAGE CHECK ###
             trip_image_id = None
-            if photo_type in ('lockedPadlock','padlock') and s3_key:
+            if photo_type in ('lockedPadlock','padlock','stopSeal') and s3_key:
                 from generate_s3_urls import validate_padlock_image
-                extracted_text, err_res = validate_padlock_image(s3_key, trip_id)
-                if err_res:
-                    return err_res
-                if s3_key:
-                    try:
-                        presigned_url = s3_client.generate_presigned_url(
-                            'get_object',
-                            Params={'Bucket': S3_BUCKET, 'Key': s3_key},
-                            ExpiresIn=3600
-                        )
-                        locked_padlock_s3_download_url = presigned_url
-                    except Exception as e:
-                        locked_padlock_s3_download_url = None
+                if photo_type == 'stopSeal':
+                    pass
+                else:
+                    extracted_text, err_res = validate_padlock_image(s3_key, trip_id)
+                    if err_res:
+                        return err_res
+                    if s3_key:
+                        try:
+                            presigned_url = s3_client.generate_presigned_url(
+                                'get_object',
+                                Params={'Bucket': S3_BUCKET, 'Key': s3_key},
+                                ExpiresIn=3600
+                            )
+                            locked_padlock_s3_download_url = presigned_url
+                        except Exception as e:
+                            locked_padlock_s3_download_url = None
 
                 insert_sql = text(f"""
                     INSERT INTO {HYPERDRIVE_SCHEMA}.trip_images (image, entity_type, trip_id)
@@ -1099,6 +1102,7 @@ def assign_vehicle(event, token_data=None, _is_global=False, _allowed_locations=
         contract_id = payload.get('contractId', None)
         vendor_id = payload.get('vendorId')
         driver_ph_no = payload.get('driverPhNo')
+        is_market_vehicle = payload.get('isMarketVehicle')
 
         # Validate required fields
         if trip_id is None:
@@ -1283,7 +1287,7 @@ def assign_vehicle(event, token_data=None, _is_global=False, _allowed_locations=
                 rate_df = pd.read_sql(rate_id_check_sql, con=connection, params=rate_id_check_params)
             
             rate_id = None
-            if is_fr:
+            if is_fr or is_market_vehicle:
                 pass
             else:
                 if rate_df.empty or pd.isna(rate_df.iloc[0]['rate_id']):
@@ -1352,4 +1356,146 @@ def assign_vehicle(event, token_data=None, _is_global=False, _allowed_locations=
             error="Failed",
             status_code=500,
             details=f"Failed to assign vehicle: {str(e)}"
+        )
+
+@require_scope_or_location([TRIP_WRITE])
+def add_market_vehicle(event, token_data=None, _is_global=False, _allowed_locations=None):
+    """
+    Adds a market vehicle to fleet_mast.
+    """
+    logger.info("Adding market vehicle to fleet_mast")
+    payload = get_payload(event)
+    trip_id = payload.get("tripId")
+    vehicle_num = payload.get("vehicleNum")
+    vendor_id = payload.get("vendorId")
+    vehicle_type = payload.get("vehicleType")
+    payload_wt = payload.get("payloadWt")
+    volume_cft = payload.get("volumeCft")
+    trip_cost = payload.get("tripCost")
+    user_id = token_data.get('employee_id') if token_data else None
+
+    try:
+        with postgres_c.begin() as connection:
+            # Authorization check
+            if not _is_global:
+                if not is_user_authorized_for_trip(connection, trip_id, _allowed_locations):
+                    return error_response(
+                        error="Failed",
+                        status_code=403,
+                        details="Forbidden: You do not have permission to modify this trip."
+                    )
+
+            # Check if the vehicle already exists in fleet_mast
+            fleet_check_sql = text(f"""
+                SELECT 
+                    fleet_id, 
+                    vehicle_num,
+                    is_active
+                FROM {HYPERDRIVE_SCHEMA}.fleet_mast
+                WHERE vehicle_num = :vehicle_num
+            """)
+            fleet_result = connection.execute(
+                fleet_check_sql, 
+                {"vehicle_num": vehicle_num}
+            ).fetchone()
+            
+            if fleet_result:
+                fleet_id = fleet_result[0]
+                is_active = fleet_result[2]
+                
+                logger.warning(f"Vehicle {vehicle_num} already exists in fleet_mast with fleet_id {fleet_id}")
+                return error_response(
+                    error="Failed",
+                    status_code=409,
+                    details=f"Vehicle {vehicle_num} already exists in fleet_mast with fleet_id {fleet_id}"
+                )
+            
+            # Insert new market vehicle into fleet_mast
+            insert_fleet_sql = text(f"""
+                INSERT INTO {HYPERDRIVE_SCHEMA}.fleet_mast (
+                    vehicle_num,
+                    vendor_id,
+                    vehicle_type,
+                    payload_wt,
+                    volume_cft,
+                    is_market_vehicle,
+                    gps_device_number,
+                    approval_status,
+                    is_active,
+                    created_at,
+                    updated_at,
+                    created_by,
+                    updated_by
+                )
+                VALUES (
+                    :vehicle_num,
+                    :vendor_id,
+                    :vehicle_type,
+                    :payload_wt,
+                    :volume_cft,
+                    TRUE,
+                    '',
+                    'approved',
+                    TRUE,
+                    timezone('Asia/Kolkata', NOW()),
+                    timezone('Asia/Kolkata', NOW()),
+                    :user_id,
+                    :user_id
+                )
+                RETURNING fleet_id, vehicle_num
+            """)
+            
+            result = connection.execute(
+                insert_fleet_sql,
+                {
+                    "vehicle_num": vehicle_num,
+                    "vehicle_type": vehicle_type,
+                    "vendor_id": vendor_id,
+                    "payload_wt": payload_wt,
+                    "volume_cft": volume_cft,
+                    "user_id": user_id
+                }
+            ).fetchone()
+            
+            fleet_id = result[0]
+            # Insert cost into trip table
+            update_trip_sql = text(f"""
+                UPDATE {HYPERDRIVE_SCHEMA}.trip
+                SET actual_cost = :trip_cost,
+                tot_trip_cost = :trip_cost
+                WHERE trip_id = :trip_id
+                  AND is_active IS TRUE
+            """)
+
+            result = connection.execute(
+                update_trip_sql,
+                {
+                    "trip_cost": trip_cost,
+                    "trip_id": trip_id
+                }
+            )
+            logger.info(f"Successfully updated cost for trip_id={trip_id} with trip_cost={trip_cost}")
+
+        return to_proxy_response({
+            "statusCode": 200,
+            "msg": "Success",
+            "result": {
+                "fleetId": fleet_id,
+                "vehicleNum": vehicle_num,
+                "vehicleType": vehicle_type,
+                "vendorId": vendor_id,
+                "payloadWt": payload_wt,
+                "volumeCft": volume_cft,
+                "isMarketVehicle": True,
+                "isActive": True,
+                "addedBy": user_id
+            }
+        })
+
+    except Exception as e:
+        logger.error(f"Error adding market vehicle {vehicle_num}: {str(e)}", exc_info=True)
+        return error_response(
+            error="Failed",
+            status_code=500,
+            details=f"Failed to add market vehicle: {str(e)}"
         )

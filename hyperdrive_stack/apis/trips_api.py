@@ -347,6 +347,16 @@ class TripsApi(Construct):
             method_responses=method_response
         )
         
+        store_padlock_open_log_resource = trips_resource.add_resource("storePadlockOpenLog")
+        store_padlock_open_log_model = models["store_padlock_open_log_model"]
+        store_padlock_open_log_resource.add_method(
+            "POST",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            request_models={"application/json": store_padlock_open_log_model},
+            method_responses=method_response
+        )
+        
         # ---WMS Webhook Resource ---
         webhook_resource = trips_resource.add_resource("webhook")
         status_webhook_resource = webhook_resource.add_resource("status")
@@ -391,5 +401,15 @@ class TripsApi(Construct):
             trips_lambda_integration,
             request_validator=request_validator,
             request_models={"application/json": add_stops_model},
+            method_responses=method_response
+        )
+
+        add_market_vehicle_resource = trips_resource.add_resource("addMarketVehicle")
+        add_market_vehicle_model = models["add_market_vehicle"]
+        add_market_vehicle_resource.add_method(
+            "POST",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            request_models={"application/json": add_market_vehicle_model},
             method_responses=method_response
         )

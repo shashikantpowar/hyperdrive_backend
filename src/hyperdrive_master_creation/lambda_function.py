@@ -8,6 +8,7 @@ from utils.helper import camel_to_snake_case, validate_schema, ApiError
 from more_sso import auth_required, init_sso_config, root_auth_required
 from modules.auth.authentication import is_authorized
 from utils.http_response import error_response, success_response
+from app_config.session import db_engine
 
 logger = logging.getLogger(__name__)
 logger.setLevel(secrets.LOG_LEVEL)
@@ -157,5 +158,7 @@ def main(event, context=None):
     except Exception as err:
         logger.exception(err)
         return error_response(status_code=500, error=SOMETHING_WENT_WRONG)
+    finally:
+        db_engine.dispose()
 
 

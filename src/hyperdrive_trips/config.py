@@ -72,7 +72,7 @@ postgres_c = create_engine(
     pool_recycle=300,
     pool_timeout=10,
     echo=False,
-    connect_args={"application_name": APP_NAME,"connect_timeout": 5}
+    connect_args={"application_name": APP_NAME, "connect_timeout": 5}
 )
 
 DBSession = sessionmaker(bind=postgres_c)

@@ -17,7 +17,7 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
             required=["trip_id", "photo_type", "content_type"],
             properties={
                 "trip_id": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
-                "photo_type": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, enum=["preload", "postload", "padlock", "proposedDistance", "lockedPadlock", "vehicle"]),
+                "photo_type": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, enum=["preload", "postload", "padlock", "proposedDistance", "lockedPadlock", "vehicle", "sourceSeal", "stopSeal"]),
                 "content_type": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING)
             }
         )
@@ -88,7 +88,7 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
                 "storeId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
                 "status": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, enum=["dispatched", "arrived"]),
                 "trackId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
-                "photoType": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, enum=["preload", "postload", "padlock", "proposedDistance","lockedPadlock"]),
+                "photoType": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING, enum=["preload", "postload", "padlock", "proposedDistance", "lockedPadlock", "vehicle", "sourceSeal", "stopSeal"]),
                 "s3Key": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING)                
             }
         )
@@ -343,6 +343,44 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
         )
     )
     
+    add_market_vehicle_model = apigw.Model(
+        scope, "addMarketVehicleModel",
+        rest_api=rest_api,
+        content_type="application/json",
+        schema=apigw.JsonSchema(
+            type=apigw.JsonSchemaType.OBJECT,
+            required=["tripId", "vehicleNum", "vendorId"],
+            properties={
+                "tripId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "vehicleNum": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "vendorId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "vehicleType": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "payloadWt": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "volumeCft": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER)
+            }
+        )
+    )
+
+    store_padlock_open_log_model = apigw.Model(
+        scope, "storePadlockOpenLogModel",
+        rest_api=rest_api,
+        content_type="application/json",
+        schema=apigw.JsonSchema(
+            type=apigw.JsonSchemaType.OBJECT,
+            required=["tripId", "sdkResponse", "status"],
+            properties={
+                "tripId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "trackId": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "loc": apigw.JsonSchema(type=apigw.JsonSchemaType.INTEGER),
+                "sdkResponse": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "status": apigw.JsonSchema(type=apigw.JsonSchemaType.BOOLEAN),
+                "batteryPercentage": apigw.JsonSchema(type=apigw.JsonSchemaType.NUMBER),
+                "lat": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING),
+                "lng": apigw.JsonSchema(type=apigw.JsonSchemaType.STRING)
+            }
+        )
+    )
+    
     return {
         "presigned_url": presigned_url_model,
         "mark_non_ops": mark_non_ops_model,
@@ -361,5 +399,7 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
         "doc_gen_model": doc_gen_model,
         "doc_gen_status_webhook_model": doc_gen_status_webhook_model,
         "unassign_padlock_model": unassign_padlock_model,
-        "add_stops": add_stops_model
+        "add_stops": add_stops_model,
+        "store_padlock_open_log_model": store_padlock_open_log_model,
+        "add_market_vehicle": add_market_vehicle_model
     }
