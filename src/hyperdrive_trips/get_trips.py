@@ -99,7 +99,7 @@ def handle_get_created_trips(event, token_data=None, _is_global=False, _allowed_
         # Build the dynamic WHERE clause and parameters dictionary
         params = {}
 
-        where_clauses = ["t.trip_date > CURRENT_DATE - INTERVAL '30 days' AND (t.adhoc_approval_status in ('Approved') or adhoc_approval_status is null) AND t.trip_status <> 'NonOps'"]
+        where_clauses = ["(t.adhoc_approval_status in ('Approved') or adhoc_approval_status is null)"]
 
         # Add location-based filtering if allowed locations are specified
         if _allowed_locations and len(_allowed_locations) > 0:
@@ -116,22 +116,31 @@ def handle_get_created_trips(event, token_data=None, _is_global=False, _allowed_
         if 'user' in query_params:
             where_clauses.append("t.updated_by = :user_param")
             params['user_param'] = query_params['user']
+
         if 'tripDate' in query_params:
             where_clauses.append("t.trip_date = :trip_date_param")
             params['trip_date_param'] = query_params['tripDate']
+        else:
+            where_clauses.append("t.trip_date > CURRENT_DATE - INTERVAL '30 days'")
+
         if 'origin' in query_params:
             where_clauses.append("sl.loc = :origin_param")
             params['origin_param'] = f"{query_params['origin']}"
             # where_clauses.append("sl.loc_name ILIKE :origin_param")
             # params['origin_param'] = f"%{query_params['origin']}%"
+
         if 'destination' in query_params:
             where_clauses.append("dl.loc = :destination_param")
             params['destination_param'] = f"{query_params['destination']}"
             # where_clauses.append("dl.loc_name ILIKE :destination_param")
             # params['destination_param'] = f"%{query_params['destination']}%"
+
         if 'tripStatus' in query_params:
             where_clauses.append("t.trip_status = :status_param")
             params['status_param'] = query_params['tripStatus']
+        else:
+            where_clauses.append("t.trip_status <> 'NonOps'")
+
         if 'searchKey' in query_params:
             where_clauses.append("(t.trip_id::TEXT ILIKE :search_param OR ru.route_name ILIKE :search_param OR t.trip_reference ILIKE :search_param OR l.loc_name ILIKE :search_param OR l.loc::TEXT ILIKE :search_param)")
             params['search_param'] = f"%{query_params['searchKey']}%"
@@ -161,7 +170,7 @@ def handle_get_created_trips(event, token_data=None, _is_global=False, _allowed_
                         {WMS_SCHEMA}.dispatch d
                         LEFT JOIN master.item i ON d.item = i.item
                     WHERE
-                        d.create_date::date > CURRENT_DATE - 1
+                        d.create_date > CURRENT_DATE - 1
                     GROUP BY
                         1
                 ),
@@ -210,7 +219,7 @@ def handle_get_created_trips(event, token_data=None, _is_global=False, _allowed_
             LEFT JOIN {HYPERDRIVE_SCHEMA}.trip_track tt ON (t.trip_id = tt.trip_id) -- Join for non-ops count
             LEFT JOIN cte_wt cw ON (cw.trip_id::bigint = t.trip_id)
             LEFT JOIN cte_progress cp ON (cp.trip_id = t.trip_id)
-            LEFT JOIN master.loc l ON (tt.loc = l.loc)
+            --LEFT JOIN master.loc l ON (tt.loc = l.loc)
             WHERE
                 {where_clause_str}
             GROUP BY
