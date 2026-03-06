@@ -531,7 +531,8 @@ class FleetService:
             is_breakdown = str(params.get("is_breakdown", "false")).lower() == "true"
             
             trip_match_condition = "AND t.trip_id != :trip_id_param" if not is_breakdown else ""
-
+            if freight_method == "FR":
+                where.append(f"OR fm.is_market_vehicle = TRUE")
             where.append(f"""
                 NOT EXISTS (
                     SELECT 1 
@@ -546,7 +547,7 @@ class FleetService:
                     AND fm.pucc_upto >= :valid_upto 
                     AND fm.insurance_upto >= :valid_upto
                     AND fm.is_gps_enabled = TRUE
-                    AND fm.approval_status in ('Approved','approved')) OR fm.is_market_vehicle = TRUE
+                    AND fm.approval_status in ('Approved','approved'))
             """)
             query_params["trip_id_param"] = tid_param
             query_params["valid_upto"] = datetime.now(timezone(timedelta(hours=5, minutes=30))).strftime("%Y-%m-%d")
@@ -626,7 +627,6 @@ class FleetService:
         """)   
         # print(q, "QQQ")
         query_params.update({"limit": limit, "offset": (offset - 1) * limit})
-
         # --- Count query ---
         c = text(f"""
             SELECT COUNT(*)
