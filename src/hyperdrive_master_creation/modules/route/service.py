@@ -463,11 +463,11 @@ class RouteService:
                 "end_date": end_date,
             }).mappings().first()
 
-            if overlap:
-                return {
-                    "error": f"Overlapping active route exists: {overlap['route_name']} "
-                             f"({overlap['effective_from']} → {overlap['effective_to']})"
-                }, 409
+            # if overlap:
+            #     return {
+            #         "error": f"Overlapping active route exists: {overlap['route_name']} "
+            #                  f"({overlap['effective_from']} → {overlap['effective_to']})"
+            #     }, 409
 
         stops = payload.get("stops", [])
         if stops:
