@@ -247,8 +247,8 @@ def handle_get_created_trips(event, token_data=None, _is_global=False, _allowed_
                 {(page - 1) * page_size}
         """)
 
-        logger.info(f"Executing query with params: {params}")
-        logger.info(base_sql)
+        # logger.info(f"Executing query with params: {params}")
+        # logger.info(base_sql)
 
         with postgres_c.connect() as conn:
             total_records_df = pd.read_sql(count_sql, con=conn, params=params)
@@ -1155,7 +1155,7 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
         ORDER BY t.trip_id DESC
         LIMIT 1;
         """)
-        print("🐍 File: hyperdrive_trips/get_trips.py | Line: 1574 | trip_progress_details ~ trip_progress_sql",trip_progress_sql)
+        #print("🐍 File: hyperdrive_trips/get_trips.py | Line: 1574 | trip_progress_details ~ trip_progress_sql",trip_progress_sql)
 
         params = {'trip_id': trip_id, 'driver_ph_no': driver_ph_no}
         logger.info(f"Executing trip_progress_sql query for trip_id: {trip_id} or driver_ph_no: {driver_ph_no}")
