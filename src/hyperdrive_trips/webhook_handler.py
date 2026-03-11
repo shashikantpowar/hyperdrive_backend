@@ -146,16 +146,6 @@ def _update_main_trip_status_if_both_r2d(connection, trip_id, current_source):
     is_co_loc = coloc_row[1]  # Second column is is_co_loc
     
     # Update main trip_status if both systems report R2D OR if co-location is False
-    #if other_status == 'R2D' and is_co_loc is False:
-    # if other_status == 'R2D' or is_co_loc is False:
-    print("===========")
-    print(other_status, "OTHER STATUS")
-    print(is_co_loc, "CO LOC")
-    print(other_status == 'R2D' and is_co_loc is True)
-    print(other_status != 'R2D' and is_co_loc is False)
-    print("===========")
-    print(other_status == 'R2D' and is_co_loc is True) or (other_status != 'R2D' and is_co_loc is False)    
-    print("33333333")
     if (other_status == 'R2D' and is_co_loc is True) or (other_status != 'R2D' and is_co_loc is False):   
         reason = "Both systems report R2D" if other_status == 'R2D' else "Co-location check is False"
         logger.info(f"{reason} for trip {trip_id}. Updating main trip_status to R2D.")

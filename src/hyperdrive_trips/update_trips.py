@@ -346,6 +346,42 @@ def update_trip_status(event, token_data, _is_global=False, _allowed_locations=N
 
                     connection.execute(update_tt_sql, params)
 
+                # Check all the trip track records with loc_type = 'FC' and mark their status
+                next_fc_sql = text(f"""
+                    SELECT tt.track_id, tt.loc_arr_act, tt.loc_dep_act, tt.sequence_order
+                    FROM {HYPERDRIVE_SCHEMA}.trip_track tt
+                    LEFT JOIN master.loc l ON tt.loc = l.loc
+                    WHERE tt.trip_id = :trip_id
+                    AND tt.sequence_order > 1
+                    AND l.loc_type = 'FC'
+                """)
+
+                if_fc_next_records = connection.execute(next_fc_sql, {'trip_id': trip_id}).fetchall()
+
+                if not if_fc_next_records:
+                    logger.info(f"No FC loc_type records found for trip {trip_id}")
+                else:
+                    logger.info(f"Found {len(if_fc_next_records)} FC loc_type record(s) for trip {trip_id}, marking as Completed")
+
+                    # ✅ Update all FC stops to Completed with arrival and departure timestamps
+                    update_fc_sql = text(f"""
+                        UPDATE {HYPERDRIVE_SCHEMA}.trip_track tt
+                        SET
+                            loc_arr_act = CASE WHEN loc_arr_act IS NULL THEN timezone('Asia/Kolkata', NOW()) ELSE loc_arr_act END,
+                            loc_dep_act = CASE WHEN loc_dep_act IS NULL THEN timezone('Asia/Kolkata', NOW()) ELSE loc_dep_act END,
+                            status = 'Completed',
+                            updated_by = :user_id,
+                            updated_at = timezone('Asia/Kolkata', NOW())
+                        FROM master.loc l
+                        WHERE tt.loc = l.loc
+                        AND tt.trip_id = :trip_id
+                        AND tt.sequence_order > 1
+                        AND l.loc_type = 'FC'
+                    """)
+
+                    connection.execute(update_fc_sql, {'trip_id': trip_id, 'user_id': user_id})
+                    logger.info(f"Marked all FC stops as Completed for trip {trip_id}")
+
                 # 5. Calculate and Update Cost
                 cost_calc_sql = text(f"""
                     WITH CostCalc AS (
