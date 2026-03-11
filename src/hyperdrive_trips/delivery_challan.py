@@ -30,9 +30,9 @@ def generate_challan(event, token_data=None, auth=None):
             SELECT 
                 s.item, s.expected_qty as qty, i.item_desc, i.hsn, i.uom, ROUND(s.unit_cost,2) AS rate, 
                 ROUND(s.unit_cost * s.expected_qty,2) AS taxable_val, 
-                ROUND(COALESCE(gst.igst, 0),2) AS igst_pr, 
-                ROUND(COALESCE(gst.igst, 0) * s.unit_cost * s.expected_qty / 100,2) AS igst_amt,
-                ROUND(s.unit_cost * s.expected_qty + COALESCE(gst.igst, 0) * s.unit_cost * s.expected_qty / 100,2) AS total_val,
+                0 AS igst_pr,
+                0 AS igst_amt,
+                ROUND(s.unit_cost * s.expected_qty, 2) AS total_val,
                 s.from_loc, s.to_loc, COALESCE(s.invoice_date, CURRENT_DATE)::DATE AS invoice_date, s.order_no
             FROM {TRAN_SCHEMA}.shipment s
             LEFT JOIN master.item i ON s.item = i.item 
