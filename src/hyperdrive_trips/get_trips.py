@@ -219,7 +219,7 @@ def handle_get_created_trips(event, token_data=None, _is_global=False, _allowed_
             LEFT JOIN {HYPERDRIVE_SCHEMA}.trip_track tt ON (t.trip_id = tt.trip_id) -- Join for non-ops count
             LEFT JOIN cte_wt cw ON (cw.trip_id::bigint = t.trip_id)
             LEFT JOIN cte_progress cp ON (cp.trip_id = t.trip_id)
-            --LEFT JOIN master.loc l ON (tt.loc = l.loc)
+            LEFT JOIN master.loc l ON (tt.loc = l.loc)
             WHERE
                 {where_clause_str}
             GROUP BY
