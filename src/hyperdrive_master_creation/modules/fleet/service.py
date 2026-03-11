@@ -522,17 +522,17 @@ class FleetService:
             query_params["contract_id"] = contract_id
             if freight_method == "MGPKM":
                 where.append(f"fm.fleet_id IN (select DISTINCT pri_fleet_id from {secrets.SCHEMA}.rate_mast rm where contract_id = :contract_id)")
-            elif freight_method in ["PKM", "FR"]:
+            elif freight_method == "PKM":
                 where.append(f"fm.fleet_id NOT IN (select DISTINCT pri_fleet_id from {secrets.SCHEMA}.rate_mast rm where pri_fleet_id is not null)")                
-
+            elif freight_method == "FR":
+                where.append(f"(fm.fleet_id NOT IN (select DISTINCT pri_fleet_id from {secrets.SCHEMA}.rate_mast rm where pri_fleet_id is not null) OR fm.is_market_vehicle = TRUE)")
 
         if params.get("trip_id"):
             tid_param = params.get("trip_id")
             is_breakdown = str(params.get("is_breakdown", "false")).lower() == "true"
             
             trip_match_condition = "AND t.trip_id != :trip_id_param" if not is_breakdown else ""
-            if freight_method == "FR":
-                where.append(f"OR fm.is_market_vehicle = TRUE")
+            
             where.append(f"""
                 NOT EXISTS (
                     SELECT 1 
