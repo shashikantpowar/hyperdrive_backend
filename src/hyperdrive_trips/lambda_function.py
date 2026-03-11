@@ -24,6 +24,7 @@ import tax_invoice
 import wms_trips
 import intermediate_stop_apis
 from auth import is_authorized
+import veh_live_tracking
 from utils.constants import TOKEN_EXPIRED,INVALID_TOKEN,SOMETHING_WENT_WRONG,SUCCESS
 from more_sso import auth_required, init_sso_config, root_auth_required
 from utils.http_response import *
@@ -575,6 +576,9 @@ def main(event, context=None):
         if raw_path == '/v1/trips/addMarketVehicle':
             payload = get_payload(event)
             return update_trips.add_market_vehicle(event, token_data=token_data)
+
+        if raw_path == '/v1/trips/liveTracking':
+            return veh_live_tracking.get_live_tracking_data(event, token_data=token_data)
 
         else:
             return error_response(status_code=404, details="Endpoint not found", error="Failed")

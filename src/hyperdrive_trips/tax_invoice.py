@@ -112,7 +112,7 @@ def generate_pdf_payload(bol_no):
     return pdf_data
     
 
-def generate_tax_invoice(event, token_data=None, auth=None):
+def generate_tax_invoice(event, token_data=None, auth=None, trip_id=None):
 
     query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
     bol_no = query_params.get('bolNo')
@@ -256,6 +256,7 @@ def generate_tax_invoice(event, token_data=None, auth=None):
         "action": "generate_tax_invoice",
         "user_id": token_data.get('domain_id') if token_data else 'system',
         "module_name": SUPERTAX_URL_ENV,
+        "tags": [trip_id],
         "doc_type": "INV",
         "pdf_data": pdf_data,
         "stax_payload": {
@@ -327,7 +328,7 @@ def generate_tax_invoice(event, token_data=None, auth=None):
         logger.exception("Error generating tax invoice")
         return error_response("Failed to generate tax invoice", 500, str(e))
 
-def generate_single_tax_invoice_wrapper(event, bol_no, token_data):
+def generate_single_tax_invoice_wrapper(event, bol_no, token_data, trip_id):
     """
     Helper function to adapt the existing logic for threading.
     It creates a mock event and passes the user_id in claims.
@@ -346,7 +347,7 @@ def generate_single_tax_invoice_wrapper(event, bol_no, token_data):
         
         # Call the existing function
         # IMPORTANT: generate_tax_invoice must be able to handle the 'claims' argument
-        result = generate_tax_invoice(mock_event, token_data, auth)
+        result = generate_tax_invoice(mock_event, token_data, auth, trip_id)
         
         # Check result status
         status = 'PENDING' if result.get('status') == 'Success' else 'Failed'
@@ -438,7 +439,7 @@ def generate_bulk_tax_invoices(event, token_data=None):
         with ThreadPoolExecutor(max_workers=10) as executor:
             # Submit all tasks
             future_to_bol = {
-                executor.submit(generate_single_tax_invoice_wrapper, event, bol, token_data): bol
+                executor.submit(generate_single_tax_invoice_wrapper, event, bol, token_data, trip_id): bol
                 for bol in bol_list
             }
             
