@@ -413,3 +413,14 @@ class TripsApi(Construct):
             request_models={"application/json": add_market_vehicle_model},
             method_responses=method_response
         )
+
+        live_tracking_resource = trips_resource.add_resource("liveTracking")
+        live_tracking_resource.add_method(
+            "GET",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            request_parameters={
+                "method.request.querystring.tripId": True,
+            },
+            method_responses=method_response
+        )
