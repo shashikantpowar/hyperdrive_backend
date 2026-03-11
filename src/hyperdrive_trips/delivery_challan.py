@@ -18,7 +18,7 @@ formatter = logging.Formatter('%(asctime)s - %(levelname)s - %(message)s')
 handler.setFormatter(formatter)
 logger.addHandler(handler)
 
-def generate_challan(event, token_data=None, auth=None):
+def generate_challan(event, token_data=None, auth=None, trip_id=None):
     
     query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
     bol_no = query_params.get('bolNo')
@@ -30,9 +30,9 @@ def generate_challan(event, token_data=None, auth=None):
             SELECT 
                 s.item, s.expected_qty as qty, i.item_desc, i.hsn, i.uom, ROUND(s.unit_cost,2) AS rate, 
                 ROUND(s.unit_cost * s.expected_qty,2) AS taxable_val, 
-                ROUND(COALESCE(gst.igst, 0),2) AS igst_pr, 
-                ROUND(COALESCE(gst.igst, 0) * s.unit_cost * s.expected_qty / 100,2) AS igst_amt,
-                ROUND(s.unit_cost * s.expected_qty + COALESCE(gst.igst, 0) * s.unit_cost * s.expected_qty / 100,2) AS total_val,
+                0 AS igst_pr,
+                0 AS igst_amt,
+                ROUND(s.unit_cost * s.expected_qty, 2) AS total_val,
                 s.from_loc, s.to_loc, COALESCE(s.invoice_date, CURRENT_DATE)::DATE AS invoice_date, s.order_no
             FROM {TRAN_SCHEMA}.shipment s
             LEFT JOIN master.item i ON s.item = i.item 
@@ -99,6 +99,7 @@ def generate_challan(event, token_data=None, auth=None):
             "user_id": token_data.get('domain_id'),
             "module_name": SUPERTAX_URL_ENV,
             "doc_type": "DCN",
+            "tags": [trip_id],
             "pdf_data": {
                 "items": ItemList,
                 "total_invoice_val": total_invoice_val,
@@ -185,7 +186,7 @@ def generate_challan(event, token_data=None, auth=None):
         logger.error(f"Error in generate_challan: {str(e)}", exc_info=True)
         return error_response(error="Failed", status_code=500, details=str(e))
     
-def generate_single_dc_wrapper(event, bol_no, token_data):
+def generate_single_dc_wrapper(event, bol_no, token_data, trip_id):
     """
     Helper function to adapt the existing logic for threading.
     """
@@ -196,7 +197,7 @@ def generate_single_dc_wrapper(event, bol_no, token_data):
             'params': {'querystring': {'bolNo': str(bol_no)}} 
         }
         auth = event.get("headers").get("Authorization")
-        result = generate_challan(mock_event, token_data, auth)
+        result = generate_challan(mock_event, token_data, auth, trip_id)
         
         status = 'PENDING' if result.get('status') == 'Success' else 'Failed'
         
@@ -286,7 +287,7 @@ def generate_bulk_dcs(event, token_data=None):
         with ThreadPoolExecutor(max_workers=10) as executor:
             # Submit all tasks
             future_to_bol = {
-                executor.submit(generate_single_dc_wrapper, event, bol, token_data): bol 
+                executor.submit(generate_single_dc_wrapper, event, bol, token_data, trip_id): bol 
                 for bol in bol_list
             }
             

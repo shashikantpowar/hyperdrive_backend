@@ -27,7 +27,7 @@ def rt_function(s,c,i,ce,ad):
     # print(txtrt)
     return txtrt
 
-def generate_ewaybill(event, token_data=None, auth=None):
+def generate_ewaybill(event, token_data=None, auth=None, trip_id=None):
     
     query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
     bol_no = query_params.get('bolNo')
@@ -247,6 +247,7 @@ def generate_ewaybill(event, token_data=None, auth=None):
         payload["module_name"] = SUPERTAX_URL_ENV
         payload["request_id"] = bol_no
         payload["doc_type"] = "EWB"
+        payload["tags"] = [trip_id]
 
         # Sanitize the entire payload
         payload = sanitize_for_json(payload)
@@ -300,7 +301,7 @@ def generate_ewaybill(event, token_data=None, auth=None):
         logger.error(f"Error in generate_eway_bill: {str(e)}", exc_info=True)
         return error_response(error="Failed", status_code=500, details=str(e))
 
-def generate_single_ewaybill_wrapper(event, bol_no, token_data):
+def generate_single_ewaybill_wrapper(event, bol_no, token_data, trip_id):
     """
     Helper function to adapt the existing logic for threading.
     It creates a mock event and passes the user_id in claims.
@@ -319,7 +320,7 @@ def generate_single_ewaybill_wrapper(event, bol_no, token_data):
         
         # Call the existing function
         # IMPORTANT: generate_ewaybill must be able to handle the 'claims' argument
-        result = generate_ewaybill(mock_event, token_data, auth)
+        result = generate_ewaybill(mock_event, token_data, auth, trip_id)
 
         status = 'PENDING' if result.get('status') == 'Success' else 'Failed'
         
@@ -407,7 +408,7 @@ def generate_bulk_ewaybills(event, token_data=None):
         with ThreadPoolExecutor(max_workers=10) as executor:
             # Submit all tasks
             future_to_bol = {
-                executor.submit(generate_single_ewaybill_wrapper, event, bol, token_data): bol 
+                executor.submit(generate_single_ewaybill_wrapper, event, bol, token_data, trip_id): bol
                 for bol in bol_list
             }
             
