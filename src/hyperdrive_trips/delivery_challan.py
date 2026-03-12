@@ -99,7 +99,7 @@ def generate_challan(event, token_data=None, auth=None, trip_id=None):
             "user_id": token_data.get('domain_id'),
             "module_name": SUPERTAX_URL_ENV,
             "doc_type": "DCN",
-            "tags": [trip_id],
+            "tags": [str(trip_id)],
             "pdf_data": {
                 "items": ItemList,
                 "total_invoice_val": total_invoice_val,
@@ -267,6 +267,7 @@ def generate_bulk_dcs(event, token_data=None):
                         ))
             AND s.bol_no IS NOT NULL
             AND sl.gstin = bl.gstin
+            AND bl.loc_type NOT IN ('SECTOR')
         """)
         with postgres_c.connect() as connection:
             bol_df = pd.read_sql(bol_sql, con=connection, params={'trip_id': str(trip_id), 'from_loc': from_loc})
