@@ -64,7 +64,7 @@ class HyperdriveUatStack(Stack):
                 "BASE_URL": "https://fleet.dev.more.in/",
                 "SSO_AUDIENCE": "fleet_uat",
                 "HYPERDRIVE_FOLDER": "hyperdrive_uat",
-                "DOCUVERSE_API_URL" : "https://dev.internal.api.more.in/doc/"
+                "DOCUVERSE_API_URL" : "https://dev.api.more.in/doc/"
             }
         )
         
