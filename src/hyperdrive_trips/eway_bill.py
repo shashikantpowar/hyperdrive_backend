@@ -76,9 +76,9 @@ def generate_ewaybill(event, token_data=None, auth=None, trip_id=None):
         from master.loc l
         INNER JOIN master.state_code sc ON l.ship_state = sc.bill_state_code
         where loc = '{seller_loc}' """
-        buyer_details = f"""select gstin,gst_region,replace(bill_addr, E'\n', '') as bill_addr,bill_city,bill_pincode, loc as TO_LOC,gst_region_desc,sc.state_code as state_code,taxpayer_type 
+        buyer_details = f"""select gstin,gst_region,replace(bill_addr, E'\n', '') as bill_addr,bill_city,bill_pincode, loc as TO_LOC,gst_region_desc,COALESCE(sc.state_code, l.bill_state) as state_code,taxpayer_type
         from master.loc l
-        INNER JOIN master.state_code sc ON l.ship_state = sc.bill_state_code
+        LEFT JOIN master.state_code sc ON l.ship_state = sc.bill_state_code
         where loc = '{buyer_loc}' """
         with postgres_c.connect() as conn:
             seller_df = pd.read_sql(seller_details, con=conn)
@@ -375,6 +375,7 @@ def generate_bulk_ewaybills(event, token_data=None):
         bol_sql = text(f"""
             SELECT DISTINCT s.bol_no
             FROM {TRAN_SCHEMA}.shipment s
+            LEFT JOIN master.loc bl ON s.to_loc = bl.loc
             WHERE s.trip_id = :trip_id
             AND (s.from_loc = ANY(:from_loc)
                             OR s.to_loc = ANY (
@@ -387,6 +388,7 @@ def generate_bulk_ewaybills(event, token_data=None):
                             )
                         ))
             AND s.bol_no IS NOT NULL
+            AND bl.loc_type NOT IN ('SECTOR')
         """)
         with postgres_c.connect() as connection:
             bol_df = pd.read_sql(bol_sql, con=connection, params={'trip_id': str(trip_id), 'from_loc': from_loc})
