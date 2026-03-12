@@ -17,6 +17,8 @@ handler.setFormatter(formatter)
 logger.addHandler(handler)
 
 def _get_or_fetch_distance(s, from_loc: int, to_loc: int) -> tuple[float, int]:
+    if from_loc == to_loc:
+        return 0, 0
     sel = text(f"""
         SELECT distance_google AS distance_km, duration_google AS duration_min
         FROM {HYPERDRIVE_SCHEMA}.distance_matrix
