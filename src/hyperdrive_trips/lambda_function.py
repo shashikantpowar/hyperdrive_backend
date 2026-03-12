@@ -439,7 +439,7 @@ def main(event, context=None):
                         LEFT JOIN {SSP_SCHEMA}.transfer_doc td ON s.bol_no = td.request_id
                         WHERE s.trip_id = :trip_id
                         AND bl.loc_type NOT IN ('SECTOR')
-                        AND td.doc_no IS NULL
+                        AND td.pdf_status <> 'SUCCESS'
                         AND s.bol_no IS NOT NULL
                     """)
                     
