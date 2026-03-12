@@ -375,6 +375,7 @@ def generate_bulk_ewaybills(event, token_data=None):
         bol_sql = text(f"""
             SELECT DISTINCT s.bol_no
             FROM {TRAN_SCHEMA}.shipment s
+            LEFT JOIN master.loc bl ON s.to_loc = bl.loc
             WHERE s.trip_id = :trip_id
             AND (s.from_loc = ANY(:from_loc)
                             OR s.to_loc = ANY (
@@ -387,6 +388,7 @@ def generate_bulk_ewaybills(event, token_data=None):
                             )
                         ))
             AND s.bol_no IS NOT NULL
+            AND bl.loc_type NOT IN ('SECTOR')
         """)
         with postgres_c.connect() as connection:
             bol_df = pd.read_sql(bol_sql, con=connection, params={'trip_id': str(trip_id), 'from_loc': from_loc})
