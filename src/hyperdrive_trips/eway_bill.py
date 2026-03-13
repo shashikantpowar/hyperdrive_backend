@@ -247,7 +247,7 @@ def generate_ewaybill(event, token_data=None, auth=None, trip_id=None):
         payload["module_name"] = SUPERTAX_URL_ENV
         payload["request_id"] = bol_no
         payload["doc_type"] = "EWB"
-        payload["tags"] = [trip_id]
+        #payload["tags"] = [str(trip_id)]
 
         # Sanitize the entire payload
         payload = sanitize_for_json(payload)

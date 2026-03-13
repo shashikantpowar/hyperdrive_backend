@@ -99,7 +99,7 @@ def generate_challan(event, token_data=None, auth=None, trip_id=None):
             "user_id": token_data.get('domain_id'),
             "module_name": SUPERTAX_URL_ENV,
             "doc_type": "DCN",
-            "tags": [str(trip_id)],
+            #"tags": [str(trip_id)],
             "pdf_data": {
                 "items": ItemList,
                 "total_invoice_val": total_invoice_val,
