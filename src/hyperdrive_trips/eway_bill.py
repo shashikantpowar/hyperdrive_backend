@@ -76,9 +76,9 @@ def generate_ewaybill(event, token_data=None, auth=None, trip_id=None):
         from master.loc l
         INNER JOIN master.state_code sc ON l.ship_state = sc.bill_state_code
         where loc = '{seller_loc}' """
-        buyer_details = f"""select gstin,gst_region,replace(bill_addr, E'\n', '') as bill_addr,bill_city,bill_pincode, loc as TO_LOC,gst_region_desc,sc.state_code as state_code,taxpayer_type 
+        buyer_details = f"""select gstin,gst_region,replace(bill_addr, E'\n', '') as bill_addr,bill_city,bill_pincode, loc as TO_LOC,gst_region_desc,COALESCE(sc.state_code, l.bill_state) as state_code,taxpayer_type
         from master.loc l
-        INNER JOIN master.state_code sc ON l.ship_state = sc.bill_state_code
+        LEFT JOIN master.state_code sc ON l.ship_state = sc.bill_state_code
         where loc = '{buyer_loc}' """
         with postgres_c.connect() as conn:
             seller_df = pd.read_sql(seller_details, con=conn)
@@ -247,7 +247,7 @@ def generate_ewaybill(event, token_data=None, auth=None, trip_id=None):
         payload["module_name"] = SUPERTAX_URL_ENV
         payload["request_id"] = bol_no
         payload["doc_type"] = "EWB"
-        payload["tags"] = [trip_id]
+        #payload["tags"] = [str(trip_id)]
 
         # Sanitize the entire payload
         payload = sanitize_for_json(payload)
