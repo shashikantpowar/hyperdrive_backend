@@ -623,7 +623,7 @@ def propose_updated_distance(event, token_data=None, _is_global=False, _allowed_
 
             trip_km_sql = text(f"""
             SELECT
-                COALESCE(t.actual_km,0) AS actual_km, t.route_id
+                COALESCE(t.manual_rev_km, t.nonops_rev_km, t.actual_km,0) AS actual_km, t.route_id
             FROM
                 {HYPERDRIVE_SCHEMA}.trip t
             WHERE
