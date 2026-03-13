@@ -21,13 +21,13 @@ handler.setFormatter(formatter)
 logger.addHandler(handler)
 
 provider_table_map = {
-            "wheelseye": {"table": "gps_wheels_eye", "datetime_col": "created_date", "vehicle_num":"vehicle_num", "lat_col": "latitude", "lng_col": "longitude"},
+            "wheels_eye": {"table": "gps_wheels_eye", "datetime_col": "created_date", "vehicle_num":"vehicle_num", "lat_col": "latitude", "lng_col": "longitude"},
             "alphatech": {"table": "gps_alphatech", "datetime_col": "datetime","vehicle_num":"vehicle_no", "lat_col": "latitude", "lng_col": "longitude"},
-            "compasstransight": {"table": "gps_transight", "datetime_col": "time","vehicle_num":"vehicle", "lat_col": "latitude", "lng_col": "longitude"},
+            "transight": {"table": "gps_transight", "datetime_col": "time","vehicle_num":"vehicle", "lat_col": "latitude", "lng_col": "longitude"},
             "fleetx": {"table": "gps_fleetx", "datetime_col": "last_updated_at","vehicle_num":"vehicle_number", "lat_col": "latitude", "lng_col": "longitude"},
             "jtrack": {"table": "gps_jtrack", "datetime_col": "gps_datetime","vehicle_num":"vehicle_number", "lat_col": "lat_message", "lng_col": "lon_message"},
             "hitecpoint": {"table": "gps_hitecpoint", "datetime_col": "lastdate","vehicle_num":"veh_name", "lat_col": "latitude", "lng_col": "longitude"},
-            "apmkingstrack": {"table": "gps_apm_kingstrack", "datetime_col": "timestamp","vehicle_num":"plate_no", "lat_col": "latitude", "lng_col": "longitude"},
+            "apm_kingstrack": {"table": "gps_apm_kingstrack", "datetime_col": "timestamp","vehicle_num":"plate_no", "lat_col": "latitude", "lng_col": "longitude"},
             "loconav": {"table": "gps_loconav", "datetime_col": "location_timestamp","vehicle_num":"vehicle_number", "lat_col": "latitude", "lng_col": "longitude"},
             "kttelemetic": {"table": "gps_kttelemetic", "datetime_col": "timestamp","vehicle_num":"vehicle", "lat_col": "latitude", "lng_col": "longitude"},
             "navilap": {"table": "gps_navilap", "datetime_col": "timestamp","vehicle_num":"vehicle_no", "lat_col": "latitude", "lng_col": "longitude"},
