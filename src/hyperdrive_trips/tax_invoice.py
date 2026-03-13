@@ -256,7 +256,7 @@ def generate_tax_invoice(event, token_data=None, auth=None, trip_id=None):
         "action": "generate_tax_invoice",
         "user_id": token_data.get('domain_id') if token_data else 'system',
         "module_name": SUPERTAX_URL_ENV,
-        "tags": [str(trip_id)],
+        #"tags": [str(trip_id)],
         "doc_type": "INV",
         "pdf_data": pdf_data,
         "stax_payload": {
