@@ -667,7 +667,7 @@ def propose_updated_distance(event, token_data=None, _is_global=False, _allowed_
             print("🐍 File: hyperdrive_trips/get_trips.py | Line: 1681 | propose_updated_distance ~ cost_result",cost_result)
             proposed_freight_cost = float(cost_result.iloc[0]['proposed_freight_cost'])
 
-            if updated_km - actual_km < actual_km * 0.05:
+            if (updated_km - actual_km) < 10 and (updated_km - actual_km) < actual_km * 0.05:
                 approval_status = 'Approved'
                 response_status = 'Approved'
             else:
