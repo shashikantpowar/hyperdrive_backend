@@ -486,7 +486,7 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
                 kloc.loc_name AS sink_loc_name,
                 kloc.latitude AS sink_loc_latitude,
                 kloc.longitude AS sink_loc_longitude,
-                COALESCE(nonops_rev_km, actual_km) AS est_km,
+                COALESCE(rev_km, actual_km) AS est_km,
                 COALESCE(nonops_rev_time, actual_time, est_time) AS est_time,
                 COALESCE(frequency::json, '[]'::json) AS frequency,
                 rm.toll_cost,

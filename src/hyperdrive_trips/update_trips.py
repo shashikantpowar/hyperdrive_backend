@@ -391,13 +391,13 @@ def update_trip_status(event, token_data, _is_global=False, _allowed_locations=N
                             tp.trip_id,
                             CASE
                                 WHEN cm.freight_method = 'FR' THEN rtm.trip_rate
-                                WHEN cm.freight_method = 'PKM' THEN (COALESCE(tp.nonops_rev_km, tp.actual_km) * rtm.per_km_rate)
-                                ELSE ((rtm.mg_amount / rtm.min_guarantee_km) * COALESCE(tp.nonops_rev_km, tp.actual_km))
+                                WHEN cm.freight_method = 'PKM' THEN (COALESCE(tp.rev_km, tp.actual_km) * rtm.per_km_rate)
+                                ELSE ((rtm.mg_amount / rtm.min_guarantee_km) * COALESCE(tp.rev_km, tp.actual_km))
                             END::FLOAT AS calculated_actual_cost,
                             CASE
                                 WHEN cm.freight_method = 'FR' THEN COALESCE(tp.manual_rev_cost,rtm.trip_rate,0)  + COALESCE(rm.toll_cost, 0)
-                                WHEN cm.freight_method = 'PKM' THEN (COALESCE(tp.nonops_rev_km, tp.actual_km) * rtm.per_km_rate) + COALESCE(rm.toll_cost, 0)
-                                ELSE ((rtm.mg_amount / rtm.min_guarantee_km) * COALESCE(tp.nonops_rev_km, tp.actual_km)) + COALESCE(rm.toll_cost, 0)
+                                WHEN cm.freight_method = 'PKM' THEN (COALESCE(tp.rev_km, tp.actual_km) * rtm.per_km_rate) + COALESCE(rm.toll_cost, 0)
+                                ELSE ((rtm.mg_amount / rtm.min_guarantee_km) * COALESCE(tp.rev_km, tp.actual_km)) + COALESCE(rm.toll_cost, 0)
                             END::FLOAT AS calculated_total_cost
                         FROM
                             {HYPERDRIVE_SCHEMA}.trip tp
@@ -706,6 +706,7 @@ def propose_updated_distance(event, token_data=None, _is_global=False, _allowed_
             update_sql = text(f"""
             UPDATE {HYPERDRIVE_SCHEMA}.trip
             SET manual_rev_km = :updated_km,
+                rev_km = :updated_km,
                 manual_rev_km_reason = :reason,
                 manual_rev_km_approval = :approval_status,
                 manual_rev_cost = :cost,
@@ -1089,11 +1090,37 @@ def mark_non_ops_route(event, token_data=None, _is_global=False, _allowed_locati
             # 7. Update the Trip with new distance
             # if total_km >= 0:
             update_trip_sql = text(f"""
-                UPDATE {HYPERDRIVE_SCHEMA}.trip
+                WITH CostCalc AS (
+                    SELECT
+                        tp.trip_id,
+                        COALESCE(tp.manual_rev_km, :total_km) AS calculated_rev_km,
+                        CASE
+                            WHEN cm.freight_method = 'FR' THEN rtm.trip_rate
+                            WHEN cm.freight_method = 'PKM' THEN (COALESCE(tp.manual_rev_km, :total_km) * rtm.per_km_rate)
+                            ELSE ((rtm.mg_amount / rtm.min_guarantee_km) * COALESCE(tp.manual_rev_km, :total_km))
+                        END::FLOAT AS calculated_actual_cost,
+                        CASE
+                            WHEN cm.freight_method = 'FR' THEN COALESCE(tp.manual_rev_cost,rtm.trip_rate,0) + COALESCE(tp.toll_cost, rm.toll_cost, 0) + COALESCE(tp.other_charges, 0)
+                            WHEN cm.freight_method = 'PKM' THEN (COALESCE(tp.manual_rev_km, :total_km) * rtm.per_km_rate) + COALESCE(tp.toll_cost, rm.toll_cost, 0) + COALESCE(tp.other_charges, 0)
+                            ELSE ((rtm.mg_amount / rtm.min_guarantee_km) * COALESCE(tp.manual_rev_km, :total_km)) + COALESCE(tp.toll_cost, rm.toll_cost, 0) + COALESCE(tp.other_charges, 0)
+                        END::FLOAT AS calculated_total_cost
+                    FROM
+                        {HYPERDRIVE_SCHEMA}.trip tp
+                        LEFT JOIN {HYPERDRIVE_SCHEMA}.route_mast rm ON rm.route_id = tp.route_id
+                        LEFT JOIN {HYPERDRIVE_SCHEMA}.rate_mast rtm ON rtm.rate_id = tp.rate_id
+                        LEFT JOIN {HYPERDRIVE_SCHEMA}.contract_mast cm ON cm.contract_id = rtm.contract_id
+                    WHERE
+                        tp.trip_id = :trip_id
+                )
+                UPDATE {HYPERDRIVE_SCHEMA}.trip t
                 SET nonops_rev_km = :total_km,
                     nonops_rev_time = :total_min,
+                    rev_km = c.calculated_rev_km,
+                    actual_cost = COALESCE(c.calculated_actual_cost, t.actual_cost),
+                    tot_trip_cost = COALESCE(c.calculated_total_cost, t.tot_trip_cost),
                     updated_at = timezone('Asia/Kolkata', NOW())
-                WHERE trip_id = :trip_id
+                FROM CostCalc c
+                WHERE t.trip_id = c.trip_id
             """)
             connection.execute(update_trip_sql, {
                 'total_km': float(total_km), 
