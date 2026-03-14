@@ -646,7 +646,7 @@ def propose_updated_distance(event, token_data=None, _is_global=False, _allowed_
                 CASE
                     WHEN cm.freight_method = 'FR' THEN rtm.trip_rate
                     WHEN cm.freight_method = 'PKM' THEN (:updated_km * rtm.per_km_rate)
-                    ELSE ((rtm.mg_amount / rtm.min_guarantee_km) * :updated_km)
+                    ELSE ((rtm.mg_amount::float / rtm.min_guarantee_km) * :updated_km)
                 END::FLOAT AS proposed_freight_cost
             FROM
                 {HYPERDRIVE_SCHEMA}.trip tp
