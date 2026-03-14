@@ -21,19 +21,19 @@ handler.setFormatter(formatter)
 logger.addHandler(handler)
 
 provider_table_map = {
-            "wheels_eye": {"table": "gps_wheels_eye", "datetime_col": "created_date", "vehicle_num":"vehicle_num", "lat_col": "latitude", "lng_col": "longitude"},
-            "alphatech": {"table": "gps_alphatech", "datetime_col": "datetime","vehicle_num":"vehicle_no", "lat_col": "latitude", "lng_col": "longitude"},
-            "transight": {"table": "gps_transight", "datetime_col": "time","vehicle_num":"vehicle", "lat_col": "latitude", "lng_col": "longitude"},
-            "fleetx": {"table": "gps_fleetx", "datetime_col": "last_updated_at","vehicle_num":"vehicle_number", "lat_col": "latitude", "lng_col": "longitude"},
-            "jtrack": {"table": "gps_jtrack", "datetime_col": "gps_datetime","vehicle_num":"vehicle_number", "lat_col": "lat_message", "lng_col": "lon_message"},
-            "hitecpoint": {"table": "gps_hitecpoint", "datetime_col": "lastdate","vehicle_num":"veh_name", "lat_col": "latitude", "lng_col": "longitude"},
-            "apm_kingstrack": {"table": "gps_apm_kingstrack", "datetime_col": "timestamp","vehicle_num":"plate_no", "lat_col": "latitude", "lng_col": "longitude"},
-            "loconav": {"table": "gps_loconav", "datetime_col": "location_timestamp","vehicle_num":"vehicle_number", "lat_col": "latitude", "lng_col": "longitude"},
-            "kttelemetic": {"table": "gps_kttelemetic", "datetime_col": "timestamp","vehicle_num":"vehicle", "lat_col": "latitude", "lng_col": "longitude"},
-            "navilap": {"table": "gps_navilap", "datetime_col": "timestamp","vehicle_num":"vehicle_no", "lat_col": "latitude", "lng_col": "longitude"},
-            "gati": {"table": "gps_gati", "datetime_col": "last_update","vehicle_num":"name", "lat_col": "latitude", "lng_col": "longitude"},
-            "volty": {"table": "gps_volty", "datetime_col": "time","vehicle_num":"regno", "lat_col": "lat", "lng_col": "lon"},
-            "pidge": {"table": "gps_pidge", "datetime_col": "dttime","vehicle_num":"vname", "lat_col": "lat", "lng_col": "lngt"}
+            "wheels_eye": {"table": "gps_wheels_eye", "datetime_col": "created_at", "vehicle_num":"vehicle_number", "lat_col": "latitude", "lng_col": "longitude"},
+            "alphatech": {"table": "gps_alphatech", "datetime_col": "created_at","vehicle_num":"vehicle_no", "lat_col": "latitude", "lng_col": "longitude"},
+            "transight": {"table": "gps_transight", "datetime_col": "created_at","vehicle_num":"vehicle", "lat_col": "latitude", "lng_col": "longitude"},
+            "fleetx": {"table": "gps_fleetx", "datetime_col": "created_at","vehicle_num":"vehicle_number", "lat_col": "latitude", "lng_col": "longitude"},
+            "jtrack": {"table": "gps_jtrack", "datetime_col": "created_at","vehicle_num":"vehicle_number", "lat_col": "lat_message", "lng_col": "lon_message"},
+            "hitecpoint": {"table": "gps_hitecpoint", "datetime_col": "created_at","vehicle_num":"veh_name", "lat_col": "latitude", "lng_col": "longitude"},
+            "apm_kingstrack": {"table": "gps_apm_kingstrack", "datetime_col": "created_at","vehicle_num":"plate_no", "lat_col": "latitude", "lng_col": "longitude"},
+            "loconav": {"table": "gps_loconav", "datetime_col": "created_at","vehicle_num":"vehicle_number", "lat_col": "latitude", "lng_col": "longitude"},
+            "kttelemetic": {"table": "gps_kttelemetic", "datetime_col": "created_at","vehicle_num":"vehicle", "lat_col": "latitude", "lng_col": "longitude"},
+            "navilap": {"table": "gps_navilap", "datetime_col": "created_at","vehicle_num":"vehicle_no", "lat_col": "latitude", "lng_col": "longitude"},
+            "gati": {"table": "gps_gati", "datetime_col": "created_at","vehicle_num":"name", "lat_col": "latitude", "lng_col": "longitude"},
+            "volty": {"table": "gps_volty", "datetime_col": "created_at","vehicle_num":"regno", "lat_col": "lat", "lng_col": "lon"},
+            "pidge": {"table": "gps_pidge", "datetime_col": "created_at","vehicle_num":"vname", "lat_col": "lat", "lng_col": "lngt"}
         }
 
 def get_vehicle_gps_data(trip_id):
@@ -68,12 +68,13 @@ def get_vehicle_gps_data(trip_id):
         lat_col = prov["lat_col"]
         lng_col = prov["lng_col"]
         dt_col = prov["datetime_col"]
+        veh_col = prov["vehicle_num"]
 
         if max_time:
             gps_rows = conn.execute(text(f"""
                 SELECT {lat_col}, {lng_col}, {dt_col}
                 FROM fms_prod.gps_{gps_provider}
-                WHERE {prov["vehicle_num"]} = :vehicle_num
+                WHERE {veh_col} = :vehicle_num
                   AND {dt_col} BETWEEN :min_time AND :max_time
                 ORDER BY {dt_col}
             """), {"vehicle_num": vehicle_number, "min_time": min_time, "max_time": max_time}).fetchall()
@@ -81,7 +82,7 @@ def get_vehicle_gps_data(trip_id):
             gps_rows = conn.execute(text(f"""
                 SELECT {lat_col}, {lng_col}, {dt_col}
                 FROM fms_prod.gps_{gps_provider}
-                WHERE {prov["vehicle_num"]} = :vehicle_num
+                WHERE {veh_col} = :vehicle_num
                   AND {dt_col} >= :min_time
                 ORDER BY {dt_col}
             """), {"vehicle_num": vehicle_number, "min_time": min_time}).fetchall()
@@ -90,12 +91,13 @@ def get_vehicle_gps_data(trip_id):
             SELECT
                 tt.loc_type,
                 l.loc_name,
+                l.latitude,
+                l.longitude,
                 COALESCE(tt.loc_arr_act, tt.loc_dep_act) AS ref_time
             FROM {HYPERDRIVE_SCHEMA}.trip_track tt
             LEFT JOIN master.loc l ON l.loc = tt.loc
             WHERE tt.trip_id = :trip_id
               AND tt.is_active IS TRUE
-              AND COALESCE(tt.loc_arr_act, tt.loc_dep_act) IS NOT NULL
             ORDER BY tt.sequence_order
         """), {"trip_id": trip_id}).fetchall()
 
@@ -104,23 +106,45 @@ def get_vehicle_gps_data(trip_id):
                 return dt.replace(tzinfo=None)
             return dt
 
-        normalized = [
-            (loc_type, loc_name, _strip_tz(ref_time))
-            for loc_type, loc_name, ref_time in loc_rows
-        ]
-        loc_queue = sorted(normalized, key=lambda r: r[2])
+        timed_locs = []
+        null_locs = []
+        for loc_type, loc_name, loc_lat, loc_lng, ref_time in loc_rows:
+            if ref_time is not None:
+                timed_locs.append((loc_type, loc_name, loc_lat, loc_lng, _strip_tz(ref_time)))
+            else:
+                null_locs.append((loc_type, loc_name, loc_lat, loc_lng))
+
+        loc_queue = sorted(timed_locs, key=lambda r: r[4])
         loc_idx = 0
         gps_data = []
+
         for gps_row in gps_rows:
-            point = {
-                'position': [float(gps_row[0]), float(gps_row[1])],
-                'timestamp': gps_row[2].isoformat() if hasattr(gps_row[2], 'isoformat') else str(gps_row[2])
-            }
-            if loc_idx < len(loc_queue) and gps_row[2] >= loc_queue[loc_idx][2]:
-                point['locType'] = loc_queue[loc_idx][0]
-                point['locName'] = loc_queue[loc_idx][1]
+            gps_ts = _strip_tz(gps_row[2])
+            if loc_idx < len(loc_queue) and gps_ts >= loc_queue[loc_idx][4]:
+                loc_type, loc_name, loc_lat, loc_lng, _ = loc_queue[loc_idx]
+                pos = [float(loc_lat), float(loc_lng)] if loc_lat is not None and loc_lng is not None else [float(gps_row[0]), float(gps_row[1])]
+                point = {
+                    'position': pos,
+                    'timestamp': gps_row[2].isoformat() if hasattr(gps_row[2], 'isoformat') else str(gps_row[2]),
+                    'locType': loc_type,
+                    'locName': loc_name,
+                }
                 loc_idx += 1
+            else:
+                point = {
+                    'position': [float(gps_row[0]), float(gps_row[1])],
+                    'timestamp': gps_row[2].isoformat() if hasattr(gps_row[2], 'isoformat') else str(gps_row[2]),
+                }
             gps_data.append(point)
+
+        for loc_type, loc_name, loc_lat, loc_lng in null_locs:
+            if loc_lat is not None and loc_lng is not None:
+                gps_data.append({
+                    'position': [float(loc_lat), float(loc_lng)],
+                    'timestamp': None,
+                    'locType': loc_type,
+                    'locName': loc_name,
+                })
 
         return gps_data
 

@@ -623,7 +623,7 @@ def propose_updated_distance(event, token_data=None, _is_global=False, _allowed_
 
             trip_km_sql = text(f"""
             SELECT
-                COALESCE(t.actual_km,0) AS actual_km, t.route_id
+                COALESCE(t.manual_rev_km, t.nonops_rev_km, t.actual_km,0) AS actual_km, t.route_id
             FROM
                 {HYPERDRIVE_SCHEMA}.trip t
             WHERE
@@ -667,7 +667,7 @@ def propose_updated_distance(event, token_data=None, _is_global=False, _allowed_
             print("🐍 File: hyperdrive_trips/get_trips.py | Line: 1681 | propose_updated_distance ~ cost_result",cost_result)
             proposed_freight_cost = float(cost_result.iloc[0]['proposed_freight_cost'])
 
-            if abs(updated_km - actual_km) < 100:
+            if (updated_km - actual_km) < 10 and (updated_km - actual_km) < actual_km * 0.05:
                 approval_status = 'Approved'
                 response_status = 'Approved'
             else:
