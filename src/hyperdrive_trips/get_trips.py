@@ -536,7 +536,7 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
                                     WHEN td.pdf_status in ('PENDING', 'POSTED') THEN 'Pending'
                                     WHEN td.pdf_status = 'FAILED' THEN 'Failed'
                                     WHEN td.pdf_status = 'SUCCESS' THEN 'Success'
-                                    WHEN td.pdf_status IS NULL THEN 'Failed'
+                                    WHEN td.pdf_status IS NULL THEN 'Pending'
                                     ELSE 'CHECK'
                                  END
                     )) as eway_bills
@@ -558,7 +558,7 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
                                     WHEN td.pdf_status in ('PENDING', 'POSTED') THEN 'Pending'
                                     WHEN td.pdf_status = 'FAILED' THEN 'Failed'
                                     WHEN td.pdf_status = 'SUCCESS' THEN 'Success'
-                                    WHEN td.pdf_status IS NULL THEN 'Failed'
+                                    WHEN td.pdf_status IS NULL THEN 'Pending'
                                     ELSE 'CHECK'
                                  END
                     )) as tax_invoices
@@ -580,7 +580,7 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
                                     WHEN td.pdf_status in ('PENDING', 'POSTED') THEN 'Pending'
                                     WHEN td.pdf_status = 'FAILED' THEN 'Failed'
                                     WHEN td.pdf_status = 'SUCCESS' THEN 'Success'
-                                    WHEN td.pdf_status IS NULL THEN 'Failed'
+                                    WHEN td.pdf_status IS NULL THEN 'Pending'
                                     ELSE 'CHECK'
                                  END
                     )) as del_challans
