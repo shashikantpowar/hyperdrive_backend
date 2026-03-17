@@ -27,7 +27,7 @@ APPROVAL_SCOPE_TO_ENTITY = {
     "contract_write": "contract",
     "route_write": "route",
     "veh_write": "fleet",
-    "trip_approve": "trip",
+    "trip_approval": "trip",
     "trip_approve": "adhoctrip",
 }
 
@@ -37,7 +37,7 @@ APPROVAL_MAPPINGS = {
     "rate_approve": "rate",
     "veh_approve": "fleet",
     "route_approve": "route",
-    "trip_approve": "trip",
+    "trip_approval": "trip",
     "trip_approve": "adhoctrip",
 }
 
@@ -52,6 +52,8 @@ def get_approver_entities_from_token(token: dict) -> set[str]:
     # --- Global resources ---
     resources = permissions.get("resources") or []
     for scope, etype in APPROVAL_SCOPE_TO_ENTITY.items():
+        if scope == "trip_approval" and "trip_approve" in resources:
+            entities.add(etype)
         if scope in resources:
             entities.add(etype)
 
@@ -59,6 +61,8 @@ def get_approver_entities_from_token(token: dict) -> set[str]:
     location_permissions = permissions.get("locationPermissions") or {}
     for loc_scopes in location_permissions.values():
         for scope, etype in APPROVAL_SCOPE_TO_ENTITY.items():
+            if scope == "trip_approval" and "trip_approve" in resources:
+                entities.add(etype)
             if scope in loc_scopes:
                 entities.add(etype)
 
