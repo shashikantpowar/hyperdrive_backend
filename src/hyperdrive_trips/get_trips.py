@@ -536,15 +536,14 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
                                     WHEN td.pdf_status in ('PENDING', 'POSTED') THEN 'Pending'
                                     WHEN td.pdf_status = 'FAILED' THEN 'Failed'
                                     WHEN td.pdf_status = 'SUCCESS' THEN 'Success'
-                                    WHEN td.pdf_status IS NULL THEN 'Pending'
                                     ELSE 'CHECK'
                                  END
                     )) as eway_bills
                     FROM {TRAN_SCHEMA}.shipment sh
                     LEFT JOIN {SSP_SCHEMA}.transfer_doc td ON sh.bol_no = td.request_id
-                        AND td.doc_type = 'EWB'
                     WHERE sh.trip_id = t.trip_id::VARCHAR 
                         AND sh.to_loc = stop_codes.stop_code
+                        AND td.doc_type = 'EWB'
                 ) ewb ON TRUE
                 LEFT JOIN LATERAL (
                     SELECT jsonb_agg(DISTINCT jsonb_build_object(
@@ -558,15 +557,14 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
                                     WHEN td.pdf_status in ('PENDING', 'POSTED') THEN 'Pending'
                                     WHEN td.pdf_status = 'FAILED' THEN 'Failed'
                                     WHEN td.pdf_status = 'SUCCESS' THEN 'Success'
-                                    WHEN td.pdf_status IS NULL THEN 'Pending'
                                     ELSE 'CHECK'
                                  END
                     )) as tax_invoices
                     FROM {TRAN_SCHEMA}.shipment sh
                     LEFT JOIN {SSP_SCHEMA}.transfer_doc td ON sh.bol_no = td.request_id
-                        AND td.doc_type = 'INV'
                     WHERE sh.trip_id = t.trip_id::VARCHAR 
                         AND sh.to_loc = stop_codes.stop_code
+                        AND td.doc_type = 'INV'
                 ) inv ON TRUE
                 LEFT JOIN LATERAL (
                     SELECT jsonb_agg(DISTINCT jsonb_build_object(
@@ -580,15 +578,14 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
                                     WHEN td.pdf_status in ('PENDING', 'POSTED') THEN 'Pending'
                                     WHEN td.pdf_status = 'FAILED' THEN 'Failed'
                                     WHEN td.pdf_status = 'SUCCESS' THEN 'Success'
-                                    WHEN td.pdf_status IS NULL THEN 'Pending'
                                     ELSE 'CHECK'
                                  END
                     )) as del_challans
                     FROM {TRAN_SCHEMA}.shipment sh
                     LEFT JOIN {SSP_SCHEMA}.transfer_doc td ON sh.bol_no = td.request_id
-                        AND td.doc_type = 'DCN'
                     WHERE sh.trip_id = t.trip_id::VARCHAR 
                         AND sh.to_loc = stop_codes.stop_code
+                        AND td.doc_type = 'DCN'
                 ) dcn ON TRUE
             ) AS documents
             FROM {HYPERDRIVE_SCHEMA}.trip t
