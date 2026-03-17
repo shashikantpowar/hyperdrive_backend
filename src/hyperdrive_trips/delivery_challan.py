@@ -268,6 +268,15 @@ def generate_bulk_dcs(event, token_data=None):
             AND s.bol_no IS NOT NULL
             AND sl.gstin = bl.gstin
             AND bl.loc_type NOT IN ('SECTOR')
+			AND NOT EXISTS (
+				SELECT
+					1
+				FROM
+					{SSP_SCHEMA}.transfer_doc td
+				WHERE
+					td.request_id = s.bol_no
+					AND td.doc_type = 'DCN'
+			)
         """)
         with postgres_c.connect() as connection:
             bol_df = pd.read_sql(bol_sql, con=connection, params={'trip_id': str(trip_id), 'from_loc': from_loc})
