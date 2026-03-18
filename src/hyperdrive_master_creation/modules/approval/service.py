@@ -1071,6 +1071,7 @@ class ApprovalService:
                         manual_rev_km_approval = :a,
                         manual_rev_km_approved_at = timezone('Asia/Kolkata', NOW()),
                         tot_trip_cost = COALESCE(t.nonops_rev_cost, t.actual_cost, 0) + COALESCE(rm.toll_cost, 0)
+                        rev_km = COALESCE(t.manual_rev_km, t.nonops_rev_km, t.actual_km)
                     FROM {secrets.SCHEMA}.route_mast rm
                     WHERE t.trip_id = :eid AND t.route_id = rm.route_id
                 """)

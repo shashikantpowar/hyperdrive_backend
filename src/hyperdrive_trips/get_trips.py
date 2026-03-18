@@ -1305,7 +1305,7 @@ def end_trip(payload, token_data=None, _allowed_locations=None):
 
             trip_details = text(f"""
             SELECT 
-                manual_rev_km::float as manual_rev_km, 
+                rev_km::float as manual_rev_km, 
                 manual_rev_km_reason, 
                 manual_rev_cost::float as manual_rev_cost,
                 manual_rev_km_approval,
@@ -1342,7 +1342,7 @@ def end_trip(payload, token_data=None, _allowed_locations=None):
                     
                     approval_svc = ApprovalService(connection, user_id)
                     approval_payload = {
-                        "manual_rev_km": m_km, 
+                        "rev_km": m_km, 
                         "manual_rev_km_reason": trip_res.get('manual_rev_km_reason'), 
                         "manual_rev_cost": m_cost, 
                         "toll_cost": trip_res.get('toll_cost'),
