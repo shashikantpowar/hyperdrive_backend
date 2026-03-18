@@ -594,6 +594,3 @@ def main(event, context=None):
     except Exception as e:
         logger.exception("Unhandled exception")
         return error_response(status_code=400, details=str(e), error="Failed")
-
-    finally:
-        postgres_c.dispose()  # Cleanup all connections
