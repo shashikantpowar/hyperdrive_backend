@@ -431,17 +431,34 @@ def main(event, context=None):
                 # First, determine which documents to generate based on GSTIN
                 try:
                     # Get BOL list and check GSTIN conditions
-                    bol_sql = text(f"""
-                        SELECT DISTINCT s.bol_no, sl.gstin as seller_gstin, bl.gstin as buyer_gstin
-                        FROM {TRAN_SCHEMA}.shipment s
-                        LEFT JOIN master.loc sl ON s.from_loc = sl.loc
-                        LEFT JOIN master.loc bl ON s.to_loc = bl.loc
-                        LEFT JOIN {SSP_SCHEMA}.transfer_doc td ON s.bol_no = td.request_id
-                        WHERE s.trip_id = :trip_id
-                        AND bl.loc_type NOT IN ('SECTOR')
-                        --AND td.pdf_status <> 'SUCCESS'
-                        AND s.bol_no IS NOT NULL
-                    """)
+                    if mode == "retry":
+                        bol_sql = text(f"""
+                            SELECT DISTINCT s.bol_no, sl.gstin AS seller_gstin, bl.gstin AS buyer_gstin
+                            FROM {TRAN_SCHEMA}.shipment s 
+                            LEFT JOIN master.loc sl ON s.from_loc = sl.loc
+                            LEFT JOIN master.loc bl ON s.to_loc = bl.loc
+                            WHERE s.trip_id = :trip_id
+                            AND bl.loc_type NOT IN ('SECTOR')
+                            AND s.bol_no IS NOT NULL
+                            AND NOT EXISTS (
+                                SELECT 1
+                                FROM {SSP_SCHEMA}.transfer_doc td
+                                WHERE td.request_id = s.bol_no
+                                AND td.doc_type = 'EWB'
+                            )
+                        """)                        
+                    else:
+                        bol_sql = text(f"""
+                            SELECT DISTINCT s.bol_no, sl.gstin as seller_gstin, bl.gstin as buyer_gstin
+                            FROM {TRAN_SCHEMA}.shipment s
+                            LEFT JOIN master.loc sl ON s.from_loc = sl.loc
+                            LEFT JOIN master.loc bl ON s.to_loc = bl.loc
+                            LEFT JOIN {SSP_SCHEMA}.transfer_doc td ON s.bol_no = td.request_id
+                            WHERE s.trip_id = :trip_id
+                            AND bl.loc_type NOT IN ('SECTOR')
+                            --AND td.pdf_status <> 'SUCCESS'
+                            AND s.bol_no IS NOT NULL
+                        """)
                     
                     with postgres_c.connect() as connection:
                         bol_df = pd.read_sql(bol_sql, con=connection, params={
@@ -458,7 +475,7 @@ def main(event, context=None):
 
                     # Prepare futures dictionary
                     futures = {}
-
+                    
                     with ThreadPoolExecutor(max_workers=3) as executor:
                         logger.info("generating Eway Bills")
                         futures['ewayBill'] = executor.submit(
