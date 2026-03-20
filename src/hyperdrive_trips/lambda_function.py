@@ -33,6 +33,7 @@ from modules.breakdown.handler import update_trip_breakdown_vehicle, create_brkd
 from modules.padlock.handler import assign_padlock, open_padlock, update_padlock_status, un_assign_padlock, store_padlock_open_log
 import update_trips
 import webhook_handler
+import dispatch
 from modules.trips.handler import add_stops
 
 init_sso_config(
@@ -596,6 +597,9 @@ def main(event, context=None):
 
         if raw_path == '/v1/trips/liveTracking':
             return veh_live_tracking.get_live_tracking_data(event, token_data=token_data)
+        
+        if raw_path == '/v1/trips/unloadedLpnStore':
+            return dispatch.unloaded_lpn_store(event, token_data=token_data)
 
         else:
             return error_response(status_code=404, details="Endpoint not found", error="Failed")

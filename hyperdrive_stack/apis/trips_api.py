@@ -424,3 +424,16 @@ class TripsApi(Construct):
             },
             method_responses=method_response
         )
+
+        unloaded_lpn_store_resource = trips_resource.add_resource("unloadedLpnStore")
+        unloaded_lpn_store_resource.add_method(
+            "GET",
+            trips_lambda_integration,
+            request_validator=request_validator,
+            request_parameters={
+                "method.request.querystring.tripId": True,
+                "method.request.querystring.loc": True,
+                "method.request.querystring.store": True
+            },
+            method_responses=method_response
+        )
