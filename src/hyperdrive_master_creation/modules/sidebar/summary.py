@@ -90,8 +90,15 @@ def sidebar(**kwargs):
                     ELSE entity_type
                 END AS sidebar_entity,                     
                 COUNT(*) AS pending_count
-                FROM {secrets.SCHEMA}.approval_queue
+                FROM {secrets.SCHEMA}.approval_queue aq
+                LEFT JOIN {secrets.SCHEMA}.trip t 
+                    ON t.trip_id = aq.entity_id
+
                 WHERE {final_where}
+                AND (
+                        aq.entity_type != 'trip'
+                        OR (aq.entity_type = 'trip' AND t.trip_status != 'NonOps')
+                    )
                 GROUP BY sidebar_entity
             """)
             rows = s.execute(q, qparams).mappings().all()

@@ -47,6 +47,7 @@ class TripService:
         
         set_clauses = [
             "manual_rev_km = :estimated_km",
+            "rev_km = :estimated_km",
             "updated_by = :updated_by",
             "updated_at = timezone('Asia/Kolkata', NOW())"
         ]

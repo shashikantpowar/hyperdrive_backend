@@ -533,8 +533,8 @@ class BreakdownProcess():
         # --- Cost Allocation Logic ---
         if trip.get("manual_rev_km") is not None and trip.get("manual_rev_km") != 0:
             original_actual_km = float(trip.get("manual_rev_km"))
-        elif trip.get("nonops_rev_km") is not None and trip.get("nonops_rev_km") != 0:
-            original_actual_km = float(trip.get("nonops_rev_km"))
+        elif trip.get("rev_km") is not None and trip.get("rev_km") != 0:
+            original_actual_km = float(trip.get("rev_km"))
         else:
             original_actual_km = float(trip.get("actual_km"))
 

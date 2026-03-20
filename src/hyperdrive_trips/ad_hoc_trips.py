@@ -31,7 +31,7 @@ def get_locs(event, token_data=None, _is_global=False, _allowed_locations=None):
     try:
         query_params = event.get('queryStringParameters', {}) or event.get('params', {}).get('querystring', {})
         params = {}
-        where_clauses = ["l.close_date IS NULL AND l.inactive_date IS NULL AND l.open_date::DATE < CURRENT_DATE AND l.longitude IS NOT NULL AND l.latitude IS NOT NULL"]
+        where_clauses = ["l.close_date IS NULL AND l.inactive_date IS NULL AND l.open_date::DATE < CURRENT_DATE + 31 AND l.longitude IS NOT NULL AND l.latitude IS NOT NULL"]
 
         # FIX: Conditionally add WHERE clauses and parameters correctly
         if 'searchKey' in query_params:
