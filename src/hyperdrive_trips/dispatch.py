@@ -1,116 +1,173 @@
-import json
 import pandas as pd
-import boto3
 import logging
-from config import *
 from sqlalchemy import text
-from datetime import datetime, timezone, timedelta
-from concurrent.futures import ThreadPoolExecutor, as_completed
-from utils.funcs import *
-from utils.constants import TRIP_VIEW, TRIP_WRITE, SUCCESS
-from auth import require_scope, require_scope_for_any_location, is_user_authorized_for_trip, require_scope_or_location
+from datetime import timezone, timedelta
+from config import *
+from utils.constants import TRIP_WRITE
+from auth import require_scope_or_location
+from utils.http_response import error_response, to_proxy_response
 
 IST = timezone(timedelta(hours=5, minutes=30))
-from utils.http_response import *
-import io
-import requests
 
-# Setup logger
+# Logger
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
-handler = logging.StreamHandler()
-formatter = logging.Formatter('%(asctime)s - %(levelname)s - %(message)s')
-handler.setFormatter(formatter)
-logger.addHandler(handler)
 
 
-@require_scope_or_location([TRIP_WRITE])
-def unloaded_lpn_store(event, token_data=None, _is_global=False, _allowed_locations=None):
+def is_transit_warehouse(conn, loc):
+    query = text("SELECT DISTINCT loc_type FROM master.loc WHERE loc = :loc")
+    df = pd.read_sql(query, con=conn, params={"loc": loc})
+    return not df.empty and df.iloc[0]["loc_type"] == "TRANSIT_WH"
 
-    trip_id = event.get('queryStringParameters', {}).get('trip_id')
-    loc = event.get('queryStringParameters', {}).get('loc')
-    store = event.get('queryStringParameters', {}).get('store')
 
-    loc_type_query = f"SELECT DISTINCT loc_type FROM master.loc WHERE loc = '{loc}'"
-    loc_type_result = pd.read_sql(text(loc_type_query), con=postgres_c)
-    is_transit_wh = not loc_type_result.empty and loc_type_result.iloc[0]['loc_type'] == 'TRANSIT_WH'
-
+def fetch_lpn_data(conn, loc, store, is_transit_wh):
     shipment_join = ""
     extra_condition = ""
+
     if is_transit_wh:
         shipment_join = f"""
             INNER JOIN {TRAN_SCHEMA}.shipment sh 
                 ON sh.carton = sl.lpn 
                 AND sl.item = sh.item 
-                AND sh.status in ('R','C') 
+                AND sh.status IN ('R','C') 
                 AND sl.loc = sh.to_loc
         """
-        extra_condition = "OR (sh.received_date >= CURRENT_DATE - 5)"
-    
-    #Get LPN details from stock_ledger table
-    sql=f"""SELECT sl.lpn,
-                   sl.loc,
-                   sl.store,
-                   sl.stock_on_hand AS qty,
-                   sl.item,
-                   CASE WHEN sl.lpn_type='Al' THEN 'TUB' ELSE 'CASE' END AS type,
-                   i.net_weight::float AS net_weight
-            FROM {WMS_SCHEMA}.stock_ledger sl 
-                 LEFT JOIN {WMS_SCHEMA}.dispatch d ON sl.yellow_lpn=d.yellow_lpn AND sl.order_no=d.order_no AND sl.item=d.item AND sl.store=d.store AND sl.lpn=d.lpn
-                 INNER JOIN master.item i ON sl.item=i.item 
-                 INNER JOIN master.loc l ON l.loc=sl.store 
-                 {shipment_join}
-            WHERE sl.loc={loc} AND sl.wh_loc='Store_Bay_Area' AND 
-                  sl.store={store} 
-                  AND (sl.create_date>=CURRENT_DATE-5 {extra_condition} OR ( l.open_date>CURRENT_DATE-10 AND sl.lpn IN (
-                      SELECT
-    					sl.lpn FROM {WMS_SCHEMA}.stock_ledger sl
-            				LEFT JOIN {WMS_SCHEMA}.dispatch d ON sl.yellow_lpn = d.yellow_lpn
-            					AND sl.order_no = d.order_no
-            					AND sl.item = d.item
-            					AND sl.store = d.store
-            					AND sl.lpn = d.lpn
-            			WHERE
-            				sl.loc = {loc}
-            				AND sl.wh_loc = 'Store_Bay_Area'
-            				AND sl.store = {store} 
-            				AND d.dispatch_flag IS NULL
-            			ORDER BY
-            				sl.create_date ASC
-            			LIMIT 4000 ))
-			     )
-                  AND d.dispatch_flag IS NULL"""
-    print("unloading_lpn_store query",sql)
-    lpn_store_df=pd.read_sql(sql,postgres_c)
-    
-    if len(lpn_store_df) == 0:
-        return {'status': 'error','error_message': 'LPN Store details not available'}
+        extra_condition = "OR sh.received_date >= CURRENT_DATE - 5"
 
-    # Calculate item quantity weight
-    lpn_store_df['item_qty_weight'] = lpn_store_df.apply(
-        lambda x: (x['qty'] * x['net_weight'] if pd.notnull(x['qty']) and pd.notnull(x['net_weight']) else 0), axis=1
+    query = text(f"""
+        SELECT 
+            sl.lpn,
+            sl.loc,
+            sl.store,
+            sl.stock_on_hand AS qty,
+            sl.item,
+            CASE WHEN sl.lpn_type='Al' THEN 'TUB' ELSE 'CASE' END AS type,
+            i.net_weight::float AS net_weight
+        FROM {WMS_SCHEMA}.stock_ledger sl 
+        LEFT JOIN {WMS_SCHEMA}.dispatch d 
+            ON sl.yellow_lpn=d.yellow_lpn 
+            AND sl.order_no=d.order_no 
+            AND sl.item=d.item 
+            AND sl.store=d.store 
+            AND sl.lpn=d.lpn
+        INNER JOIN master.item i ON sl.item=i.item 
+        INNER JOIN master.loc l ON l.loc=sl.store 
+        {shipment_join}
+        WHERE sl.loc = :loc
+          AND sl.store = :store
+          AND sl.wh_loc = 'Store_Bay_Area'
+          AND (
+                sl.create_date >= CURRENT_DATE - 5
+                {extra_condition}
+                OR (
+                    l.open_date > CURRENT_DATE - 10 
+                    AND sl.lpn IN (
+                        SELECT sl.lpn 
+                        FROM {WMS_SCHEMA}.stock_ledger sl
+                        LEFT JOIN {WMS_SCHEMA}.dispatch d 
+                            ON sl.yellow_lpn = d.yellow_lpn
+                            AND sl.order_no = d.order_no
+                            AND sl.item = d.item
+                            AND sl.store = d.store
+                            AND sl.lpn = d.lpn
+                        WHERE sl.loc = :loc
+                          AND sl.store = :store
+                          AND sl.wh_loc = 'Store_Bay_Area'
+                          AND d.dispatch_flag IS NULL
+                        ORDER BY sl.create_date ASC
+                        LIMIT 4000
+                    )
+                )
+          )
+          AND d.dispatch_flag IS NULL
+    """)
+
+    return pd.read_sql(query, con=conn, params={"loc": loc, "store": store})
+
+
+def calculate_weights(df):
+    df["item_qty_weight"] = (
+        df["qty"].fillna(0) * df["net_weight"].fillna(0)
     )
-    calculated_weight = lpn_store_df['item_qty_weight'].sum()
+    return df["item_qty_weight"].sum()
 
-    res_df=lpn_store_df[['lpn','type','qty']].groupby(['lpn','type'])['qty'].sum().reset_index()
-    res_df['qty']=res_df.apply(lambda x: (1 if x['type']=='TUB' or x['type']=='CASE' else x['qty']), axis=1)
-    print('res_df', res_df)
 
-    sql=f"""SELECT ROUND(SUM(COALESCE(d.lpn_qty, 0) * COALESCE(i.net_weight, 0)::numeric) OVER (), 2) AS total_weight
-            FROM {WMS_SCHEMA}.dispatch d 
-            INNER JOIN master.item i ON d.item=i.item
-            WHERE d.trip_id='{trip_id}'"""
-    net_weight_df=pd.read_sql(sql,postgres_c)
-    total_weight=0
-    print('net_weight_df', net_weight_df)
-    if len(net_weight_df)>0:
-        total_weight=net_weight_df['total_weight'][0]
+def aggregate_lpn(df):
+    res_df = (
+        df[["lpn", "type", "qty"]]
+        .groupby(["lpn", "type"], as_index=False)["qty"]
+        .sum()
+    )
 
-    return {
-            'status': 'success',
-            'body': res_df.to_dict("records"),
-            "store":store,
-            "trip_id":trip_id,
-            "total_weight": 1 if total_weight == 0 else total_weight,
-            "lpn_count":len(res_df.loc[pd.isnull(res_df['lpn'])==False])
+    # Business rule (keeping your logic)
+    res_df["qty"] = res_df["type"].apply(
+        lambda t: 1 if t in ["TUB", "CASE"] else res_df["qty"]
+    )
+
+    return res_df
+
+
+def fetch_total_weight(conn, trip_id):
+    query = text(f"""
+        SELECT ROUND(SUM(COALESCE(d.lpn_qty, 0) * COALESCE(i.net_weight, 0)::numeric), 2) AS total_weight
+        FROM {WMS_SCHEMA}.dispatch d 
+        INNER JOIN master.item i ON d.item = i.item
+        WHERE d.trip_id = :trip_id
+    """)
+
+    df = pd.read_sql(query, con=conn, params={"trip_id": trip_id})
+    return df["total_weight"].iloc[0] if not df.empty else 0
+
+
+@require_scope_or_location([TRIP_WRITE])
+def unloaded_lpn_store(event, token_data=None, _is_global=False, _allowed_locations=None):
+    try:
+        params = event.get("queryStringParameters", {}) or {}
+        trip_id = params.get("trip_id")
+        loc = params.get("loc")
+        store = params.get("store")
+
+        if not all([trip_id, loc, store]):
+            return error_response("Failed", 400, "Missing required parameters")
+
+        with postgres_c.connect() as conn:
+
+            # Step 1: Check loc type
+            is_transit_wh_flag = is_transit_warehouse(conn, loc)
+
+            # Step 2: Fetch LPN data
+            lpn_df = fetch_lpn_data(conn, loc, store, is_transit_wh_flag)
+
+            if lpn_df.empty:
+                logger.info(f"No data for trip_id={trip_id}, loc={loc}, store={store}")
+                return error_response(
+                    "Failed",
+                    404,
+                    details=f"No LPN Store details found for trip ID {trip_id}",
+                )
+
+            # Step 3: Calculate weight
+            calculated_weight = calculate_weights(lpn_df)
+
+            # Step 4: Aggregate
+            res_df = aggregate_lpn(lpn_df)
+
+            # Step 5: Fetch trip weight
+            total_weight = fetch_total_weight(conn, trip_id)
+
+        response = {
+            "status": "success",
+            "body": res_df.to_dict("records"),
+            "store": store,
+            "trip_id": trip_id,
+            "total_weight": total_weight or 0,
+            "calculated_weight": calculated_weight,
+            "lpn_count": res_df["lpn"].notna().sum(),
         }
+
+        logger.info(f"Success for trip_id={trip_id}, loc={loc}, store={store}")
+        return to_proxy_response(response)
+
+    except Exception as e:
+        logger.exception("Error in unloaded_lpn_store")
+        return error_response("Failed", 500, str(e))
