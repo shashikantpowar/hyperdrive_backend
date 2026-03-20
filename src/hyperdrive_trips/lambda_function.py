@@ -33,6 +33,7 @@ from modules.breakdown.handler import update_trip_breakdown_vehicle, create_brkd
 from modules.padlock.handler import assign_padlock, open_padlock, update_padlock_status, un_assign_padlock, store_padlock_open_log
 import update_trips
 import webhook_handler
+import dispatch
 from modules.trips.handler import add_stops
 
 init_sso_config(
