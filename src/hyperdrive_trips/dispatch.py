@@ -123,7 +123,7 @@ def fetch_total_weight(conn, trip_id):
 def unloaded_lpn_store(event, token_data=None, _is_global=False, _allowed_locations=None):
     try:
         params = event.get("queryStringParameters", {}) or {}
-        trip_id = params.get("trip_id")
+        trip_id = params.get("tripId")
         loc = params.get("loc")
         store = params.get("store")
 
