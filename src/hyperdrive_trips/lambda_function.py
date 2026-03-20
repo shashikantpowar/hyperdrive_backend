@@ -441,12 +441,6 @@ def main(event, context=None):
                             WHERE s.trip_id = :trip_id
                             AND bl.loc_type NOT IN ('SECTOR')
                             AND s.bol_no IS NOT NULL
-                            AND NOT EXISTS (
-                                SELECT 1
-                                FROM {SSP_SCHEMA}.transfer_doc td
-                                WHERE td.request_id = s.bol_no
-                                AND td.doc_type = 'EWB'
-                            )
                         """)                        
                     else:
                         bol_sql = text(f"""
