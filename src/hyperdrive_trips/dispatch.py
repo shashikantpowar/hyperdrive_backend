@@ -1,4 +1,6 @@
+from urllib import response
 import pandas as pd
+import numpy as np
 import logging
 from sqlalchemy import text
 from datetime import timezone, timedelta
@@ -13,6 +15,21 @@ IST = timezone(timedelta(hours=5, minutes=30))
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
 
+
+def make_json_safe(obj):
+    if isinstance(obj, dict):
+        return {k: make_json_safe(v) for k, v in obj.items()}
+    elif isinstance(obj, list):
+        return [make_json_safe(i) for i in obj]
+    elif isinstance(obj, (np.integer,)):
+        return int(obj)
+    elif isinstance(obj, (np.floating,)):
+        return float(obj)
+    elif isinstance(obj, (np.bool_,)):
+        return bool(obj)
+    elif pd.isna(obj):
+        return None
+    return obj
 
 def is_transit_warehouse(conn, loc):
     query = text("SELECT DISTINCT loc_type FROM master.loc WHERE loc = :loc")
@@ -165,8 +182,10 @@ def unloaded_lpn_store(event, token_data=None, _is_global=False, _allowed_locati
             "lpn_count": res_df["lpn"].notna().sum(),
         }
 
+        safe_response = make_json_safe(response)
+        
         logger.info(f"Success for trip_id={trip_id}, loc={loc}, store={store}")
-        return to_proxy_response(response)
+        return to_proxy_response(safe_response)
 
     except Exception as e:
         logger.exception("Error in unloaded_lpn_store")
