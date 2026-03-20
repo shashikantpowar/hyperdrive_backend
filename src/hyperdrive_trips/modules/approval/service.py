@@ -189,7 +189,7 @@ class ApprovalService:
             "est_time": "estimated_time",
             "start_date": "effective_from",
             "end_date": "effective_to",
-            "manual_rev_km": "final_km",
+            "rev_km": "final_km",
             "manual_rev_cost": "final_cost",
         }
 
