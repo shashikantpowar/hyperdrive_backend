@@ -372,8 +372,16 @@ def dc_city_list(**kwargs):
     with session_scope() as s:
         
         dic_city_sql = text(f"""
-            select DISTINCT dc_city from {secrets.MASTER_SCHEMA}.loc WHERE {where_sql};
-        """)
+            SELECT DISTINCT dc_city
+            FROM {secrets.MASTER_SCHEMA}.loc
+            WHERE {where_sql}
+            UNION
+            SELECT DISTINCT loc_name AS dc_city
+            FROM {secrets.MASTER_SCHEMA}.loc
+            WHERE loc_type = 'TRANSIT_WH'
+            AND {where_sql}
+        """)   
+        
         rows = s.execute(dic_city_sql, params).mappings().all()
         dc_city_list_payload = [{
             "cityName":  r["dc_city"],
