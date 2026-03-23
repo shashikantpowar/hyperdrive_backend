@@ -82,7 +82,7 @@ def log_supertax_request(service, source, user_id, request_payload, postgres_c):
     try:
         insert_sql = text(f"""
             INSERT INTO {HYPERDRIVE_SCHEMA}.third_party_api_log 
-            (service, source, user_id, request_payload, request_timestamp)
+            (service, source, user_id, request_payload)
             VALUES 
             (:service, :source, :user_id, :request_payload)
             RETURNING id
