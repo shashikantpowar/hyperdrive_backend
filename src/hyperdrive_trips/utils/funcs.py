@@ -5,6 +5,7 @@ from config import *
 import logging
 from sqlalchemy import text
 from datetime import datetime
+from zoneinfo import ZoneInfo
 
 
 # Setup logger
@@ -81,9 +82,9 @@ def log_supertax_request(service, source, user_id, request_payload, postgres_c):
     try:
         insert_sql = text(f"""
             INSERT INTO {HYPERDRIVE_SCHEMA}.third_party_api_log 
-            (service, source, user_id, request_payload, request_timestamp)
+            (service, source, user_id, request_payload)
             VALUES 
-            (:service, :source, :user_id, :request_payload, :request_timestamp)
+            (:service, :source, :user_id, :request_payload)
             RETURNING id
         """)
         
@@ -94,8 +95,7 @@ def log_supertax_request(service, source, user_id, request_payload, postgres_c):
                     'service': service,
                     'source': source,
                     'user_id': user_id,
-                    'request_payload': json.dumps(request_payload),
-                    'request_timestamp': datetime.now()
+                    'request_payload': json.dumps(request_payload)
                 }
             )
             log_id = result.fetchone()[0]
@@ -106,17 +106,17 @@ def log_supertax_request(service, source, user_id, request_payload, postgres_c):
         return None
 
 
-def log_supertax_response(log_id, response_payload, response_time_stamp,  postgres_c):
+def log_supertax_response(log_id, response_payload, response_time_stamp, postgres_c):
     """
-    Update the log entry with response details after API call.
+    Update the log entry with response details after API call in IST.
     """
     try:
         update_sql = text(f"""
             UPDATE {HYPERDRIVE_SCHEMA}.third_party_api_log
             SET 
                 response_payload = :response_payload,
-                response_timestamp = :response_timestamp,
-                updated_at = :updated_at
+                response_timestamp = timezone('Asia/Kolkata', NOW()),
+                updated_at = timezone('Asia/Kolkata', NOW())
             WHERE id = :log_id
         """)
         
@@ -125,9 +125,7 @@ def log_supertax_response(log_id, response_payload, response_time_stamp,  postgr
                 update_sql,
                 {
                     'log_id': log_id,
-                    'response_payload': json.dumps(response_payload) if response_payload else None,
-                    'response_timestamp': datetime.now(),
-                    'updated_at': datetime.now()
+                    'response_payload': json.dumps(response_payload) if response_payload else None
                 }
             )
             logger.info(f"Updated Supertax response log for log_id: {log_id}")
