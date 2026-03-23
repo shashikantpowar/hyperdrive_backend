@@ -1731,6 +1731,8 @@ class ApprovalService:
                             upd_key = "final_cost"
                         elif k == "manual_rev_km":
                             upd_key = "final_km"
+                        elif k == "rev_km":
+                            upd_key = "final_km"
 
                     old_val = ch.get("old")
                     new_val = ch.get("new")

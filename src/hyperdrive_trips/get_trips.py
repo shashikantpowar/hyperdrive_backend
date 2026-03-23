@@ -1140,7 +1140,7 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
             t.actual_cost,
             t.tot_trip_cost,
             t.manual_rev_cost,
-            t.manual_rev_km,
+            case when t.manual_rev_km_approval = 'Pending' THEN t.rev_km else t.manual_rev_km end as manual_rev_km,
             t.toll_cost,
             t.other_charges,
             t.manual_rev_km_approval,
