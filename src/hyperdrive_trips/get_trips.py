@@ -889,92 +889,253 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
             docs_trip_id = trip_id
 
         # Dynamic SQL query using trip_id
-        # Remove COALESCE before going to Prod
         trip_progress_sql = text(f"""
-        WITH trip_progress AS (
+        WITH
+        -- ----------------------------------------------------------------
+        -- 1. RESOLVE TRIP
+        --    Avoids OR on two columns (kills index usage).
+        --    trip_id match takes priority; phone fallback only when no
+        --    trip_id match exists. Returns at most 1 row.
+        -- ----------------------------------------------------------------
+        resolved_trip AS (
+            SELECT trip_id
+            FROM {HYPERDRIVE_SCHEMA}.trip
+            WHERE trip_id = :trip_id
+
+            UNION ALL
+
+            SELECT trip_id
+            FROM {HYPERDRIVE_SCHEMA}.trip
+            WHERE driver_ph_no = :driver_ph_no
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM {HYPERDRIVE_SCHEMA}.trip
+                  WHERE trip_id = :trip_id
+              )
+            ORDER BY trip_id DESC
+            LIMIT 1
+        ),
+
+        -- ----------------------------------------------------------------
+        -- 2. TRIP PROGRESS
+        --    Counts planned vs completed stops for progress percentage.
+        -- ----------------------------------------------------------------
+        trip_progress AS (
             SELECT
                 tt.trip_id,
-                COUNT(DISTINCT CASE WHEN (tt.is_active IS TRUE AND tt.loc_type='stop') THEN tt.loc END) AS total_planned_stops,
                 COUNT(DISTINCT CASE
-                    WHEN (tt.loc_arr_act IS NOT NULL) AND tt.is_active IS TRUE
+                    WHEN tt.is_active IS TRUE AND tt.loc_type = 'stop'
+                    THEN tt.loc
+                END) AS total_planned_stops,
+                COUNT(DISTINCT CASE
+                    WHEN tt.loc_arr_act IS NOT NULL AND tt.is_active IS TRUE
                     THEN tt.loc
                 END) AS completed_stops
-            FROM
-                {HYPERDRIVE_SCHEMA}.trip_track tt
-            WHERE
-                loc_type <> 'source'
-                AND tt.trip_id = :trip_id
-            GROUP BY
-                tt.trip_id
+            FROM {HYPERDRIVE_SCHEMA}.trip_track tt
+            WHERE tt.loc_type <> 'source'
+              AND tt.trip_id = (SELECT trip_id FROM resolved_trip)
+            GROUP BY tt.trip_id
+        ),
+
+        -- ----------------------------------------------------------------
+        -- 3. IS_CO_LOC
+        --    Take the FIRST stop/breakdown by sequence_order, check whether
+        --    its lat/long matches the source location's lat/long.
+        -- ----------------------------------------------------------------
+        is_co_loc_cte AS (
+            SELECT
+                t.trip_id,
+                (first_stop.latitude  = sl_src.latitude
+                 AND first_stop.longitude = sl_src.longitude) AS is_co_loc
+            FROM {HYPERDRIVE_SCHEMA}.trip t
+            JOIN {HYPERDRIVE_SCHEMA}.route_mast ru
+                ON ru.route_id = t.route_id
+            JOIN master.loc sl_src
+                ON sl_src.loc = ru.source_loc
+            JOIN LATERAL (
+                SELECT ssml.latitude, ssml.longitude
+                FROM {HYPERDRIVE_SCHEMA}.trip_track tt_inner
+                LEFT JOIN master.loc ssml ON tt_inner.loc = ssml.loc
+                WHERE tt_inner.trip_id = t.trip_id
+                  AND tt_inner.loc_type IN ('stop', 'breakdown')
+                ORDER BY tt_inner.sequence_order ASC
+                LIMIT 1
+            ) first_stop ON TRUE
+            WHERE t.trip_id = (SELECT trip_id FROM resolved_trip)
+        ),
+
+        -- ----------------------------------------------------------------
+        -- 4. COLOCS
+        --    Returns source loc code + all stop/breakdown loc codes that
+        -- ----------------------------------------------------------------
+        colocs_cte AS (
+            SELECT
+                t.trip_id,
+                COALESCE(
+                    (
+                        SELECT json_agg(DISTINCT loc_code)
+                        FROM (
+                            -- Branch 1: source loc code, included only when
+                            -- at least one stop/breakdown shares source coords
+                            SELECT sl_src.loc AS loc_code
+                            FROM {HYPERDRIVE_SCHEMA}.trip_track tt_inner
+                            LEFT JOIN master.loc ssml ON tt_inner.loc = ssml.loc
+                            WHERE tt_inner.trip_id = t.trip_id
+                              AND tt_inner.loc_type IN ('stop', 'breakdown')
+                              AND ssml.latitude  = sl_src.latitude
+                              AND ssml.longitude = sl_src.longitude
+
+                            UNION
+
+                            -- Branch 2: the stop/breakdown loc codes that
+                            -- share source coords
+                            SELECT tt_inner.loc AS loc_code
+                            FROM {HYPERDRIVE_SCHEMA}.trip_track tt_inner
+                            LEFT JOIN master.loc ssml ON tt_inner.loc = ssml.loc
+                            WHERE tt_inner.trip_id = t.trip_id
+                              AND tt_inner.loc_type IN ('stop', 'breakdown')
+                              AND ssml.latitude  = sl_src.latitude
+                              AND ssml.longitude = sl_src.longitude
+                        ) flat_matches
+                    ),
+                    '[]'::json
+                ) AS colocs
+            FROM {HYPERDRIVE_SCHEMA}.trip t
+            JOIN {HYPERDRIVE_SCHEMA}.route_mast ru
+                ON ru.route_id = t.route_id
+            JOIN master.loc sl_src
+                ON sl_src.loc = ru.source_loc
+            WHERE t.trip_id = (SELECT trip_id FROM resolved_trip)
+        ),
+
+        -- ----------------------------------------------------------------
+        -- 5. DOCS PIVOT
+        --    single scan of shipment + transfer_doc, pivoted using
+        --    FILTER (WHERE doc_type = '...').
+        -- ----------------------------------------------------------------
+        docs_pivot AS (
+            SELECT
+                sh.from_loc AS stop_code,
+                jsonb_agg(DISTINCT jsonb_build_object(
+                    'bolNo',       sh.bol_no,
+                    'fromLoc',     sh.from_loc,
+                    'stopCode',    sh.to_loc,
+                    'docType',     td.doc_type,
+                    'docuverseId', td.docuverse_id,
+                    'url',         td.docuverse_url,
+                    'status', CASE
+                        WHEN td.pdf_status IN ('PENDING', 'POSTED') THEN 'Pending'
+                        WHEN td.pdf_status = 'FAILED'               THEN 'Failed'
+                        WHEN td.pdf_status = 'SUCCESS'              THEN 'Success'
+                        ELSE 'CHECK'
+                    END
+                )) FILTER (WHERE td.doc_type = 'EWB')        AS eway_bills,
+
+                jsonb_agg(DISTINCT jsonb_build_object(
+                    'bolNo',       sh.bol_no,
+                    'fromLoc',     sh.from_loc,
+                    'stopCode',    sh.to_loc,
+                    'docType',     td.doc_type,
+                    'docuverseId', td.docuverse_id,
+                    'url',         td.docuverse_url,
+                    'status', CASE
+                        WHEN td.pdf_status IN ('PENDING', 'POSTED') THEN 'Pending'
+                        WHEN td.pdf_status = 'FAILED'               THEN 'Failed'
+                        WHEN td.pdf_status = 'SUCCESS'              THEN 'Success'
+                        ELSE 'CHECK'
+                    END
+                )) FILTER (WHERE td.doc_type = 'INV')         AS tax_invoices,
+
+                jsonb_agg(DISTINCT jsonb_build_object(
+                    'bolNo',       sh.bol_no,
+                    'fromLoc',     sh.from_loc,
+                    'stopCode',    sh.to_loc,
+                    'docType',     td.doc_type,
+                    'docuverseId', td.docuverse_id,
+                    'url',         td.docuverse_url,
+                    'status', CASE
+                        WHEN td.pdf_status IN ('PENDING', 'POSTED') THEN 'Pending'
+                        WHEN td.pdf_status = 'FAILED'               THEN 'Failed'
+                        WHEN td.pdf_status = 'SUCCESS'              THEN 'Success'
+                        ELSE 'CHECK'
+                    END
+                )) FILTER (WHERE td.doc_type = 'DCN')         AS del_challans,
+
+                jsonb_agg(DISTINCT jsonb_build_object(
+                    'bolNo',       sh.bol_no,
+                    'fromLoc',     sh.from_loc,
+                    'stopCode',    sh.to_loc,
+                    'docType',     td.doc_type,
+                    'docuverseId', td.docuverse_id,
+                    'url',         td.docuverse_url,
+                    'status', CASE
+                        WHEN td.pdf_status IN ('PENDING', 'POSTED') THEN 'Pending'
+                        WHEN td.pdf_status = 'FAILED'               THEN 'Failed'
+                        WHEN td.pdf_status = 'SUCCESS'              THEN 'Success'
+                        ELSE 'CHECK'
+                    END
+                )) FILTER (WHERE td.doc_type = 'EWB PartB')   AS part_b
+
+            FROM {TRAN_SCHEMA}.shipment sh
+            LEFT JOIN {SSP_SCHEMA}.transfer_doc td ON sh.bol_no = td.request_id
+            WHERE sh.trip_id = {docs_trip_id}::VARCHAR
+            GROUP BY sh.from_loc
+        ),
+
+        -- ----------------------------------------------------------------
+        -- 6. DOCS AGG
+        --    Collapses docs_pivot rows into a single JSONB object keyed
+        --    by stop_code, matching the original documents subquery output.
+        -- ----------------------------------------------------------------
+        docs_agg AS (
+            SELECT jsonb_object_agg(
+                stop_code,
+                jsonb_build_object(
+                    'ewayBills',      COALESCE(eway_bills,   '[]'::jsonb),
+                    'taxInvoices',    COALESCE(tax_invoices,  '[]'::jsonb),
+                    'delChallans',    COALESCE(del_challans,  '[]'::jsonb),
+                    'ewayBillsPartB', COALESCE(part_b,        '[]'::jsonb)
+                )
+            )::TEXT AS documents
+            FROM docs_pivot
         )
+        -- ----------------------------------------------------------------
+        -- MAIN SELECT
+        -- ----------------------------------------------------------------
         SELECT
             t.trip_id,
             t.route_id,
             t.rate_id,
             t.trip_status,
             t.is_adhoc_fr,
-            to_char(t.trip_start_time, 'YYYY-MM-DD HH24:MI:SS') as trip_start_time,
-            to_char(t.trip_end_time, 'YYYY-MM-DD HH24:MI:SS') as trip_end_time,
+            to_char(t.trip_start_time, 'YYYY-MM-DD HH24:MI:SS')  AS trip_start_time,
+            to_char(t.trip_end_time,   'YYYY-MM-DD HH24:MI:SS')  AS trip_end_time,
             t.vehicle_id,
             t.driver_ph_no,
             t.manual_rev_km,
-            COALESCE(supp.supplier, s1.supplier) as vendor_id,
-            COALESCE(supp.sup_name, s1.sup_name) AS vendor_name,
-            cm.contract_id as contract_id,
-            cm.contract_name as contract_name,
-            cm.freight_method as freight_method,
-            ru.source_loc AS source_loc_code,
-            sl.loc_name AS source_loc_name,
-            sl.latitude AS source_lat,
-            sl.longitude AS source_long,
+            COALESCE(supp.supplier, s1.supplier)                  AS vendor_id,
+            COALESCE(supp.sup_name, s1.sup_name)                  AS vendor_name,
+            cm.contract_id,
+            cm.contract_name,
+            cm.freight_method,
+            ru.source_loc                                         AS source_loc_code,
+            sl.loc_name                                           AS source_loc_name,
+            sl.latitude                                           AS source_lat,
+            sl.longitude                                          AS source_long,
             sl.dc_city,
-            seal.image AS source_seal_image_key,
-            COALESCE(
-                    (   SELECT (sl.latitude = ssml.latitude
-                                AND sl.longitude = ssml.longitude)
-                        FROM {HYPERDRIVE_SCHEMA}.trip_track tt
-                        LEFT JOIN master.loc ssml ON tt.loc = ssml.loc
-                        WHERE tt.trip_id = t.trip_id 
-                        AND tt.loc_type IN ('stop', 'breakdown')
-                        ORDER BY tt.sequence_order ASC
-                        LIMIT 1
-                    ), 
-                    FALSE
-                ) AS is_co_loc,
-            (
-                        SELECT COALESCE(json_agg(DISTINCT loc_code), '[]'::json)
-                        FROM (
-                            -- 1. Get the Source Location Code (only if a match exists)
-                            SELECT sl.loc AS loc_code
-                            FROM {HYPERDRIVE_SCHEMA}.trip_track tt
-                            LEFT JOIN master.loc ssml ON tt.loc = ssml.loc
-                            WHERE tt.trip_id = t.trip_id
-                            AND tt.loc_type IN ('stop', 'breakdown')
-                            AND ssml.latitude = sl.latitude
-                            AND ssml.longitude = sl.longitude
-                            
-                            UNION
-                            
-                            -- 2. Get the Matching Stop Location Codes
-                            SELECT tt.loc AS loc_code
-                            FROM {HYPERDRIVE_SCHEMA}.trip_track tt
-                            LEFT JOIN master.loc ssml ON tt.loc = ssml.loc
-                            WHERE tt.trip_id = t.trip_id
-                            AND tt.loc_type IN ('stop', 'breakdown')
-                            AND ssml.latitude = sl.latitude
-                            AND ssml.longitude = sl.longitude
-                        ) flat_matches
-                    ) AS colocs,
-            ru.sink_dest AS sink_loc_code,
-            dl.loc_name AS sink_loc_name,
-            dl.latitude AS sink_lat,
-            dl.longitude AS sink_long,
-            -- tt_in.pl_open as sink_lock_open,
-            CASE WHEN t.padlock_id is null and tt_in.loc_arr_act is not null THEN TRUE 
-            WHEN t.padlock_id is not null and tt_in.pl_open is FALSE THEN FALSE
-            WHEN t.padlock_id is not null and tt_in.pl_open is TRUE THEN TRUE
-            END AS sink_lock_open,
-            tt_in.track_id as sink_track_id,
+            seal.image                                            AS source_seal_image_key,
+            COALESCE(ic.is_co_loc, FALSE)                         AS is_co_loc,
+            cc.colocs                                             AS colocs,
+            ru.sink_dest                                          AS sink_loc_code,
+            dl.loc_name                                           AS sink_loc_name,
+            dl.latitude                                           AS sink_lat,
+            dl.longitude                                          AS sink_long,
+            CASE
+                WHEN t.padlock_id IS NULL     AND tt_in.loc_arr_act IS NOT NULL THEN TRUE
+                WHEN t.padlock_id IS NOT NULL AND tt_in.pl_open IS FALSE        THEN FALSE
+                WHEN t.padlock_id IS NOT NULL AND tt_in.pl_open IS TRUE         THEN TRUE
+            END                                                   AS sink_lock_open,
+            tt_in.track_id                                        AS sink_track_id,
             t.actual_km,
             t.actual_cost,
             t.tot_trip_cost,
@@ -983,177 +1144,92 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
             t.toll_cost,
             t.other_charges,
             t.manual_rev_km_approval,
-            coalesce(t.manual_rev_cost,0) + coalesce(t.toll_cost,0) + coalesce(t.other_charges,0) as total_revised_cost,
+            COALESCE(t.manual_rev_cost, 0)
+                + COALESCE(t.toll_cost, 0)
+                + COALESCE(t.other_charges, 0)                    AS total_revised_cost,
             t.padlock_id,
-            CASE WHEN t.trip_brkdwn_id is not null THEN TRUE ELSE FALSE END AS is_breakdown_child_trip,
+            (t.trip_brkdwn_id IS NOT NULL)                        AS is_breakdown_child_trip,
             t.trip_brkdwn_id,
             brk.breakdown_child_trip_ids,
-            (brk.breakdown_child_trip_ids IS NOT NULL) AS has_breakdown_child_trip,
-            CASE WHEN brk_loc.loc_arr_act is null THEN TRUE else FALSE end as display_padlock,            
-            COALESCE((tp.completed_stops::NUMERIC / NULLIF(tp.total_planned_stops+1, 0)::NUMERIC * 100)::INT, 0) AS progress_percentage,
+            (brk.breakdown_child_trip_ids IS NOT NULL)            AS has_breakdown_child_trip,
+            CASE
+                WHEN brk_loc.loc_arr_act IS NULL THEN TRUE
+                ELSE FALSE
+            END                                                   AS display_padlock,
+            COALESCE(
+                (tp.completed_stops::NUMERIC
+                    / NULLIF(tp.total_planned_stops + 1, 0)::NUMERIC * 100
+                )::INT,
+                0
+            )                                                     AS progress_percentage,
+
             (
                 SELECT json_agg(jsonb_build_object(
-                    'stopCode', tt_sub.loc,
-                    'stopName', loc_detail.loc_name,
-                    'sequenceOrder', tt_sub.sequence_order,
-                    'isCompleted', (tt_sub.loc_dep_act IS NOT NULL),
-                    'eta', to_char(tt_sub.loc_eta, 'YYYY-MM-DD HH24:MI:SS'),
-                    'actualArrivalTime', to_char(tt_sub.loc_arr_act, 'YYYY-MM-DD HH24:MI:SS'),
-                    'actualDepartureTime', to_char(tt_sub.loc_dep_act, 'YYYY-MM-DD HH24:MI:SS'),
-                    'status', tt_sub.status,
-                    'nonOpsReason', tt_sub.nonops_reason,
-                    'isActive', tt_sub.is_active,
-                    'lockOpen',tt_sub.pl_open,
-                    'trackId',tt_sub.track_id,
-                    'isBreakdownStop', (tt_sub.loc_type = 'breakdown' AND tt_sub.loc IS NULL),
-                    'lat',  coalesce(loc_detail.latitude, tt_sub.latitude::varchar),
-                    'long', coalesce(loc_detail.longitude, tt_sub.longitude::varchar),
+                    'stopCode',                   tt_sub.loc,
+                    'stopName',                   loc_detail.loc_name,
+                    'sequenceOrder',              tt_sub.sequence_order,
+                    'isCompleted',                (tt_sub.loc_dep_act IS NOT NULL),
+                    'eta',                        to_char(tt_sub.loc_eta,     'YYYY-MM-DD HH24:MI:SS'),
+                    'actualArrivalTime',          to_char(tt_sub.loc_arr_act, 'YYYY-MM-DD HH24:MI:SS'),
+                    'actualDepartureTime',        to_char(tt_sub.loc_dep_act, 'YYYY-MM-DD HH24:MI:SS'),
+                    'status',                     tt_sub.status,
+                    'nonOpsReason',               tt_sub.nonops_reason,
+                    'isActive',                   tt_sub.is_active,
+                    'lockOpen',                   tt_sub.pl_open,
+                    'trackId',                    tt_sub.track_id,
+                    'isBreakdownStop',            (tt_sub.loc_type = 'breakdown' AND tt_sub.loc IS NULL),
+                    'lat',                        COALESCE(loc_detail.latitude,  tt_sub.latitude::varchar),
+                    'long',                       COALESCE(loc_detail.longitude, tt_sub.longitude::varchar),
                     'lockedPadlockS3DownloadUrl', ti.image
                 ) ORDER BY tt_sub.sequence_order)
-                FROM
-                    {HYPERDRIVE_SCHEMA}.trip_track tt_sub
-                LEFT JOIN
-                    master.loc loc_detail ON tt_sub.loc = loc_detail.loc
-                LEFT JOIN
-                    {HYPERDRIVE_SCHEMA}.trip_images ti ON ti.id = tt_sub.trip_image_id
-                WHERE
-                    tt_sub.trip_id = t.trip_id and tt_sub.loc_type in ('stop', 'breakdown')
-            )::TEXT AS stops,
-            (
-                SELECT jsonb_object_agg(
-                    stop_code::TEXT,
-                    jsonb_build_object(
-                        'ewayBills', COALESCE(eway_bills, '[]'::jsonb),
-                        'taxInvoices', COALESCE(tax_invoices, '[]'::jsonb),
-                        'delChallans', COALESCE(del_challans, '[]'::jsonb),
-                        'ewayBillsPartB', COALESCE(part_b, '[]'::jsonb)
-                    )
-                )::TEXT
-                FROM (
-                    SELECT DISTINCT sh.from_loc as stop_code
-                    FROM {TRAN_SCHEMA}.shipment sh
-                    WHERE sh.trip_id = {docs_trip_id}::VARCHAR
-                ) stop_codes
-                LEFT JOIN LATERAL (
-                    SELECT jsonb_agg(DISTINCT jsonb_build_object(
-                        'bolNo', sh.bol_no,
-                        'fromLoc', sh.from_loc,
-                        'stopCode', sh.to_loc,
-                        'docType', td.doc_type,
-                        'docuverseId', td.docuverse_id,
-                        'url', td.docuverse_url,
-                        'status', CASE
-                                    WHEN td.pdf_status in ('PENDING', 'POSTED') THEN 'Pending'
-                                    WHEN td.pdf_status = 'FAILED' THEN 'Failed'
-                                    WHEN td.pdf_status = 'SUCCESS' THEN 'Success'
-                                    ELSE 'CHECK'
-                                 END
-                    )) as eway_bills
-                    FROM {TRAN_SCHEMA}.shipment sh
-                    LEFT JOIN {SSP_SCHEMA}.transfer_doc td ON sh.bol_no = td.request_id
-                    WHERE sh.trip_id = {docs_trip_id}::VARCHAR
-                        AND sh.from_loc = stop_codes.stop_code
-                        AND td.doc_type = 'EWB'
-                ) ewb ON TRUE
-                LEFT JOIN LATERAL (
-                    SELECT jsonb_agg(DISTINCT jsonb_build_object(
-                        'bolNo', sh.bol_no,
-                        'fromLoc', sh.from_loc,
-                        'stopCode', sh.to_loc,
-                        'docType', td.doc_type,
-                        'docuverseId', td.docuverse_id,
-                        'url', td.docuverse_url,
-                        'status', CASE
-                                    WHEN td.pdf_status in ('PENDING', 'POSTED') THEN 'Pending'
-                                    WHEN td.pdf_status = 'FAILED' THEN 'Failed'
-                                    WHEN td.pdf_status = 'SUCCESS' THEN 'Success'
-                                    ELSE 'CHECK'
-                                 END
-                    )) as tax_invoices
-                    FROM {TRAN_SCHEMA}.shipment sh
-                    LEFT JOIN {SSP_SCHEMA}.transfer_doc td ON sh.bol_no = td.request_id
-                    WHERE sh.trip_id = {docs_trip_id}::VARCHAR
-                        AND sh.from_loc = stop_codes.stop_code
-                        AND td.doc_type = 'INV'
-                ) inv ON TRUE
-                LEFT JOIN LATERAL (
-                    SELECT jsonb_agg(DISTINCT jsonb_build_object(
-                        'bolNo', sh.bol_no,
-                        'fromLoc', sh.from_loc,
-                        'stopCode', sh.to_loc,
-                        'docType', td.doc_type,
-                        'docuverseId', td.docuverse_id,
-                        'url', td.docuverse_url,
-                        'status', CASE
-                                    WHEN td.pdf_status in ('PENDING', 'POSTED') THEN 'Pending'
-                                    WHEN td.pdf_status = 'FAILED' THEN 'Failed'
-                                    WHEN td.pdf_status = 'SUCCESS' THEN 'Success'
-                                    ELSE 'CHECK'
-                                 END
-                    )) as del_challans
-                    FROM {TRAN_SCHEMA}.shipment sh
-                    LEFT JOIN {SSP_SCHEMA}.transfer_doc td ON sh.bol_no = td.request_id
-                    WHERE sh.trip_id = {docs_trip_id}::VARCHAR
-                        AND sh.from_loc = stop_codes.stop_code
-                        AND td.doc_type = 'DCN'
-                ) dcn ON TRUE
-                LEFT JOIN LATERAL (
-                    SELECT jsonb_agg(DISTINCT jsonb_build_object(
-                        'bolNo', sh.bol_no,
-                        'fromLoc', sh.from_loc,
-                        'stopCode', sh.to_loc,
-                        'docType', td.doc_type,
-                        'docuverseId', td.docuverse_id,
-                        'url', td.docuverse_url,
-                        'status', CASE
-                                    WHEN td.pdf_status in ('PENDING', 'POSTED') THEN 'Pending'
-                                    WHEN td.pdf_status = 'FAILED' THEN 'Failed'
-                                    WHEN td.pdf_status = 'SUCCESS' THEN 'Success'
-                                    ELSE 'CHECK'
-                                 END
-                    )) as part_b
-                    FROM {TRAN_SCHEMA}.shipment sh
-                    LEFT JOIN {SSP_SCHEMA}.transfer_doc td ON sh.bol_no = td.request_id
-                    WHERE sh.trip_id = {docs_trip_id}::VARCHAR
-                        AND sh.from_loc = stop_codes.stop_code
-                        AND td.doc_type = 'EWB PartB'
-                ) partb ON TRUE
-            ) AS documents
-        FROM
-            {HYPERDRIVE_SCHEMA}.trip t
-        LEFT JOIN (select trip_id , pl_open, track_id, loc_arr_act from {HYPERDRIVE_SCHEMA}.trip_track tt 
-                    where tt.trip_id = :trip_id and tt.loc_type = 'sink') 
-                tt_in on t.trip_id = tt_in.trip_id
-        LEFT JOIN
-            {HYPERDRIVE_SCHEMA}.route_mast ru ON t.route_id = ru.route_id
-        LEFT JOIN
-            {HYPERDRIVE_SCHEMA}.trip_images seal ON seal.trip_id = t.trip_id AND seal.entity_type = 'sourceSeal'
-        LEFT JOIN
-            master.loc sl ON ru.source_loc = sl.loc
-        LEFT JOIN
-            master.loc dl ON ru.sink_dest = dl.loc
-        LEFT JOIN
-            {HYPERDRIVE_SCHEMA}.fleet_mast fm ON t.vehicle_id = fm.fleet_id
-        LEFT JOIN 
-            {HYPERDRIVE_SCHEMA}.contract_mast cm ON t.contract_id = cm.contract_id
-        LEFT JOIN
-            master.supplier supp ON cm.vendor_id = supp.supplier
-        LEFT JOIN master.supplier s1 ON fm.vendor_id = s1.supplier
-        LEFT JOIN
-            trip_progress tp ON t.trip_id = tp.trip_id
+                FROM {HYPERDRIVE_SCHEMA}.trip_track tt_sub
+                LEFT JOIN master.loc loc_detail
+                    ON tt_sub.loc = loc_detail.loc
+                LEFT JOIN {HYPERDRIVE_SCHEMA}.trip_images ti
+                    ON ti.id = tt_sub.trip_image_id
+                WHERE tt_sub.trip_id = t.trip_id
+                  AND tt_sub.loc_type IN ('stop', 'breakdown')
+            )::TEXT                                               AS stops,
+            da.documents
+
+        FROM {HYPERDRIVE_SCHEMA}.trip t
+
+        JOIN resolved_trip rt
+            ON t.trip_id = rt.trip_id
+
+        LEFT JOIN (
+            SELECT trip_id, pl_open, track_id, loc_arr_act
+            FROM {HYPERDRIVE_SCHEMA}.trip_track
+            WHERE trip_id = (SELECT trip_id FROM resolved_trip)
+              AND loc_type = 'sink'
+        ) tt_in ON t.trip_id = tt_in.trip_id
+
+        LEFT JOIN {HYPERDRIVE_SCHEMA}.route_mast    ru   ON t.route_id   = ru.route_id
+        LEFT JOIN {HYPERDRIVE_SCHEMA}.trip_images   seal ON seal.trip_id = t.trip_id
+                                                        AND seal.entity_type = 'sourceSeal'
+        LEFT JOIN master.loc                        sl   ON ru.source_loc = sl.loc
+        LEFT JOIN master.loc                        dl   ON ru.sink_dest  = dl.loc
+        LEFT JOIN {HYPERDRIVE_SCHEMA}.fleet_mast    fm   ON t.vehicle_id  = fm.fleet_id
+        LEFT JOIN {HYPERDRIVE_SCHEMA}.contract_mast cm   ON t.contract_id = cm.contract_id
+        LEFT JOIN master.supplier                   supp ON cm.vendor_id  = supp.supplier
+        LEFT JOIN master.supplier                   s1   ON fm.vendor_id  = s1.supplier
+        LEFT JOIN trip_progress                     tp   ON t.trip_id     = tp.trip_id
+        LEFT JOIN is_co_loc_cte                     ic   ON t.trip_id     = ic.trip_id
+        LEFT JOIN colocs_cte                        cc   ON t.trip_id     = cc.trip_id
+        -- Breakdown child trips
         LEFT JOIN LATERAL (
             SELECT array_agg(t2.trip_id ORDER BY t2.trip_id) AS breakdown_child_trip_ids
             FROM {HYPERDRIVE_SCHEMA}.trip t2
             WHERE t2.trip_brkdwn_id = t.trip_id
-        ) brk ON TRUE      
+        ) brk ON TRUE
+        -- display_padlock check
         LEFT JOIN LATERAL (
-        	Select loc_arr_act from {HYPERDRIVE_SCHEMA}.trip_track t3 where t3.trip_id  = ANY(brk.breakdown_child_trip_ids) and lower(loc_type) = 'breakdown'
-        )  brk_loc on true                    
-        WHERE
-            t.trip_id = :trip_id
-        OR  t.driver_ph_no = :driver_ph_no
-        ORDER BY t.trip_id DESC
-        LIMIT 1;
+            SELECT loc_arr_act
+            FROM {HYPERDRIVE_SCHEMA}.trip_track t3
+            WHERE t3.trip_id = ANY(brk.breakdown_child_trip_ids)
+              AND lower(t3.loc_type) = 'breakdown'
+        ) brk_loc ON TRUE
+        LEFT JOIN docs_agg da ON TRUE;
         """)
         #print("🐍 File: hyperdrive_trips/get_trips.py | Line: 1574 | trip_progress_details ~ trip_progress_sql",trip_progress_sql)
 
