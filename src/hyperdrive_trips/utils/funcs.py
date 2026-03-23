@@ -110,17 +110,13 @@ def log_supertax_response(log_id, response_payload, response_time_stamp, postgre
     """
     Update the log entry with response details after API call in IST.
     """
-    # Define IST timezone
-    IST = ZoneInfo("Asia/Kolkata")
-    current_time_ist = datetime.now(IST)
-
     try:
         update_sql = text(f"""
             UPDATE {HYPERDRIVE_SCHEMA}.third_party_api_log
             SET 
                 response_payload = :response_payload,
-                response_timestamp = :response_timestamp,
-                updated_at = :updated_at
+                response_timestamp = timezone('Asia/Kolkata', NOW()),
+                updated_at = timezone('Asia/Kolkata', NOW())
             WHERE id = :log_id
         """)
         
@@ -129,9 +125,7 @@ def log_supertax_response(log_id, response_payload, response_time_stamp, postgre
                 update_sql,
                 {
                     'log_id': log_id,
-                    'response_payload': json.dumps(response_payload) if response_payload else None,
-                    'response_timestamp': current_time_ist,
-                    'updated_at': current_time_ist
+                    'response_payload': json.dumps(response_payload) if response_payload else None
                 }
             )
             logger.info(f"Updated Supertax response log for log_id: {log_id}")
