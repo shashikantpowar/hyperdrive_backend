@@ -57,7 +57,7 @@ def generate_ewaybill(event, token_data=None, auth=None, trip_id=None):
         #irn = 'UP14RT1291'
         irn = ''
 
-        rms_query = f"""select s.shipment,s.bol_no,s.ship_date,s.to_loc,s.from_loc, s.item,s.unit_cost,s.expected_qty,i.item_desc as product_name
+        rms_query = f"""select s.shipment,s.bol_no,s.ship_date,s.to_loc,s.from_loc, s.item,s.unit_cost,s.expected_qty,'item_desc' as product_name
             from {TRAN_SCHEMA}.shipment s
             left join master.item i ON s.item = i.item 
             where bol_no = '{bol_no}' and expected_qty <> '0'"""

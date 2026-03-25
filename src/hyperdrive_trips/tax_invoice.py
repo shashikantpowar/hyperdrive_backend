@@ -172,7 +172,7 @@ def generate_tax_invoice(event, token_data=None, auth=None, trip_id=None):
 
         item_str = str(tuple(str(i) for i in df3.ITEM.unique())).replace(',)',')')
         
-        item_query = f"""select item_desc AS PrdDesc, hsn as HSN , tax_cat as TAX_CAT ,uom as UOM ,item as ITEM from master.item where item in {item_str}"""    
+        item_query = f"""select 'item_desc' AS PrdDesc, hsn as HSN , tax_cat as TAX_CAT ,uom as UOM ,item as ITEM from master.item where item in {item_str}"""    
         with postgres_c.connect() as conn:
             item_df = pd.read_sql(item_query, con=conn)
 
