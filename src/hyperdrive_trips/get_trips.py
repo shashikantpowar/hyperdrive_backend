@@ -923,11 +923,11 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
         trip_progress AS (
             SELECT
                 tt.trip_id,
-                COUNT(DISTINCT CASE
+                COUNT(CASE
                     WHEN tt.is_active IS TRUE AND tt.loc_type = 'stop'
                     THEN tt.loc
                 END) AS total_planned_stops,
-                COUNT(DISTINCT CASE
+                COUNT(CASE
                     WHEN tt.loc_arr_act IS NOT NULL AND tt.is_active IS TRUE
                     THEN tt.loc
                 END) AS completed_stops
