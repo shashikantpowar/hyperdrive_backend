@@ -160,7 +160,7 @@ def get_trips_wms(event):
         
         params = {}
         # Initial condition: must be an active trip status
-        where_clauses = ["m.trip_status in ('Assigned')"]
+        where_clauses = ["m.trip_status in ('Assigned', 'R2D')"]
 
         # Apply optional filters
         if loc:
