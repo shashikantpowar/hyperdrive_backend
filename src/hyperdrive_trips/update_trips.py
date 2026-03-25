@@ -1431,87 +1431,103 @@ def add_market_vehicle(event, token_data=None, _is_global=False, _allowed_locati
 
             # Check if the vehicle already exists in fleet_mast
             fleet_check_sql = text(f"""
-                SELECT 
-                    fleet_id, 
-                    vehicle_num,
-                    is_active
+                SELECT fleet_id, vehicle_num
                 FROM {HYPERDRIVE_SCHEMA}.fleet_mast
                 WHERE vehicle_num = :vehicle_num
             """)
             fleet_result = connection.execute(
-                fleet_check_sql, 
+                fleet_check_sql,
                 {"vehicle_num": vehicle_num}
             ).fetchone()
-            
+
             if fleet_result:
+                # Vehicle exists — update payload_wt, volume_cft, vendor_id
                 fleet_id = fleet_result[0]
-                is_active = fleet_result[2]
-                
-                logger.warning(f"Vehicle {vehicle_num} already exists in fleet_mast with fleet_id {fleet_id}")
-                return error_response(
-                    error="Failed",
-                    status_code=409,
-                    details=f"Vehicle {vehicle_num} already exists in fleet_mast with fleet_id {fleet_id}"
-                )
-            
-            # Insert new market vehicle into fleet_mast
-            insert_fleet_sql = text(f"""
-                INSERT INTO {HYPERDRIVE_SCHEMA}.fleet_mast (
-                    vehicle_num,
-                    vendor_id,
-                    vehicle_type,
-                    payload_wt,
-                    volume_cft,
-                    is_market_vehicle,
-                    gps_device_number,
-                    approval_status,
-                    is_active,
-                    created_at,
-                    updated_at,
-                    created_by,
-                    updated_by
-                )
-                VALUES (
-                    :vehicle_num,
-                    :vendor_id,
-                    :vehicle_type,
-                    :payload_wt,
-                    :volume_cft,
-                    TRUE,
-                    '',
-                    'approved',
-                    TRUE,
-                    timezone('Asia/Kolkata', NOW()),
-                    timezone('Asia/Kolkata', NOW()),
-                    :user_id,
-                    :user_id
-                )
-                RETURNING fleet_id, vehicle_num
-            """)
-            
-            result = connection.execute(
-                insert_fleet_sql,
-                {
-                    "vehicle_num": vehicle_num,
-                    "vehicle_type": vehicle_type,
-                    "vendor_id": vendor_id,
-                    "payload_wt": payload_wt,
-                    "volume_cft": volume_cft,
-                    "user_id": user_id
-                }
-            ).fetchone()
-            
-            fleet_id = result[0]
-            # Insert cost into trip table
+                logger.info(f"Vehicle {vehicle_num} already exists with fleet_id={fleet_id}, updating fields.")
+
+                update_fleet_sql = text(f"""
+                    UPDATE {HYPERDRIVE_SCHEMA}.fleet_mast
+                    SET payload_wt  = :payload_wt,
+                        volume_cft  = :volume_cft,
+                        vendor_id   = :vendor_id,
+                        updated_at  = timezone('Asia/Kolkata', NOW()),
+                        updated_by  = :user_id,
+                        is_market_vehicle = TRUE,
+                        is_active = TRUE
+                    WHERE vehicle_num = :vehicle_num
+                    RETURNING fleet_id, vehicle_num
+                """)
+                result = connection.execute(
+                    update_fleet_sql,
+                    {
+                        "payload_wt": payload_wt,
+                        "volume_cft": volume_cft,
+                        "vendor_id": vendor_id,
+                        "user_id": user_id,
+                        "vehicle_num": vehicle_num
+                    }
+                ).fetchone()
+                fleet_id = result[0]
+
+            else:
+                # Vehicle does not exist — insert fresh record
+                logger.info(f"Vehicle {vehicle_num} not found, inserting new record.")
+
+                insert_fleet_sql = text(f"""
+                    INSERT INTO {HYPERDRIVE_SCHEMA}.fleet_mast (
+                        vehicle_num,
+                        vendor_id,
+                        vehicle_type,
+                        payload_wt,
+                        volume_cft,
+                        is_market_vehicle,
+                        gps_device_number,
+                        approval_status,
+                        is_active,
+                        created_at,
+                        updated_at,
+                        created_by,
+                        updated_by
+                    )
+                    VALUES (
+                        :vehicle_num,
+                        :vendor_id,
+                        :vehicle_type,
+                        :payload_wt,
+                        :volume_cft,
+                        TRUE,
+                        '',
+                        'approved',
+                        TRUE,
+                        timezone('Asia/Kolkata', NOW()),
+                        timezone('Asia/Kolkata', NOW()),
+                        :user_id,
+                        :user_id
+                    )
+                    RETURNING fleet_id, vehicle_num
+                """)
+                result = connection.execute(
+                    insert_fleet_sql,
+                    {
+                        "vehicle_num": vehicle_num,
+                        "vehicle_type": vehicle_type,
+                        "vendor_id": vendor_id,
+                        "payload_wt": payload_wt,
+                        "volume_cft": volume_cft,
+                        "user_id": user_id
+                    }
+                ).fetchone()
+                fleet_id = result[0]
+
+            # Update cost in trip table
             update_trip_sql = text(f"""
                 UPDATE {HYPERDRIVE_SCHEMA}.trip
-                SET actual_cost = :trip_cost,
-                tot_trip_cost = :trip_cost
+                SET actual_cost    = :trip_cost,
+                    tot_trip_cost  = :trip_cost
                 WHERE trip_id = :trip_id
                   AND is_active IS TRUE
             """)
-
-            result = connection.execute(
+            connection.execute(
                 update_trip_sql,
                 {
                     "trip_cost": trip_cost,
