@@ -722,7 +722,8 @@ class AdhocTripService:
                  vehicle_id,
                  contract_id,
                  rate_id,
-                 adhoc_approval_status)
+                 adhoc_approval_status,
+                 rev_km)
             VALUES
                 (:trip_reference,
                  :route_id,
@@ -743,7 +744,8 @@ class AdhocTripService:
                  :vehicle_id,
                  :contract_id,
                  :rate_id,
-                 :adhoc_approval_status)
+                 :adhoc_approval_status,
+                 :rev_km)
             RETURNING trip_id, trip_reference, created_at
         """)
         if not is_fr:
@@ -766,7 +768,8 @@ class AdhocTripService:
                         "vehicle_id": copied_vehicle_id,
                         "contract_id": copied_contract_id,
                         "rate_id": copied_rate_id,
-                        "adhoc_approval_status": adhoc_approval_status
+                        "adhoc_approval_status": adhoc_approval_status,
+                        "rev_km": estimated_km
                     },
                 )
                 .mappings()
