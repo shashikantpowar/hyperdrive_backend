@@ -73,7 +73,7 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
             required=[
                 "routeName", "stops",
                 "estimatedKm",  "frequency",
-                "effectiveFrom", "effectiveTo"
+                "effectiveFrom", "effectiveTo", "googleKm"
             ],
             properties={
                 # "contractId": apigw.JsonSchema(
@@ -131,7 +131,12 @@ def master_creation_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
                     type=apigw.JsonSchemaType.STRING,
                     format="date",
                     description="Effective end date"
-                )
+                ),
+                "googleKm": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.NUMBER,
+                    description="Estimated total distance by google maps (in km)"
+                ),
+
             }
         )
     )

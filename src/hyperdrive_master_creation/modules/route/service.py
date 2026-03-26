@@ -108,15 +108,15 @@ class RouteService:
             INSERT INTO {secrets.SCHEMA}.route_mast
                 (route_name, est_km, toll_cost, frequency,
                 effective_from, effective_to,
-                is_active, created_by,  updated_by, source_loc, sink_dest, est_time, created_at, updated_at)
+                is_active, created_by,  updated_by, source_loc, sink_dest, est_time, created_at, updated_at, google_km)
             VALUES
                 (:route_name, :est_km, :toll_cost, :frequency,
                 :effective_from, :effective_to,
-                TRUE, :created_by, :updated_by, :source_loc, :sink_dest, :est_time, timezone('Asia/Kolkata', NOW()), timezone('Asia/Kolkata', NOW()))
+                TRUE, :created_by, :updated_by, :source_loc, :sink_dest, :est_time, timezone('Asia/Kolkata', NOW()), timezone('Asia/Kolkata', NOW()), :google_km
             RETURNING route_id, route_name, est_km::float, toll_cost::float,
                     frequency, effective_from::varchar, effective_to::varchar,
                     is_active, source_loc, sink_dest, est_time,
-                    created_at::varchar, updated_at::varchar, created_by
+                    created_at::varchar, updated_at::varchar, created_by, google_km
         """)
 
         try:
@@ -134,6 +134,7 @@ class RouteService:
                     "sink_dest": sink_dest,
                     "est_time": payload.get("estimated_time"),
                     "created_by": payload["created_by"],
+                    "google_km": payload.get("google_km")
                 },
             ).mappings().first()
         except IntegrityError as e:
