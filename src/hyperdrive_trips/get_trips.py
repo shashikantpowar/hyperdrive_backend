@@ -445,8 +445,13 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
                 sloc.longitude AS source_loc_longitude,
                 sloc.dc_city,
                 COALESCE(
-                    (   SELECT (sloc.latitude = ssml.latitude
-                                AND sloc.longitude = ssml.longitude)
+                    (   SELECT (
+                            6371000 * 2 * ASIN(SQRT(
+                                POWER(SIN(RADIANS(ssml.latitude::FLOAT - sloc.latitude::FLOAT) / 2), 2) +
+                                COS(RADIANS(sloc.latitude::FLOAT)) * COS(RADIANS(ssml.latitude::FLOAT)) *
+                                POWER(SIN(RADIANS(ssml.longitude::FLOAT - sloc.longitude::FLOAT) / 2), 2)
+                            )) < 100
+                        )
                         FROM {HYPERDRIVE_SCHEMA}.trip_track tt
                         LEFT JOIN master.loc ssml ON tt.loc = ssml.loc
                         WHERE tt.trip_id = t.trip_id 
@@ -466,8 +471,13 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
                             LEFT JOIN master.loc ssml ON tt.loc = ssml.loc
                             WHERE tt.trip_id = t.trip_id
                             AND tt.loc_type IN ('stop', 'breakdown')
-                            AND ssml.latitude = sloc.latitude
-                            AND ssml.longitude = sloc.longitude
+                            AND (
+                                6371000 * 2 * ASIN(SQRT(
+                                    POWER(SIN(RADIANS(ssml.latitude::FLOAT - sloc.latitude::FLOAT) / 2), 2) +
+                                    COS(RADIANS(sloc.latitude::FLOAT)) * COS(RADIANS(ssml.latitude::FLOAT)) *
+                                    POWER(SIN(RADIANS(ssml.longitude::FLOAT - sloc.longitude::FLOAT) / 2), 2)
+                                ))
+                            ) < 100
                             
                             UNION
                             
@@ -477,8 +487,13 @@ def get_trip_route(event, token_data=None, _is_global=False, _allowed_locations=
                             LEFT JOIN master.loc ssml ON tt.loc = ssml.loc
                             WHERE tt.trip_id = t.trip_id
                             AND tt.loc_type IN ('stop', 'breakdown')
-                            AND ssml.latitude = sloc.latitude
-                            AND ssml.longitude = sloc.longitude
+                            AND (
+                                6371000 * 2 * ASIN(SQRT(
+                                    POWER(SIN(RADIANS(ssml.latitude::FLOAT - sloc.latitude::FLOAT) / 2), 2) +
+                                    COS(RADIANS(sloc.latitude::FLOAT)) * COS(RADIANS(ssml.latitude::FLOAT)) *
+                                    POWER(SIN(RADIANS(ssml.longitude::FLOAT - sloc.longitude::FLOAT) / 2), 2)
+                                ))
+                            ) < 100
                         ) flat_matches
                     ) AS colocs,
                 cm.dc_city AS dc_name,
@@ -942,11 +957,16 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
         --    Take the FIRST stop/breakdown by sequence_order, check whether
         --    its lat/long matches the source location's lat/long.
         -- ----------------------------------------------------------------
-        is_co_loc_cte AS (
+is_co_loc_cte AS (
             SELECT
                 t.trip_id,
-                (first_stop.latitude  = sl_src.latitude
-                 AND first_stop.longitude = sl_src.longitude) AS is_co_loc
+                (
+                    6371000 * 2 * ASIN(SQRT(
+                        POWER(SIN(RADIANS(first_stop.latitude::FLOAT - sl_src.latitude::FLOAT) / 2), 2) +
+                        COS(RADIANS(sl_src.latitude::FLOAT)) * COS(RADIANS(first_stop.latitude::FLOAT)) *
+                        POWER(SIN(RADIANS(first_stop.longitude::FLOAT - sl_src.longitude::FLOAT) / 2), 2)
+                    )) < 100
+                ) AS is_co_loc
             FROM {HYPERDRIVE_SCHEMA}.trip t
             JOIN {HYPERDRIVE_SCHEMA}.route_mast ru
                 ON ru.route_id = t.route_id
@@ -982,8 +1002,13 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
                             LEFT JOIN master.loc ssml ON tt_inner.loc = ssml.loc
                             WHERE tt_inner.trip_id = t.trip_id
                               AND tt_inner.loc_type IN ('stop', 'breakdown')
-                              AND ssml.latitude  = sl_src.latitude
-                              AND ssml.longitude = sl_src.longitude
+                              AND (
+                                6371000 * 2 * ASIN(SQRT(
+                                    POWER(SIN(RADIANS(ssml.latitude::FLOAT - sl_src.latitude::FLOAT) / 2), 2) +
+                                    COS(RADIANS(sl_src.latitude::FLOAT)) * COS(RADIANS(ssml.latitude::FLOAT)) *
+                                    POWER(SIN(RADIANS(ssml.longitude::FLOAT - sl_src.longitude::FLOAT) / 2), 2)
+                                ))
+                              ) < 100
 
                             UNION
 
@@ -994,8 +1019,13 @@ def trip_progress_details(event, token_data=None, _is_global=False, _allowed_loc
                             LEFT JOIN master.loc ssml ON tt_inner.loc = ssml.loc
                             WHERE tt_inner.trip_id = t.trip_id
                               AND tt_inner.loc_type IN ('stop', 'breakdown')
-                              AND ssml.latitude  = sl_src.latitude
-                              AND ssml.longitude = sl_src.longitude
+                              AND (
+                                6371000 * 2 * ASIN(SQRT(
+                                    POWER(SIN(RADIANS(ssml.latitude::FLOAT - sl_src.latitude::FLOAT) / 2), 2) +
+                                    COS(RADIANS(sl_src.latitude::FLOAT)) * COS(RADIANS(ssml.latitude::FLOAT)) *
+                                    POWER(SIN(RADIANS(ssml.longitude::FLOAT - sl_src.longitude::FLOAT) / 2), 2)
+                                ))
+                              ) < 100
                         ) flat_matches
                     ),
                     '[]'::json
