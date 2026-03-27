@@ -216,6 +216,22 @@ def veh_loading_insert(event, token_data=None, _is_global=False, _allowed_locati
                         status_code=403,
                         details="Forbidden: You do not have permission to modify this trip."
                     )
+                    
+            check_trip_status_sql = text(f"""
+                SELECT trip_status
+                FROM {HYPERDRIVE_SCHEMA}.trip
+                WHERE trip_id = :trip_id
+            """)
+
+            trip_status = connection.execute(check_trip_status_sql, {"trip_id": trip_id}).scalar()
+            
+            if trip_status not in ['Assigned']:
+                logger.info(f"Trip {trip_id} is in '{trip_status}' status; cannot dispatch LPNs.")
+                return error_response(
+                    error="Failed",
+                    status_code=400,
+                    details=f"Cannot modify trip in '{trip_status}' status."
+                )
 
             insert_sql = text(f"""
                 INSERT INTO {HYPERDRIVE_SCHEMA}.veh_loading (
