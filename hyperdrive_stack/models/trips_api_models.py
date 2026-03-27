@@ -380,6 +380,44 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
             }
         )
     )
+
+    veh_loading_model = apigw.Model(
+        scope,
+        "vehLoadingModel",
+        rest_api=rest_api,
+        content_type="application/json",
+        schema=apigw.JsonSchema(
+            type=apigw.JsonSchemaType.OBJECT,
+            required=["tripId", "loc", "store", "details"],
+            properties={
+                "tripId": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.INTEGER
+                ),
+                "loc": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.INTEGER
+                ),
+                "store": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.INTEGER
+                ),
+                "details": apigw.JsonSchema(
+                    type=apigw.JsonSchemaType.ARRAY,
+                    items=apigw.JsonSchema(
+                        type=apigw.JsonSchemaType.OBJECT,
+                        required=["lpn", "qty"],
+                        properties={
+                            "lpn": apigw.JsonSchema(
+                                type=apigw.JsonSchemaType.STRING
+                            ),
+                            "qty": apigw.JsonSchema(
+                                type=apigw.JsonSchemaType.INTEGER
+                            )
+                        }
+                    )
+                )
+            }
+        )
+    )
+
     
     return {
         "presigned_url": presigned_url_model,
@@ -401,5 +439,6 @@ def trips_api_models(scope: Construct, rest_api: apigw.RestApi) -> dict:
         "unassign_padlock_model": unassign_padlock_model,
         "add_stops": add_stops_model,
         "store_padlock_open_log_model": store_padlock_open_log_model,
-        "add_market_vehicle": add_market_vehicle_model
+        "add_market_vehicle": add_market_vehicle_model,
+        "veh_loading_model": veh_loading_model
     }

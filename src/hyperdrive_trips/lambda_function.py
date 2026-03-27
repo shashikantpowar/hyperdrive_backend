@@ -595,6 +595,9 @@ def main(event, context=None):
         if raw_path == '/v1/trips/unloadedLpnStore':
             return dispatch.unloaded_lpn_store(event, token_data=token_data)
 
+        if raw_path == '/v1/trips/vehLoadingInsert':
+            return dispatch.veh_loading_insert(event, token_data=token_data)
+
         else:
             return error_response(status_code=404, details="Endpoint not found", error="Failed")
 

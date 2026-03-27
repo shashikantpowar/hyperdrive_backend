@@ -5,8 +5,9 @@ import logging
 from sqlalchemy import text
 from datetime import timezone, timedelta
 from config import *
+from utils.funcs import *
 from utils.constants import TRIP_WRITE
-from auth import require_scope_or_location
+from auth import require_scope, require_scope_for_any_location, is_user_authorized_for_trip, require_scope_or_location
 from utils.http_response import error_response, to_proxy_response
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -189,4 +190,87 @@ def unloaded_lpn_store(event, token_data=None, _is_global=False, _allowed_locati
 
     except Exception as e:
         logger.exception("Error in unloaded_lpn_store")
+        return error_response("Failed", 500, str(e))
+
+@require_scope_or_location([TRIP_WRITE])
+def veh_loading_insert(event, token_data=None, _is_global=False, _allowed_locations=None):
+    try:
+        payload = get_payload(event)
+
+        trip_id = payload.get("tripId")
+        loc = payload.get("loc")
+        store = payload.get("store")
+        details = payload.get("details", [])
+
+        user_id = token_data.get("employee_id") if token_data else "system"
+        if not token_data:
+            logger.warning("No token_data found; falling back to 'system' user")
+
+        with postgres_c.begin() as connection:
+
+            # 1. Authorization check
+            if not _is_global:
+                if not is_user_authorized_for_trip(connection, trip_id, _allowed_locations):
+                    return error_response(
+                        error="Failed",
+                        status_code=403,
+                        details="Forbidden: You do not have permission to modify this trip."
+                    )
+
+            insert_sql = text(f"""
+                INSERT INTO {HYPERDRIVE_SCHEMA}.veh_loading (
+                    loc,
+                    store,
+                    lpn,
+                    lpn_qty,
+                    trip_id,
+                    created_at,
+                    updated_at,
+                    updated_by
+                )
+                VALUES (
+                    :loc,
+                    :store,
+                    :lpn,
+                    :lpn_qty,
+                    :trip_id,
+                    timezone('Asia/Kolkata', NOW()),
+                    timezone('Asia/Kolkata', NOW()),
+                    :updated_by
+                )
+                ON CONFLICT (trip_id, lpn)
+                DO UPDATE SET
+                    lpn_qty   = EXCLUDED.lpn_qty,
+                    updated_at = timezone('Asia/Kolkata', NOW()),
+                    updated_by = EXCLUDED.updated_by
+            """)
+
+            batch_params = [
+                {
+                    "loc": loc,
+                    "store": store,
+                    "lpn": item["lpn"],
+                    "lpn_qty": item["qty"],
+                    "trip_id": trip_id,
+                    "updated_by": user_id,
+                }
+                for item in details
+            ]
+
+            result = connection.execute(insert_sql, batch_params)
+            upserted_count = result.rowcount
+
+        logger.info(f"Upserted {upserted_count} LPNs for trip {trip_id}")
+
+        return to_proxy_response({
+            "statusCode": 200,
+            "msg": "Success",
+            "result": {
+                "tripId": trip_id,
+                "upsertedCount": upserted_count,
+            }
+        })
+
+    except Exception as e:
+        logger.error(f"Error inserting veh loading: {str(e)}", exc_info=True)
         return error_response("Failed", 500, str(e))
