@@ -439,7 +439,7 @@ class TripsApi(Construct):
         )
 
         add_veh_loading_resource = trips_resource.add_resource("addVehLoading")
-        add_veh_loading_model = models["add_veh_loading"]
+        add_veh_loading_model = models["veh_loading_model"]
         add_veh_loading_resource.add_method(
             "POST",
             trips_lambda_integration,
