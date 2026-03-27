@@ -59,55 +59,34 @@ def fetch_lpn_data(conn, loc, store, is_transit_wh):
             sl.store,
             sl.stock_on_hand AS qty,
             sl.item,
-            CASE WHEN sl.lpn_type='Al' THEN 'TUB' ELSE 'CASE' END AS type,
-            i.net_weight::float AS net_weight
+            CASE WHEN sl.lpn_type='Al' THEN 'TUB' ELSE 'CASE' END AS type
         FROM {WMS_SCHEMA}.stock_ledger sl 
-        LEFT JOIN {WMS_SCHEMA}.dispatch d 
-            ON sl.yellow_lpn=d.yellow_lpn 
-            AND sl.order_no=d.order_no 
-            AND sl.item=d.item 
-            AND sl.store=d.store 
-            AND sl.lpn=d.lpn
-        INNER JOIN master.item i ON sl.item=i.item 
+        LEFT JOIN {HYPERDRIVE_SCHEMA}.veh_loading vl
+            ON sl.store=vl.store
+            AND sl.lpn=vl.lpn
         INNER JOIN master.loc l ON l.loc=sl.store 
         {shipment_join}
         WHERE sl.loc = :loc
-          AND sl.store = :store
-          AND sl.wh_loc = 'Store_Bay_Area'
-          AND (
-                sl.create_date >= CURRENT_DATE - 5
-                {extra_condition}
-                OR (
-                    l.open_date > CURRENT_DATE - 10 
-                    AND sl.lpn IN (
-                        SELECT sl.lpn 
-                        FROM {WMS_SCHEMA}.stock_ledger sl
-                        LEFT JOIN {WMS_SCHEMA}.dispatch d 
-                            ON sl.yellow_lpn = d.yellow_lpn
-                            AND sl.order_no = d.order_no
-                            AND sl.item = d.item
-                            AND sl.store = d.store
-                            AND sl.lpn = d.lpn
-                        WHERE sl.loc = :loc
-                          AND sl.store = :store
-                          AND sl.wh_loc = 'Store_Bay_Area'
-                          AND d.dispatch_flag IS NULL
-                        ORDER BY sl.create_date ASC
-                        LIMIT 4000
+            AND sl.store = :store
+            AND sl.wh_loc = 'Store_Bay_Area'
+            AND (sl.create_date>=CURRENT_DATE-7 {extra_condition} OR ( l.open_date>CURRENT_DATE-10 AND sl.lpn IN (
+                        SELECT
+                            sl.lpn FROM {WMS_SCHEMA}.stock_ledger sl
+                                LEFT JOIN {HYPERDRIVE_SCHEMA}.veh_loading vl
+                                    ON sl.store=vl.store
+                                    AND sl.lpn=vl.lpn
+                            WHERE
+                                sl.loc = :loc
+                                AND sl.wh_loc = 'Store_Bay_Area'
+                                AND sl.store = :store
+                            ORDER BY
+                                sl.create_date ASC
+                            LIMIT 4000 ))
                     )
-                )
-          )
-          AND d.dispatch_flag IS NULL
+            AND vl.lpn IS NULL
     """)
 
     return pd.read_sql(query, con=conn, params={"loc": loc, "store": store})
-
-
-def calculate_weights(df):
-    df["item_qty_weight"] = (
-        df["qty"].fillna(0) * df["net_weight"].fillna(0)
-    )
-    return df["item_qty_weight"].sum()
 
 
 def aggregate_lpn(df):
@@ -123,18 +102,6 @@ def aggregate_lpn(df):
     )
 
     return res_df
-
-
-def fetch_total_weight(conn, trip_id):
-    query = text(f"""
-        SELECT ROUND(SUM(COALESCE(d.lpn_qty, 0) * COALESCE(i.net_weight, 0)::numeric), 2) AS total_weight
-        FROM {WMS_SCHEMA}.dispatch d 
-        INNER JOIN master.item i ON d.item = i.item
-        WHERE d.trip_id = :trip_id
-    """)
-
-    df = pd.read_sql(query, con=conn, params={"trip_id": trip_id})
-    return df["total_weight"].iloc[0] if not df.empty else 0
 
 
 @require_scope_or_location([TRIP_WRITE])
@@ -164,22 +131,14 @@ def unloaded_lpn_store(event, token_data=None, _is_global=False, _allowed_locati
                     details=f"No LPN Store details found for trip ID {trip_id}",
                 )
 
-            # Step 3: Calculate weight
-            calculated_weight = calculate_weights(lpn_df)
-
             # Step 4: Aggregate
             res_df = aggregate_lpn(lpn_df)
-
-            # Step 5: Fetch trip weight
-            total_weight = fetch_total_weight(conn, trip_id)
 
         response = {
             "status": "success",
             "body": res_df.to_dict("records"),
             "store": store,
             "trip_id": trip_id,
-            "total_weight": total_weight or 0,
-            "calculated_weight": calculated_weight,
             "lpn_count": res_df["lpn"].notna().sum(),
         }
 
@@ -216,6 +175,22 @@ def veh_loading_insert(event, token_data=None, _is_global=False, _allowed_locati
                         status_code=403,
                         details="Forbidden: You do not have permission to modify this trip."
                     )
+                    
+            check_trip_status_sql = text(f"""
+                SELECT trip_status
+                FROM {HYPERDRIVE_SCHEMA}.trip
+                WHERE trip_id = :trip_id
+            """)
+
+            trip_status = connection.execute(check_trip_status_sql, {"trip_id": trip_id}).scalar()
+            
+            if trip_status not in ['Assigned']:
+                logger.info(f"Trip {trip_id} is in '{trip_status}' status; cannot dispatch LPNs.")
+                return error_response(
+                    error="Failed",
+                    status_code=400,
+                    details=f"Cannot modify trip in '{trip_status}' status."
+                )
 
             insert_sql = text(f"""
                 INSERT INTO {HYPERDRIVE_SCHEMA}.veh_loading (
