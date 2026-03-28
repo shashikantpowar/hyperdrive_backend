@@ -1178,6 +1178,22 @@ def assign_vehicle(event, token_data=None, _is_global=False, _allowed_locations=
                         details="Forbidden: You do not have permission to modify this trip."
                     )
 
+            # Check if the vehicle is a market vehicle
+            market_vehicle_check_sql = text("""
+                SELECT is_market_vehicle
+                FROM {schema}.fleet_mast
+                WHERE fleet_id = :vehicle_id
+            """.format(schema=HYPERDRIVE_SCHEMA))
+            market_vehicle_result = connection.execute(market_vehicle_check_sql, {'vehicle_id': vehicle_id}).fetchone()
+            if not market_vehicle_result:
+                return error_response(
+                    error="Failed",
+                    status_code=404,
+                    details=f"Vehicle with ID {vehicle_id} not found."
+                )
+
+            is_market_vehicle = market_vehicle_result[0]
+
             # 1. Check if the vehicle exists and is available
             available_check_sql = text("""
                 SELECT 1
