@@ -5,18 +5,15 @@ from sqlalchemy import create_engine, NullPool
 from urllib.parse import quote_plus
 from sqlalchemy.orm import sessionmaker
 from contextlib import contextmanager
-from botocore.exceptions import ClientError
 
 
 def create_sso_session():
-    print("Creating SSO session using profile 'vikas_local'")
-    
-    boto3.setup_default_session(profile_name='vikas_local')
+    boto3.setup_default_session(profile_name='Tech_L1@SSOAccess-174241535978')
     sts = boto3.client('sts')
     try:
         assumed_role = sts.assume_role(
-            RoleArn='arn:aws:iam::174241535978:role/HYPERDRIVE_DEV',
-            RoleSessionName='HYPERDRIVE_DEV'
+            RoleArn='arn:aws:iam::174241535978:role/OMNI_UAT_V2',
+            RoleSessionName='omni-access'
         )
         new_session = boto3.Session(aws_access_key_id=assumed_role['Credentials']['AccessKeyId'],
                       aws_secret_access_key=assumed_role['Credentials']['SecretAccessKey'],
@@ -101,8 +98,3 @@ WMS_PATHS = {
     '/v1/trips/webhook/docGenStatus',
     '/v1/trips/wms_trip_validate'
 }
-
-# aws sts assume-role --role-arn arn:aws:iam::174241535978:role/HYPERDRIVE_DEV --role-session-name vikas_local --profile vikas_local
-
-
-# aws secretsmanager list-secrets --profile vikas_local
