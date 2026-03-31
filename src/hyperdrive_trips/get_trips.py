@@ -121,7 +121,7 @@ def handle_get_created_trips(event, token_data=None, _is_global=False, _allowed_
             where_clauses.append("t.trip_date = :trip_date_param")
             params['trip_date_param'] = query_params['tripDate']
         else:
-            where_clauses.append("t.trip_date > CURRENT_DATE - INTERVAL '30 days'")
+            where_clauses.append("t.trip_date > CURRENT_DATE - INTERVAL '5 days'")
 
         if 'origin' in query_params:
             where_clauses.append("sl.loc = :origin_param")
