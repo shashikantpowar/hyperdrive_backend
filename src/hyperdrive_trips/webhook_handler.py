@@ -272,20 +272,70 @@ def validate_locs_in_trip(event, token_data=None, _allowed_locations=None):
         from_loc_str = query_params.get('fromLoc', '')
         from_loc = int(from_loc_str) if from_loc_str else None
 
-        # Fetch ALL actual stops for this trip from trip_track (ordered by sequence)
-        sql = text(f"""
-            SELECT tt.loc, tt.sequence_order
-            FROM {HYPERDRIVE_SCHEMA}.trip_track tt
-            LEFT JOIN {HYPERDRIVE_SCHEMA}.trip t ON tt.trip_id = t.trip_id
-            WHERE tt.trip_id = :trip_id
-            AND t.is_active IS TRUE
-            AND t.trip_status in ('Assigned', 'R2D')
-            ORDER BY tt.sequence_order
-            --AND t.trip_date = (timezone('Asia/Kolkata', NOW()) + interval '1 day')::date
+        # Fetch source_loc and all its colocs (locations within 100m of source)
+        coloc_check_sql = text(f"""
+            SELECT ARRAY_AGG(DISTINCT tt_inner.loc) AS coloc_locs
+            FROM {HYPERDRIVE_SCHEMA}.trip_track tt_inner
+            LEFT JOIN master.loc ssml ON tt_inner.loc = ssml.loc
+            LEFT JOIN {HYPERDRIVE_SCHEMA}.route_mast rm ON rm.route_id = (
+                SELECT route_id FROM {HYPERDRIVE_SCHEMA}.trip WHERE trip_id = :trip_id
+            )
+            LEFT JOIN master.loc sl_src ON sl_src.loc = rm.source_loc
+            WHERE tt_inner.trip_id = :trip_id
+            AND tt_inner.loc_type IN ('stop', 'breakdown')
+            AND (
+                6371000 * 2 * ASIN(SQRT(
+                    POWER(SIN(RADIANS(ssml.latitude::FLOAT - sl_src.latitude::FLOAT) / 2), 2) +
+                    COS(RADIANS(sl_src.latitude::FLOAT)) * COS(RADIANS(ssml.latitude::FLOAT)) *
+                    POWER(SIN(RADIANS(ssml.longitude::FLOAT - sl_src.longitude::FLOAT) / 2), 2)
+                ))
+            ) < 100
+        """)
+
+        # Fetch source_loc separately
+        source_loc_sql = text(f"""
+            SELECT sl_src.loc
+            FROM {HYPERDRIVE_SCHEMA}.trip t
+            LEFT JOIN {HYPERDRIVE_SCHEMA}.route_mast rm ON rm.route_id = t.route_id
+            LEFT JOIN master.loc sl_src ON sl_src.loc = rm.source_loc
+            WHERE t.trip_id = :trip_id
         """)
 
         with postgres_c.begin() as connection:
-            result = connection.execute(sql, {'trip_id': trip_id}).fetchall()
+
+            source_row = connection.execute(source_loc_sql, {'trip_id': trip_id}).fetchone()
+            source_loc = source_row[0] if source_row else None
+
+            coloc_row = connection.execute(coloc_check_sql, {'trip_id': trip_id}).fetchone()
+            coloc_locs = coloc_row.coloc_locs if coloc_row and coloc_row.coloc_locs else []
+
+            # All locs considered "at source" = source_loc itself + its colocs
+            source_and_colocs = set(coloc_locs) | ({source_loc} if source_loc else set())
+
+            logger.info(f"Source loc: {source_loc}, coloc locs: {coloc_locs} for trip {trip_id}")
+
+            # If fromLoc is source or any of its colocs → Assigned/R2D, else → InTransit
+            allowed_statuses = ('Assigned', 'R2D') if from_loc in source_and_colocs else ('InTransit',)
+
+            logger.info(
+                f"fromLoc {from_loc} is {'within source/coloc zone' if from_loc in source_and_colocs else 'NOT in source/coloc zone'} "
+                f"for trip {trip_id}."
+            )
+
+            stops_sql = text(f"""
+                SELECT tt.loc, tt.sequence_order
+                FROM {HYPERDRIVE_SCHEMA}.trip_track tt
+                LEFT JOIN {HYPERDRIVE_SCHEMA}.trip t ON tt.trip_id = t.trip_id
+                WHERE tt.trip_id = :trip_id
+                AND t.is_active IS TRUE
+                AND t.trip_status IN :statuses
+                ORDER BY tt.sequence_order
+            """)
+
+            result = connection.execute(
+                stops_sql,
+                {'trip_id': trip_id, 'statuses': allowed_statuses}
+            ).fetchall()
             
             if not result:
                 return error_response("Failed", 404, f"No stops found for trip {trip_id}")
