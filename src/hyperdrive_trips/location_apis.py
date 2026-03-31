@@ -43,6 +43,7 @@ def get_locations(event, token_data=None, _is_global=False, _allowed_locations=N
         INNER JOIN {HYPERDRIVE_SCHEMA}.route_mast ru ON {ru_join_condition_sql}
         INNER JOIN master.loc l ON {loc_join_condition_sql}
         WHERE t.trip_date > CURRENT_DATE - INTERVAL '5 days'
+        AND t.trip_status <> 'NonOps'
         """)
 
         logger.info(f"Executing dynamic location query for loc_type: {loc_type}")
